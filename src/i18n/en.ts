@@ -740,4 +740,5 @@ Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" emp
   "Agrupar y contar": "Group and count",
   "Filtrar con $match y limitar": "Filter with $match and limit",
   "Explicar una consulta": "Explain a query",
+  "Nuevo shell de MongoDB": "New MongoDB shell",
 };

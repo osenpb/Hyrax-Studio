@@ -404,6 +404,9 @@ export default function App() {
         ? selectedConn
         : (mongoIds[0] ?? null);
 
+  // En una pestaña de MongoDB (o con solo MongoDB conectado) el botón de la barra abre un shell, no un editor SQL.
+  const onMongoSide = !!activeMongo || (!sqlTarget && !!mongoTarget);
+
   const cycleTheme = () => setTheme((cur) => (cur === "auto" ? "dark" : cur === "dark" ? "light" : "auto"));
 
   useEffect(() => {
@@ -669,14 +672,28 @@ export default function App() {
               <Icon name="compare" size={13} /> {tr("Comparar")} ({pins.length})
             </button>
           )}
-          <button
-            className="new-sql"
-            disabled={!sqlTarget}
-            onClick={() => sqlTarget && openSql(sqlTarget)}
-            title={sqlTarget ? tr("Nuevo editor SQL en {name}", { name: nameOf(sqlTarget) }) : tr("Conéctate primero")}
-          >
-            <Icon name="plus" size={13} /> SQL
-          </button>
+          {onMongoSide ? (
+            // la pestaña de una colección ya tiene su propio botón «Shell», que lleva la consulta actual
+            activeMongo?.kind === "collection" ? null : (
+            <button
+              className="new-sql"
+              disabled={!mongoTarget}
+              onClick={() => mongoTarget && openShell(mongoTarget, activeMongo?.database)}
+              title={tr("Nuevo shell de MongoDB")}
+            >
+              <Icon name="plus" size={13} /> Shell
+            </button>
+            )
+          ) : (
+            <button
+              className="new-sql"
+              disabled={!sqlTarget}
+              onClick={() => sqlTarget && openSql(sqlTarget)}
+              title={sqlTarget ? tr("Nuevo editor SQL en {name}", { name: nameOf(sqlTarget) }) : tr("Conéctate primero")}
+            >
+              <Icon name="plus" size={13} /> SQL
+            </button>
+          )}
         </div>
         <div className="tab-content">
           {tabs.length === 0 && (
