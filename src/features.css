@@ -1019,3 +1019,85 @@ select.small {
 .tree-folder > .tree-row {
   font-weight: 600;
 }
+
+/* Shell de MongoDB */
+.shell-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shell-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 16px 4px;
+  color: var(--text-soft);
+}
+.shell-empty code {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface-3);
+}
+.shell-entry {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+.shell-prompt {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.shell-prompt .shell-cmd {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.shell-ps {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.shell-note {
+  padding: 2px 12px;
+  font-size: 12px;
+}
+.shell-help {
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  color: var(--text-soft);
+}
+.shell-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  flex: none;
+}
+.shell-line {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+/* la lista de sugerencias del shell se abre hacia arriba: la línea de entrada está al pie */
+.shell-input .suggest-list {
+  top: auto;
+  bottom: calc(100% + 2px);
+}

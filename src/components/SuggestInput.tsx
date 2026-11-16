@@ -13,11 +13,13 @@ interface Props {
   placeholder?: string;
   title?: string;
   className?: string;
+  /** Flecha arriba (-1) o abajo (1) con la lista cerrada: recorrer el historial de lo escrito. */
+  onHistory?: (direction: -1 | 1) => void;
 }
 
 /** Campo de texto con lista de sugerencias: flechas para elegir, Tab o Enter para aceptar, Esc para cerrar. */
 export default function SuggestInput(props: Props) {
-  const { value, onChange, onSubmit, suggest, ariaLabel, placeholder, title, className } = props;
+  const { value, onChange, onSubmit, suggest, ariaLabel, placeholder, title, className, onHistory } = props;
   const [result, setResult] = useState<SuggestResult | null>(null);
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
@@ -98,6 +100,11 @@ export default function SuggestInput(props: Props) {
               setResult(null);
               return;
             }
+          }
+          if (onHistory && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+            e.preventDefault();
+            onHistory(e.key === "ArrowUp" ? -1 : 1);
+            return;
           }
           if (e.key === "Enter") {
             setResult(null);

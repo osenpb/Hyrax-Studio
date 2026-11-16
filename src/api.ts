@@ -289,6 +289,13 @@ export interface MongoPage {
   elapsedMs: number;
 }
 
+/** Resultado de una orden del shell de MongoDB. Los valores llegan como JSON extendido canónico. */
+export type MongoShellOutput =
+  | { kind: "documents"; documents: string[]; hasMore: boolean; truncated: boolean; elapsedMs: number }
+  | { kind: "value"; json: string; truncated: boolean; elapsedMs: number }
+  | { kind: "text"; lines: string[] }
+  | { kind: "use"; database: string };
+
 export interface MongoConnectInfo {
   version: string;
   readOnly: boolean;
@@ -311,6 +318,8 @@ export const api = {
     limit: number,
     timeoutMs = 0,
   ) => invoke<MongoPage>("mongo_find", { id, database, collection, filter, sort, projection, skip, limit, timeoutMs }),
+  mongoShell: (id: string, database: string, input: string) =>
+    invoke<MongoShellOutput>("mongo_shell", { id, database, input }),
   mongoCreateCollection: (id: string, database: string, name: string, confirm: string) =>
     invoke<string>("mongo_create_collection", { id, database, name, confirm }),
   mongoCount: (id: string, database: string, collection: string, filter: string, timeoutMs = 0) =>

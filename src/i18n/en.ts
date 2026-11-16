@@ -573,4 +573,53 @@ export const en: Record<string, string> = {
   "DROP: elimina objetos de la base de datos": "DROP: removes objects from the database",
   "ALTER … DROP: elimina columnas o restricciones": "ALTER … DROP: removes columns or constraints",
   "Enter ejecuta · Esc cierra": "Enter runs · Esc closes",
+  // --- shell de MongoDB ---
+  "Abrir shell": "Open shell",
+  "Abrir shell de MongoDB": "Open MongoDB shell",
+  "conéctate a MongoDB primero": "connect to MongoDB first",
+  "Shell": "Shell",
+  "Abre un shell en esta base con la consulta actual": "Opens a shell on this database with the current query",
+  "Limpiar": "Clear",
+  "Resultados del shell": "Shell results",
+  "Escribe un comando al estilo de mongosh. Por ejemplo:": "Type a mongosh-style command. For example:",
+  "«help» muestra lo que se puede usar. No se ejecuta JavaScript ni se escriben datos.": "“help” shows what you can use. No JavaScript is run and no data is written.",
+  "Ejecutando…": "Running…",
+  "Sin resultados.": "No results.",
+  "Hay más resultados: usa .skip(n) o .limit(n) (máximo 200), o añade $limit al pipeline.": "There are more results: use .skip(n) or .limit(n) (maximum 200), or add $limit to the pipeline.",
+  "Se cortó por tamaño (documentos muy grandes). Usa una proyección.": "Cut because of its size (very large documents). Use a projection.",
+  "Se muestran los primeros 1000 valores.": "Showing the first 1000 values.",
+  "Base de datos actual: {name}": "Current database: {name}",
+  "Comando": "Command",
+  "colección por nombre": "collection by name",
+  "lista las colecciones": "lists the collections",
+  "base actual": "current database",
+  "colección": "collection",
+  "find(filtro, proyección)": "find(filter, projection)",
+  "un documento": "one document",
+  "pipeline de etapas": "pipeline of stages",
+  "conteo exacto": "exact count",
+  "conteo estimado": "estimated count",
+  "valores distintos de un campo": "distinct values of a field",
+  "orden: 1 o -1": "order: 1 or -1",
+  "máximo 200": "maximum 200",
+  "saltar documentos": "skip documents",
+  "contar los que coinciden": "count the matching ones",
+  "db.coleccion.find({})  ·  help  ·  Tab sugiere": "db.collection.find({})  ·  help  ·  Tab suggests",
+  [`Comandos del shell (solo lectura, sin JavaScript):
+  show dbs · show collections · use <base> · db
+  db.coleccion.find(filtro, proyección).sort({ campo: -1 }).skip(n).limit(n)
+  db.coleccion.findOne(filtro)
+  db.coleccion.aggregate([ { $match: { … } }, { $group: { … } } ])
+  db.coleccion.countDocuments(filtro) · estimatedDocumentCount() · distinct("campo", filtro)
+  db.getCollection("mi-coleccion") · db["mi-coleccion"] · db.getCollectionNames()
+Valores: ObjectId("…"), ISODate("2026-03-01"), NumberLong("…"), NumberDecimal("…"), UUID("…"), /regex/i.
+Tab o Ctrl+Espacio sugiere · flechas arriba y abajo recorren el historial · "clear" limpia la pantalla.`]: `Shell commands (read-only, no JavaScript):
+  show dbs · show collections · use <db> · db
+  db.collection.find(filter, projection).sort({ field: -1 }).skip(n).limit(n)
+  db.collection.findOne(filter)
+  db.collection.aggregate([ { $match: { … } }, { $group: { … } } ])
+  db.collection.countDocuments(filter) · estimatedDocumentCount() · distinct("field", filter)
+  db.getCollection("my-collection") · db["my-collection"] · db.getCollectionNames()
+Values: ObjectId("…"), ISODate("2026-03-01"), NumberLong("…"), NumberDecimal("…"), UUID("…"), /regex/i.
+Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" empties the screen.`,
 };
