@@ -8,6 +8,7 @@ mod files;
 mod import;
 mod models;
 mod mongo;
+mod ops;
 mod profiles;
 mod schema;
 mod secrets;
@@ -48,6 +49,8 @@ pub fn run() {
             commands::apply_changes,
             commands::run_sql_dry,
             commands::search_objects,
+            commands::ops_view,
+            commands::ops_signal,
             commands::table_structure,
             commands::object_ddl,
             commands::completion_fks,

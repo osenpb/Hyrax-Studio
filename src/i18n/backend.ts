@@ -145,6 +145,9 @@ const RULES: [string, string][] = [
   ["Falta el identificador de la función.", "The function identifier is missing."],
   ["La función ya no existe.", "The function no longer exists."],
   ["Falta el identificador del objeto.", "The object identifier is missing."],
+  ["La vista de operaciones no existe.", "The operations view does not exist."],
+  ["No se puede cancelar ni terminar la sesión propia de Hyrax.", "Hyrax's own session cannot be cancelled or terminated."],
+  ["PostgreSQL no pudo enviar la señal: la sesión ya terminó o no tienes permiso.", "PostgreSQL could not send the signal: the session already ended or you lack permission."],
   ["El objeto ya no existe.", "The object no longer exists."],
   ["Este tipo no tiene una definición que mostrar.", "This type has no definition to show."],
   // --- MongoDB ---

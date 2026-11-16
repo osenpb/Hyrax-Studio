@@ -661,6 +661,28 @@ pub async fn search_objects(state: State<'_, Sessions>, id: String) -> Result<Ve
     schema::search_objects(&session.client).await
 }
 
+/// Vista de operaciones (sesiones, bloqueos, estadísticas, roles…). Son consultas fijas de solo lectura.
+#[tauri::command]
+pub async fn ops_view(state: State<'_, Sessions>, id: String, view: String) -> Result<ResultSet, String> {
+    let session = session(&state, &id).await?;
+    let _gate = session.gate.read().await;
+    crate::ops::view(&session, &view).await
+}
+
+/// Cancela la consulta de una sesión del servidor (`terminate = false`) o la termina (`true`).
+#[tauri::command]
+pub async fn ops_signal(
+    state: State<'_, Sessions>,
+    id: String,
+    pid: i32,
+    terminate: bool,
+    confirm: String,
+) -> Result<(), String> {
+    let session = session(&state, &id).await?;
+    let _gate = session.gate.read().await;
+    crate::ops::signal(&session, pid, terminate, &confirm).await
+}
+
 #[tauri::command]
 pub async fn table_structure(
     state: State<'_, Sessions>,

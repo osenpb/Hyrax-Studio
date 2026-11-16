@@ -341,6 +341,9 @@ export const api = {
     invoke<string>("drop_database", { id, database, force, confirm }),
   createDatabase: (id: string, name: string) => invoke<string>("create_database", { id, name }),
   searchObjects: (id: string) => invoke<ObjectRef[]>("search_objects", { id }),
+  opsView: (id: string, view: string) => invoke<ResultSet>("ops_view", { id, view }),
+  opsSignal: (id: string, pid: number, terminate: boolean, confirm: string) =>
+    invoke<void>("ops_signal", { id, pid, terminate, confirm }),
   tableStructure: (id: string, schema: string, table: string) =>
     invoke<TableStructure>("table_structure", { id, schema, table }),
   objectDdl: (id: string, schema: string, name: string, kind: ObjectKind, oid: number | null) =>
