@@ -305,6 +305,8 @@ export type MongoShellOutput =
   | { kind: "text"; lines: string[] }
   | { kind: "use"; database: string };
 
+export type MongoExportFormat = "json" | "ndjson" | "csv";
+
 export interface MongoIndex {
   name: string;
   keys: { field: string; direction: string }[];
@@ -363,6 +365,26 @@ export const api = {
     timeoutMs = 0,
   ) =>
     invoke<string>("mongo_explain_find", { id, database, collection, filter, sort, projection, verbosity, timeoutMs }),
+  mongoExport: (
+    id: string,
+    database: string,
+    collection: string,
+    filter: string,
+    sort: string,
+    projection: string,
+    format: MongoExportFormat,
+    path: string,
+  ) =>
+    invoke<{ documents: number; truncated: boolean }>("mongo_export", {
+      id,
+      database,
+      collection,
+      filter,
+      sort,
+      projection,
+      format,
+      path,
+    }),
   mongoIndexes: (id: string, database: string, collection: string) =>
     invoke<MongoIndex[]>("mongo_indexes", { id, database, collection }),
   mongoCollectionStats: (id: string, database: string, collection: string) =>

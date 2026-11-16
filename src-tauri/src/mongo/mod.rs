@@ -2,6 +2,7 @@
 
 pub mod browse;
 pub mod explain;
+pub mod export;
 pub mod inspect;
 pub mod query;
 pub mod shell;

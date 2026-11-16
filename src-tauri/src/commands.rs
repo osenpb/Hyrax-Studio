@@ -375,6 +375,30 @@ pub async fn mongo_explain_find(
     .await
 }
 
+/// Exporta todos los documentos que cumplen la consulta a un archivo JSON, NDJSON o CSV (con un tope).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn mongo_export(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    filter: String,
+    sort: String,
+    projection: String,
+    format: mongo::export::Format,
+    path: String,
+) -> Result<mongo::export::ExportResult, String> {
+    let s = mongo_session(&state, &id).await?;
+    let q = mongo::export::Query {
+        filter: mongo::query::parse_document(&filter, "El filtro")?,
+        sort: mongo::query::parse_document(&sort, "El orden")?,
+        projection: mongo::query::parse_document(&projection, "La proyección")?,
+        timeout: mongo::query::effective_timeout(10 * 60_000, s.production),
+    };
+    mongo::export::export_find(&s.client, &database, &collection, q, format, &path).await
+}
+
 /// Estadísticas de almacenamiento de una colección.
 #[tauri::command]
 pub async fn mongo_collection_stats(

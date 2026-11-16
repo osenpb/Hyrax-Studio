@@ -1,14 +1,15 @@
 import { save } from "@tauri-apps/plugin-dialog";
-import type { ExportFormat } from "./api";
+import type { ExportFormat, MongoExportFormat } from "./api";
 import { t } from "./i18n";
 
-const FILTERS: Record<ExportFormat, { name: string; extensions: string[] }> = {
+const FILTERS: Record<ExportFormat | MongoExportFormat, { name: string; extensions: string[] }> = {
+  ndjson: { name: "NDJSON", extensions: ["ndjson"] },
   csv: { name: "CSV", extensions: ["csv"] },
   json: { name: "JSON", extensions: ["json"] },
   sql: { name: "SQL", extensions: ["sql"] },
 };
 
-export async function askExportPath(baseName: string, format: ExportFormat): Promise<string | null> {
+export async function askExportPath(baseName: string, format: ExportFormat | MongoExportFormat): Promise<string | null> {
   const safe = baseName.replace(/[\\/:*?"<>|]/g, "_");
   const path = await save({
     title: t("Exportar resultado"),

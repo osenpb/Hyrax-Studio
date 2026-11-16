@@ -3,18 +3,27 @@ import type { ExportFormat } from "../api";
 import Icon from "./Icon";
 import { t } from "../i18n";
 
-interface Props {
-  disabled?: boolean;
-  onExport: (format: ExportFormat) => void;
+export interface ExportOption<F extends string> {
+  format: F;
+  label: string;
+  hint: string;
 }
 
-const OPTIONS: { format: ExportFormat; label: string; hint: string }[] = [
+interface Props<F extends string> {
+  disabled?: boolean;
+  onExport: (format: F) => void;
+  /** Formatos que se ofrecen (por omisión los de PostgreSQL: CSV, JSON y SQL). */
+  options?: ExportOption<F>[];
+}
+
+const OPTIONS: ExportOption<ExportFormat>[] = [
   { format: "csv", label: "CSV", hint: "Excel y hojas de cálculo (UTF-8)" },
   { format: "json", label: "JSON", hint: "Arreglo de objetos con tipos" },
   { format: "sql", label: "SQL INSERT", hint: "Sentencias INSERT listas para ejecutar" },
 ];
 
-export default function ExportMenu({ disabled, onExport }: Props) {
+export default function ExportMenu<F extends string = ExportFormat>({ disabled, onExport, options }: Props<F>) {
+  const choices = (options ?? (OPTIONS as unknown as ExportOption<F>[]));
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -34,7 +43,7 @@ export default function ExportMenu({ disabled, onExport }: Props) {
       </button>
       {open && (
         <div className="menu">
-          {OPTIONS.map((o) => (
+          {choices.map((o) => (
             <button
               key={o.format}
               className="menu-item"
