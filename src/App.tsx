@@ -59,6 +59,11 @@ const KIND_ICON: Record<ObjectKind, IconName> = {
   sequence: "sequence",
   function: "func",
   procedure: "func",
+  index: "key",
+  constraint: "lock",
+  trigger: "func",
+  type: "code",
+  domain: "code",
 };
 
 const KIND_LABEL: Record<ObjectKind, string> = {
@@ -69,6 +74,11 @@ const KIND_LABEL: Record<ObjectKind, string> = {
   sequence: "secuencia",
   function: "función",
   procedure: "procedimiento",
+  index: "índice",
+  constraint: "restricción",
+  trigger: "trigger",
+  type: "tipo",
+  domain: "dominio",
 };
 
 const WRITE_WINDOW_MS = 10 * 60 * 1000;
@@ -429,7 +439,13 @@ export default function App() {
       rank(objectList, query, (o) => [o.name, `${o.schema}.${o.name}`], 60).map((o) => ({
         key: `${o.kind}:${o.schema}.${o.name}:${o.oid}`,
         label: o.kind === "function" || o.kind === "procedure" ? `${o.name}(${o.detail ?? ""})` : o.name,
-        detail: `${o.schema} · ${tr(KIND_LABEL[o.kind])}`,
+        detail: `${o.schema} · ${tr(KIND_LABEL[o.kind])}${
+          o.kind === "index" || o.kind === "constraint" || o.kind === "trigger"
+            ? ` · ${tr("en {table}", { table: o.detail ?? "" })}`
+            : o.kind === "type" && o.detail
+              ? ` · ${o.detail}`
+              : ""
+        }`,
         icon: <Icon name={KIND_ICON[o.kind]} size={14} className={"ic-" + o.kind} />,
       })),
     [objectList, lang],

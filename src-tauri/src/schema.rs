@@ -33,8 +33,11 @@ pub fn fk_action(code: &str) -> &'static str {
 }
 
 pub async fn search_objects(client: &Client) -> Result<Vec<ObjectRef>, String> {
+    // La última columna es la prioridad: si la lista se corta por el tope, se pierden primero los objetos
+    // secundarios (índices, restricciones, triggers y tipos) y no las tablas ni las funciones.
     let sql = format!(
-        "SELECT n.nspname::text, c.relname::text, c.relkind::text, NULL::text, c.oid \
+        "SELECT * FROM ( \
+         SELECT n.nspname::text, c.relname::text, c.relkind::text, NULL::text, c.oid, 0 \
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
          WHERE c.relkind IN ('r','p','v','m','f','S') AND NOT c.relispartition AND {SYSTEM_SCHEMAS} \
            AND NOT (c.relkind = 'S' AND EXISTS ( \
@@ -43,10 +46,30 @@ pub async fn search_objects(client: &Client) -> Result<Vec<ObjectRef>, String> {
          UNION ALL \
          SELECT n.nspname::text, p.proname::text, \
                 CASE p.prokind WHEN 'p' THEN 'procedure' ELSE 'function' END, \
-                pg_get_function_identity_arguments(p.oid), p.oid \
+                pg_get_function_identity_arguments(p.oid), p.oid, 0 \
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace \
          WHERE p.prokind IN ('f','p') AND {SYSTEM_SCHEMAS} \
-         ORDER BY 1, 2 LIMIT {MAX_OBJECTS}"
+         UNION ALL \
+         SELECT n.nspname::text, i.relname::text, 'index', t.relname::text, i.oid, 1 \
+         FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid \
+              JOIN pg_namespace n ON n.oid = t.relnamespace \
+         WHERE NOT i.relispartition AND {SYSTEM_SCHEMAS} \
+         UNION ALL \
+         SELECT n.nspname::text, con.conname::text, 'constraint', t.relname::text, con.oid, 1 \
+         FROM pg_constraint con JOIN pg_class t ON t.oid = con.conrelid \
+              JOIN pg_namespace n ON n.oid = t.relnamespace \
+         WHERE con.contype IN ('c','f') AND con.conparentid = 0 AND NOT t.relispartition AND {SYSTEM_SCHEMAS} \
+         UNION ALL \
+         SELECT n.nspname::text, g.tgname::text, 'trigger', t.relname::text, g.oid, 1 \
+         FROM pg_trigger g JOIN pg_class t ON t.oid = g.tgrelid JOIN pg_namespace n ON n.oid = t.relnamespace \
+         WHERE NOT g.tgisinternal AND NOT t.relispartition AND {SYSTEM_SCHEMAS} \
+         UNION ALL \
+         SELECT n.nspname::text, ty.typname::text, CASE ty.typtype WHEN 'd' THEN 'domain' ELSE 'type' END, \
+                CASE ty.typtype WHEN 'e' THEN 'enum' WHEN 'c' THEN 'composite' WHEN 'r' THEN 'range' END, ty.oid, 1 \
+         FROM pg_type ty JOIN pg_namespace n ON n.oid = ty.typnamespace \
+         WHERE {SYSTEM_SCHEMAS} AND (ty.typtype IN ('e','d','r') OR (ty.typtype = 'c' AND EXISTS ( \
+                SELECT 1 FROM pg_class c WHERE c.oid = ty.typrelid AND c.relkind = 'c'))) \
+         ) o ORDER BY 6, 1, 2 LIMIT {MAX_OBJECTS}"
     );
     let rows = client.query(&sql, &[]).await.map_err(err)?;
     Ok(rows
@@ -54,7 +77,7 @@ pub async fn search_objects(client: &Client) -> Result<Vec<ObjectRef>, String> {
         .map(|r| {
             let raw: String = r.get(2);
             let kind = match raw.as_str() {
-                "procedure" | "function" => raw.clone(),
+                "procedure" | "function" | "index" | "constraint" | "trigger" | "type" | "domain" => raw.clone(),
                 other => kind_label(other).to_string(),
             };
             ObjectRef {
@@ -414,6 +437,133 @@ async fn default_exprs(client: &Client, oid: u32) -> Result<HashMap<String, Stri
     Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
 }
 
+/// DDL de los objetos que cuelgan de una tabla (índices, restricciones, triggers) y de los tipos y dominios.
+async fn secondary_ddl(client: &Client, kind: &str, oid: u32) -> Result<String, String> {
+    let gone = || "El objeto ya no existe.".to_string();
+    match kind {
+        "index" => {
+            let row = client
+                .query_opt("SELECT pg_get_indexdef($1::oid)", &[&oid])
+                .await
+                .map_err(err)?
+                .ok_or_else(gone)?;
+            let text: Option<String> = row.get(0);
+            Ok(format!("{};\n", text.ok_or_else(gone)?))
+        }
+        "trigger" => {
+            let row = client
+                .query_opt("SELECT pg_get_triggerdef($1::oid, true)", &[&oid])
+                .await
+                .map_err(err)?
+                .ok_or_else(gone)?;
+            let text: Option<String> = row.get(0);
+            Ok(format!("{};\n", text.ok_or_else(gone)?))
+        }
+        "constraint" => {
+            let row = client
+                .query_opt(
+                    "SELECT n.nspname::text, t.relname::text, con.conname::text, pg_get_constraintdef(con.oid, true), \
+                            con.convalidated \
+                     FROM pg_constraint con JOIN pg_class t ON t.oid = con.conrelid \
+                          JOIN pg_namespace n ON n.oid = t.relnamespace WHERE con.oid = $1",
+                    &[&oid],
+                )
+                .await
+                .map_err(err)?
+                .ok_or_else(gone)?;
+            let (schema, table, name, def, validated): (String, String, String, String, bool) =
+                (row.get(0), row.get(1), row.get(2), row.get(3), row.get(4));
+            Ok(format!(
+                "ALTER TABLE {}.{}\n    ADD CONSTRAINT {} {def}{};\n",
+                quote_ident(&schema),
+                quote_ident(&table),
+                quote_ident(&name),
+                if validated { "" } else { " NOT VALID" }
+            ))
+        }
+        _ => {
+            let row = client
+                .query_opt(
+                    "SELECT n.nspname::text, t.typname::text, t.typtype::text, t.typrelid, \
+                            format_type(t.typbasetype, t.typtypmod), t.typnotnull, pg_get_expr(t.typdefaultbin, 0) \
+                     FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE t.oid = $1",
+                    &[&oid],
+                )
+                .await
+                .map_err(err)?
+                .ok_or_else(gone)?;
+            let schema: String = row.get(0);
+            let name: String = row.get(1);
+            let typtype: String = row.get(2);
+            let relid: u32 = row.get(3);
+            let target = format!("{}.{}", quote_ident(&schema), quote_ident(&name));
+            match typtype.as_str() {
+                "e" => {
+                    let labels = client
+                        .query("SELECT enumlabel::text FROM pg_enum WHERE enumtypid = $1 ORDER BY enumsortorder", &[&oid])
+                        .await
+                        .map_err(err)?;
+                    let list: Vec<String> = labels.iter().map(|r| quote_literal(&r.get::<_, String>(0))).collect();
+                    Ok(format!("CREATE TYPE {target} AS ENUM (\n    {}\n);\n", list.join(",\n    ")))
+                }
+                "c" => {
+                    let attrs = client
+                        .query(
+                            "SELECT attname::text, format_type(atttypid, atttypmod) FROM pg_attribute \
+                             WHERE attrelid = $1 AND attnum > 0 AND NOT attisdropped ORDER BY attnum",
+                            &[&relid],
+                        )
+                        .await
+                        .map_err(err)?;
+                    let list: Vec<String> = attrs
+                        .iter()
+                        .map(|r| format!("{} {}", quote_ident(&r.get::<_, String>(0)), r.get::<_, String>(1)))
+                        .collect();
+                    Ok(format!("CREATE TYPE {target} AS (\n    {}\n);\n", list.join(",\n    ")))
+                }
+                "r" => {
+                    let r = client
+                        .query_one("SELECT format_type(rngsubtype, NULL) FROM pg_range WHERE rngtypid = $1", &[&oid])
+                        .await
+                        .map_err(err)?;
+                    let subtype: String = r.get(0);
+                    Ok(format!("CREATE TYPE {target} AS RANGE (\n    SUBTYPE = {subtype}\n);\n"))
+                }
+                "d" => {
+                    let base: String = row.get(4);
+                    let not_null: bool = row.get(5);
+                    let default: Option<String> = row.get(6);
+                    let checks = client
+                        .query(
+                            "SELECT conname::text, pg_get_constraintdef(oid, true) FROM pg_constraint \
+                             WHERE contypid = $1 ORDER BY conname",
+                            &[&oid],
+                        )
+                        .await
+                        .map_err(err)?;
+                    let mut text = format!("CREATE DOMAIN {target} AS {base}");
+                    if let Some(d) = default {
+                        text.push_str(&format!("\n    DEFAULT {d}"));
+                    }
+                    if not_null {
+                        text.push_str("\n    NOT NULL");
+                    }
+                    for c in &checks {
+                        text.push_str(&format!(
+                            "\n    CONSTRAINT {} {}",
+                            quote_ident(&c.get::<_, String>(0)),
+                            c.get::<_, String>(1)
+                        ));
+                    }
+                    text.push_str(";\n");
+                    Ok(text)
+                }
+                _ => Err("Este tipo no tiene una definición que mostrar.".to_string()),
+            }
+        }
+    }
+}
+
 pub async fn object_ddl(
     client: &Client,
     schema: &str,
@@ -421,6 +571,10 @@ pub async fn object_ddl(
     kind: &str,
     oid: Option<u32>,
 ) -> Result<String, String> {
+    if matches!(kind, "index" | "constraint" | "trigger" | "type" | "domain") {
+        let oid = oid.ok_or_else(|| "Falta el identificador del objeto.".to_string())?;
+        return secondary_ddl(client, kind, oid).await;
+    }
     if kind == "function" || kind == "procedure" {
         let oid = oid.ok_or_else(|| "Falta el identificador de la función.".to_string())?;
         let row = client

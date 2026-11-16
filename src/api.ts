@@ -179,7 +179,16 @@ export interface TablePage {
   elapsedMs: number;
 }
 
-export type ObjectKind = RelationKind | "sequence" | "function" | "procedure";
+export type ObjectKind =
+  | RelationKind
+  | "sequence"
+  | "function"
+  | "procedure"
+  | "index"
+  | "constraint"
+  | "trigger"
+  | "type"
+  | "domain";
 
 export interface ObjectRef {
   schema: string;

@@ -18,6 +18,13 @@ code,
 .ic-sequence {
   color: var(--warn);
 }
+.ic-index,
+.ic-constraint,
+.ic-trigger,
+.ic-type,
+.ic-domain {
+  color: var(--tok-type);
+}
 .ic-fk {
   color: var(--accent);
 }

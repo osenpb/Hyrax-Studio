@@ -573,6 +573,12 @@ export const en: Record<string, string> = {
   "DROP: elimina objetos de la base de datos": "DROP: removes objects from the database",
   "ALTER … DROP: elimina columnas o restricciones": "ALTER … DROP: removes columns or constraints",
   "Enter ejecuta · Esc cierra": "Enter runs · Esc closes",
+  // --- ir a objeto: índices, restricciones, triggers, tipos y dominios ---
+  "índice": "index",
+  "restricción": "constraint",
+  "tipo": "type",
+  "dominio": "domain",
+  "en {table}": "on {table}",
   // --- shell de MongoDB ---
   "Abrir shell": "Open shell",
   "Abrir shell de MongoDB": "Open MongoDB shell",

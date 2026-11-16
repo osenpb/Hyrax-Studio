@@ -144,6 +144,9 @@ const RULES: [string, string][] = [
   ["Las secuencias no tienen estructura de tabla.", "Sequences have no table structure."],
   ["Falta el identificador de la función.", "The function identifier is missing."],
   ["La función ya no existe.", "The function no longer exists."],
+  ["Falta el identificador del objeto.", "The object identifier is missing."],
+  ["El objeto ya no existe.", "The object no longer exists."],
+  ["Este tipo no tiene una definición que mostrar.", "This type has no definition to show."],
   // --- MongoDB ---
   ["El túnel SSH para MongoDB todavía no está disponible.", "The SSH tunnel for MongoDB is not available yet."],
   ["La dirección de MongoDB no es válida: {}", "The MongoDB address is not valid: {1}"],
