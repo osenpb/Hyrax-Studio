@@ -605,6 +605,11 @@ button.chip-ok {
   color: var(--ok);
   border-color: transparent;
 }
+span.chip-warn {
+  margin-left: 6px;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
 button.chip-warn {
   background: var(--warn-soft);
   color: var(--warn);

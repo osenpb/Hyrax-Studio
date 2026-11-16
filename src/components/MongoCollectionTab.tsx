@@ -5,6 +5,8 @@ import { cellText, columnsOf, describe, formatJson, formatShell } from "../ejson
 import { buildFilter, buildProjection, buildSort, shellCommand } from "../mongoFilter";
 import { mergeSample, suggestFields, suggestFilter } from "../mongoSuggest";
 import Icon from "./Icon";
+import MongoIndexesView from "./MongoIndexesView";
+import MongoSchemaView from "./MongoSchemaView";
 import JsonText from "./JsonText";
 import JsonTree from "./JsonTree";
 import ResultGrid from "./ResultGrid";
@@ -23,6 +25,7 @@ interface Props {
 type Doc = Record<string, unknown>;
 
 type View = "table" | "docs" | "json";
+type Section = "documents" | "schema" | "indexes";
 type ViewerMode = "tree" | "doc" | "json";
 
 const VIEW_KEY = "hyrax-mongo-view";
@@ -51,6 +54,7 @@ const PAGE_SIZES = [25, 50, 100];
 const HELP = 'Filtro rápido: campo=valor, campo!=valor, campo>5, campo>=5, campo<5, campo~texto (contiene, sin distinguir mayúsculas), separados por espacios. Fechas como 2026-03-01 y _id como 24 caracteres hex se convierten solos. También puedes escribir un filtro JSON: { "estado": "OPEN", "edad": { "$gt": 30 } }.';
 
 export default function MongoCollectionTab({ profileId, database, collection, production, onOpenShell }: Props) {
+  const [section, setSection] = useState<Section>("documents");
   const [filterText, setFilterText] = useState("");
   const [sortText, setSortText] = useState("");
   const [projectionText, setProjectionText] = useState("");
@@ -201,6 +205,18 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
   return (
     <div className={"tab-body" + (production ? " is-prod" : "")}>
       <div className="toolbar wrap">
+        <div className="segmented" role="group" aria-label={t("Sección")}>
+          <button className={section === "documents" ? "active" : ""} onClick={() => setSection("documents")}>
+            {t("Documentos")}
+          </button>
+          <button className={section === "schema" ? "active" : ""} onClick={() => setSection("schema")}>
+            {t("Esquema")}
+          </button>
+          <button className={section === "indexes" ? "active" : ""} onClick={() => setSection("indexes")}>
+            {t("Índices")}
+          </button>
+        </div>
+        {section === "documents" && (
         <div className="segmented" role="group" aria-label={t("Vista")}>
           <button className={view === "table" ? "active" : ""} onClick={() => setView("table")}>
             {t("Tabla")}
@@ -212,6 +228,7 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
             JSON
           </button>
         </div>
+        )}
         <span className="chip chip-plain">
           <Icon name="table" size={13} /> {database}.{collection}
         </span>
@@ -230,10 +247,17 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
             <Icon name="terminal" size={13} /> {t("Shell")}
           </button>
         )}
-        <button onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
-          <Icon name="refresh" size={13} /> {t("Refrescar")}
-        </button>
+        {section === "documents" && (
+          <button onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
+            <Icon name="refresh" size={13} /> {t("Refrescar")}
+          </button>
+        )}
       </div>
+
+      {section === "schema" && <MongoSchemaView profileId={profileId} database={database} collection={collection} />}
+      {section === "indexes" && <MongoIndexesView profileId={profileId} database={database} collection={collection} />}
+      {section === "documents" && (
+        <>
 
       <div className="mongo-query">
         <div className="mongo-query-row">
@@ -417,6 +441,8 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
         <span className="spacer" />
         {elapsed !== null && <span className="muted">{elapsed} ms</span>}
       </div>
+        </>
+      )}
     </div>
   );
 }

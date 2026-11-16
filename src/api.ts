@@ -350,6 +350,8 @@ export const api = {
     limit: number,
     timeoutMs = 0,
   ) => invoke<MongoPage>("mongo_find", { id, database, collection, filter, sort, projection, skip, limit, timeoutMs }),
+  mongoAggregate: (id: string, database: string, collection: string, pipeline: string, limit: number, timeoutMs = 0) =>
+    invoke<MongoPage>("mongo_aggregate", { id, database, collection, pipeline, limit, timeoutMs }),
   mongoIndexes: (id: string, database: string, collection: string) =>
     invoke<MongoIndex[]>("mongo_indexes", { id, database, collection }),
   mongoCollectionStats: (id: string, database: string, collection: string) =>
