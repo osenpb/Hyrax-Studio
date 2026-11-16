@@ -3,6 +3,7 @@ mod creating;
 mod db;
 mod dropping;
 mod edit;
+mod er;
 mod export;
 mod files;
 mod import;
@@ -49,6 +50,7 @@ pub fn run() {
             commands::apply_changes,
             commands::run_sql_dry,
             commands::search_objects,
+            commands::er_graph,
             commands::ops_view,
             commands::ops_signal,
             commands::table_structure,

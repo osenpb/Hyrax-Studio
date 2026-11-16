@@ -307,6 +307,42 @@ export type MongoShellOutput =
 
 export type MongoExportFormat = "json" | "ndjson" | "csv";
 
+export interface ErColumn {
+  name: string;
+  dataType: string;
+  nullable: boolean;
+  primaryKey: boolean;
+  foreignKey: boolean;
+}
+
+export interface ErTable {
+  schema: string;
+  name: string;
+  estimatedRows: number | null;
+  columns: ErColumn[];
+}
+
+export interface ErRelation {
+  name: string;
+  fromSchema: string;
+  fromTable: string;
+  fromColumns: string[];
+  toSchema: string;
+  toTable: string;
+  toColumns: string[];
+  onDelete: string;
+  onUpdate: string;
+  /** Las columnas de origen admiten NULL. */
+  optional: boolean;
+  oneToOne: boolean;
+}
+
+export interface ErGraph {
+  tables: ErTable[];
+  relations: ErRelation[];
+  truncated: boolean;
+}
+
 export interface MongoIndex {
   name: string;
   keys: { field: string; direction: string }[];
@@ -403,6 +439,8 @@ export const api = {
     invoke<string>("drop_database", { id, database, force, confirm }),
   createDatabase: (id: string, name: string) => invoke<string>("create_database", { id, name }),
   searchObjects: (id: string) => invoke<ObjectRef[]>("search_objects", { id }),
+  erGraph: (id: string, schema: string, table: string | null, depth: number) =>
+    invoke<ErGraph>("er_graph", { id, schema, table, depth }),
   opsView: (id: string, view: string) => invoke<ResultSet>("ops_view", { id, view }),
   opsSignal: (id: string, pid: number, terminate: boolean, confirm: string) =>
     invoke<void>("ops_signal", { id, pid, terminate, confirm }),

@@ -739,6 +739,20 @@ pub async fn search_objects(state: State<'_, Sessions>, id: String) -> Result<Ve
     schema::search_objects(&session.client).await
 }
 
+/// Datos del diagrama entidad-relación: un esquema entero o una tabla con las que se relacionan con ella.
+#[tauri::command]
+pub async fn er_graph(
+    state: State<'_, Sessions>,
+    id: String,
+    schema: String,
+    table: Option<String>,
+    depth: u8,
+) -> Result<crate::er::ErGraph, String> {
+    let session = session(&state, &id).await?;
+    let _gate = session.gate.read().await;
+    crate::er::graph(&session.client, &schema, table.as_deref(), depth).await
+}
+
 /// Vista de operaciones (sesiones, bloqueos, estadísticas, roles…). Son consultas fijas de solo lectura.
 #[tauri::command]
 pub async fn ops_view(state: State<'_, Sessions>, id: String, view: String) -> Result<ResultSet, String> {

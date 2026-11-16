@@ -146,6 +146,7 @@ const RULES: [string, string][] = [
   ["La función ya no existe.", "The function no longer exists."],
   ["Falta el identificador del objeto.", "The object identifier is missing."],
   ["La vista de operaciones no existe.", "The operations view does not exist."],
+  ["La tabla no existe o no es una tabla.", "The table does not exist or is not a table."],
   ["No se puede cancelar ni terminar la sesión propia de Hyrax.", "Hyrax's own session cannot be cancelled or terminated."],
   ["PostgreSQL no pudo enviar la señal: la sesión ya terminó o no tienes permiso.", "PostgreSQL could not send the signal: the session already ended or you lack permission."],
   ["El objeto ya no existe.", "The object no longer exists."],
