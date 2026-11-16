@@ -1027,6 +1027,37 @@ select.small {
   font-weight: 600;
 }
 
+/* Operaciones */
+.ops-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.ops-body .grid-host {
+  flex: 1;
+  min-width: 0;
+}
+.ops-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 8px;
+  font-size: 12px;
+}
+.ops-filter {
+  width: 240px;
+  flex: none;
+}
+.ops-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.ops-confirm input {
+  width: 220px;
+}
+
 /* Shell de MongoDB */
 .shell-scroll {
   flex: 1;

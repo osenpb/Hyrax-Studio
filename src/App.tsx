@@ -27,6 +27,7 @@ import SettingsDialog from "./components/SettingsDialog";
 import { t as tr, useLang } from "./i18n";
 import MongoCollectionTab from "./components/MongoCollectionTab";
 import MongoShellTab from "./components/MongoShellTab";
+import OpsTab from "./components/OpsTab";
 import { markRecent } from "./recent";
 import Icon, { type IconName } from "./components/Icon";
 import { clearHistory } from "./history";
@@ -34,7 +35,7 @@ import { rank } from "./fuzzy";
 
 interface Tab {
   id: string;
-  kind: "table" | "sql" | "ddl" | "collection" | "shell";
+  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops";
   connId: string;
   title: string;
   schema?: string;
@@ -308,6 +309,17 @@ export default function App() {
     setActiveTab(id);
   };
 
+  /** Abre el monitor de operaciones (sesiones, bloqueos, estadísticas, roles…) de una sesión de PostgreSQL. */
+  const openOps = (connId: string) => {
+    const id = `o:${connId}`;
+    setTabs((prev) =>
+      prev.some((t) => t.id === id)
+        ? prev
+        : [...prev, { id, kind: "ops", connId, title: `${tr("Operaciones")} · ${databaseOfSession(connId)}` }],
+    );
+    setActiveTab(id);
+  };
+
   const openDdl = (connId: string, schema: string, name: string, kind: ObjectKind, oid: number | null = null) => {
     const id = `d:${connId}:${schema}.${name}:${oid ?? ""}`;
     setTabs((prev) =>
@@ -481,6 +493,14 @@ export default function App() {
         run: () => sqlTarget && openSql(sqlTarget),
       },
       {
+        key: "ops",
+        label: tr("Abrir operaciones (sesiones, bloqueos, estadísticas)"),
+        detail: sqlTarget ? nameOf(sqlTarget) : tr("conéctate primero"),
+        icon: <Icon name="settings" size={14} />,
+        disabled: !sqlTarget,
+        run: () => sqlTarget && openOps(sqlTarget),
+      },
+      {
         key: "mongo-shell",
         label: tr("Abrir shell de MongoDB"),
         detail: mongoTarget
@@ -571,6 +591,7 @@ export default function App() {
         onEdit={(profile) => setDialog({ profile })}
         onDelete={setToDelete}
         onOpenSql={(connId, sql) => openSql(connId, sql)}
+        onOpenOps={openOps}
         onSetReadOnly={changeReadOnly}
         onObjectDropped={(connId, schema, name) =>
           closeTabsWhere(
@@ -626,7 +647,7 @@ export default function App() {
               }
             >
               <Icon
-                name={t.kind === "sql" || t.kind === "shell" ? "terminal" : t.kind === "ddl" ? "code" : "table"}
+                name={t.kind === "sql" || t.kind === "shell" ? "terminal" : t.kind === "ops" ? "settings" : t.kind === "ddl" ? "code" : "table"}
                 className={t.kind === "sql" || t.kind === "shell" ? "ic-sql" : t.kind === "ddl" ? "ic-ddl" : "ic-table"}
               />
               <span className="tab-title">{t.title}</span>
@@ -668,7 +689,9 @@ export default function App() {
           )}
           {tabs.map((t) => (
             <div key={t.id} className="tab-pane" hidden={t.id !== activeTab}>
-              {t.kind === "shell" ? (
+              {t.kind === "ops" ? (
+                <OpsTab connId={t.connId} database={databaseOfSession(t.connId)} production={isProduction(t.connId)} />
+              ) : t.kind === "shell" ? (
                 <MongoShellTab
                   profileId={t.connId}
                   database={t.database!}

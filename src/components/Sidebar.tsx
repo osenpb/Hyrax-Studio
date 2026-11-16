@@ -92,6 +92,8 @@ interface Props {
   onEdit: (profile: ConnectionProfile) => void;
   onDelete: (profile: ConnectionProfile) => void;
   onOpenSql: (connId: string, sql?: string) => void;
+  /** Abre el monitor de operaciones de una sesión de PostgreSQL. */
+  onOpenOps: (connId: string) => void;
   onOpenTable: (connId: string, schema: string, table: string) => void;
   onOpenDdl: (connId: string, schema: string, name: string, kind: ObjectKind) => void;
   onSetReadOnly: (key: string, enabled: boolean, confirm?: string) => Promise<void>;
@@ -669,6 +671,7 @@ export default function Sidebar(props: Props) {
                     ? (e) =>
                         openMenu(e, [
                           { key: "sql", label: t("Nuevo editor SQL"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenSql(sqlSession) },
+                          { key: "ops", label: t("Operaciones…"), icon: <Icon name="settings" size={13} />, onClick: () => props.onOpenOps(sqlSession) },
                           { key: "create", label: t("Crear base de datos…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreating(profile) },
                           { key: "sep", label: "", separator: true },
                           {
@@ -743,6 +746,7 @@ export default function Sidebar(props: Props) {
                             ...(info
                               ? [
                                   { key: "sql", label: t("Nuevo editor SQL"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenSql(session) },
+                                  { key: "ops", label: t("Operaciones…"), icon: <Icon name="settings" size={13} />, onClick: () => props.onOpenOps(session) },
                                   { key: "reload", label: t("Recargar schemas"), icon: <Icon name="refresh" size={13} />, onClick: () => void loadSchemas(session) },
                                 ]
                               : []),
