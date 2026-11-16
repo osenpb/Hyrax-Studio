@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, errorText, type ResultSet } from "../api";
+import { api, errorText, type MongoExportFormat, type ResultSet } from "../api";
 import { copyText } from "../clipboard";
+import { askExportPath } from "../exporting";
 import { cellText, columnsOf, describe, formatJson, formatShell } from "../ejson";
 import { buildFilter, buildProjection, buildSort, shellCommand } from "../mongoFilter";
 import { mergeSample, suggestFields, suggestFilter } from "../mongoSuggest";
+import ExportMenu, { type ExportOption } from "./ExportMenu";
 import Icon from "./Icon";
 import MongoExplainView from "./MongoExplainView";
 import MongoIndexesView from "./MongoIndexesView";
@@ -52,6 +54,12 @@ function savePref(key: string, value: string) {
 
 const PAGE_SIZES = [25, 50, 100];
 
+const EXPORT_OPTIONS: ExportOption<MongoExportFormat>[] = [
+  { format: "json", label: "JSON", hint: "Arreglo de documentos (JSON extendido relajado)" },
+  { format: "ndjson", label: "NDJSON", hint: "Un documento por línea" },
+  { format: "csv", label: "CSV", hint: "Campos de primer nivel; lo anidado como JSON" },
+];
+
 const HELP = 'Filtro rápido: campo=valor, campo!=valor, campo>5, campo>=5, campo<5, campo~texto (contiene, sin distinguir mayúsculas), separados por espacios. Fechas como 2026-03-01 y _id como 24 caracteres hex se convierten solos. También puedes escribir un filtro JSON: { "estado": "OPEN", "edad": { "$gt": 30 } }.';
 
 export default function MongoCollectionTab({ profileId, database, collection, production, onOpenShell }: Props) {
@@ -75,6 +83,8 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const [estimated, setEstimated] = useState<number | null>(null);
   const [exact, setExact] = useState<number | null>(null);
@@ -147,6 +157,31 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
     } catch (e) {
       setInputError(errorText(e));
     }
+  };
+
+  const exportDocuments = async (format: MongoExportFormat) => {
+    const path = await askExportPath(`${database}.${collection}`, format);
+    if (!path) return;
+    setExporting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await api.mongoExport(profileId, database, collection, applied.filter, applied.sort, applied.projection, format, path);
+      setNotice(
+        t("Se exportaron {n} documentos a {path}", { n: r.documents.toLocaleString(), path }) +
+          (r.truncated ? " " + t("(se llegó al tope de 1.000.000 de documentos)") : ""),
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const copyAsShell = async () => {
+    await copyText(shellCommand(collection, applied.filter, applied.sort, applied.projection));
+    setCopied("shell");
+    setTimeout(() => setCopied(null), 1500);
   };
 
   const countExact = async () => {
@@ -252,6 +287,14 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
           </button>
         )}
         {section === "documents" && (
+          <button onClick={() => void copyAsShell()} title={t("Copia la consulta aplicada como orden de mongosh")}>
+            <Icon name="copy" size={13} /> {copied === "shell" ? t("Copiado") : t("Copiar como mongosh")}
+          </button>
+        )}
+        {section === "documents" && (
+          <ExportMenu options={EXPORT_OPTIONS} disabled={exporting || loading} onExport={(f) => void exportDocuments(f)} />
+        )}
+        {section === "documents" && (
           <button onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
             <Icon name="refresh" size={13} /> {t("Refrescar")}
           </button>
@@ -324,6 +367,12 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
         <div className="alert alert-error">
           <Icon name="alert" size={15} />
           <span>{error}</span>
+        </div>
+      )}
+      {notice && (
+        <div className="alert alert-ok">
+          <Icon name="alert" size={15} />
+          <span>{notice}</span>
         </div>
       )}
       {truncated && (

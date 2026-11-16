@@ -40,9 +40,26 @@ const HELP = `Comandos del shell (solo lectura, sin JavaScript):
   db.coleccion.findOne(filtro)
   db.coleccion.aggregate([ { $match: { … } }, { $group: { … } } ])
   db.coleccion.countDocuments(filtro) · estimatedDocumentCount() · distinct("campo", filtro)
+  .explain() al final de find o aggregate muestra el plan (también "executionStats")
   db.getCollection("mi-coleccion") · db["mi-coleccion"] · db.getCollectionNames()
 Valores: ObjectId("…"), ISODate("2026-03-01"), NumberLong("…"), NumberDecimal("…"), UUID("…"), /regex/i.
 Tab o Ctrl+Espacio sugiere · flechas arriba y abajo recorren el historial · "clear" limpia la pantalla.`;
+
+/** Plantillas para empezar: `{c}` es la colección (la primera de la base, o un nombre de ejemplo). */
+const TEMPLATES: { label: string; text: string }[] = [
+  { label: "Primeros 10 documentos", text: "{c}.find({}).limit(10)" },
+  { label: "Filtrar, elegir campos y ordenar", text: '{c}.find({ campo: "valor" }, { campo: 1 }).sort({ campo: -1 })' },
+  { label: "Contar documentos", text: "{c}.countDocuments({})" },
+  { label: "Valores distintos de un campo", text: '{c}.distinct("campo")' },
+  { label: "Agrupar y contar", text: '{c}.aggregate([{ $group: { _id: "$campo", total: { $sum: 1 } } }, { $sort: { total: -1 } }])' },
+  { label: "Filtrar con $match y limitar", text: '{c}.aggregate([{ $match: { campo: "valor" } }, { $limit: 10 }])' },
+  { label: "Explicar una consulta", text: '{c}.find({ campo: "valor" }).explain("executionStats")' },
+];
+
+function collectionRef(name: string | undefined): string {
+  if (!name) return "db.coleccion";
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? `db.${name}` : `db.getCollection(${JSON.stringify(name)})`;
+}
 
 function parseValue(json: string): unknown {
   try {
@@ -173,6 +190,23 @@ export default function MongoShellTab({ profileId, database, production, initial
           <Icon name="lock" size={12} /> {t("Solo lectura")}
         </span>
         <span className="spacer" />
+        <select
+          aria-label={t("Plantillas")}
+          value=""
+          onChange={(e) => {
+            const template = TEMPLATES[Number(e.target.value)];
+            if (template) setInput(template.text.replace("{c}", collectionRef(collections[0])));
+          }}
+        >
+          <option value="" disabled>
+            {t("Plantillas…")}
+          </option>
+          {TEMPLATES.map((tpl, i) => (
+            <option key={tpl.label} value={i}>
+              {t(tpl.label)}
+            </option>
+          ))}
+        </select>
         <button onClick={() => setEntries([])} disabled={entries.length === 0}>
           <Icon name="trash" size={13} /> {t("Limpiar")}
         </button>

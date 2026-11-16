@@ -664,6 +664,7 @@ Tab o Ctrl+Espacio sugiere · flechas arriba y abajo recorren el historial · "c
   db.collection.findOne(filter)
   db.collection.aggregate([ { $match: { … } }, { $group: { … } } ])
   db.collection.countDocuments(filter) · estimatedDocumentCount() · distinct("field", filter)
+  .explain() at the end of find or aggregate shows the plan (also "executionStats")
   db.getCollection("my-collection") · db["my-collection"] · db.getCollectionNames()
 Values: ObjectId("…"), ISODate("2026-03-01"), NumberLong("…"), NumberDecimal("…"), UUID("…"), /regex/i.
 Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" empties the screen.`,
@@ -721,4 +722,22 @@ Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" emp
   "Planes descartados": "Rejected plans",
   "Ocultar respuesta completa": "Hide full response",
   "Ver respuesta completa": "Show full response",
+  // --- mongo: exportar ---
+  "Arreglo de documentos (JSON extendido relajado)": "Array of documents (relaxed Extended JSON)",
+  "Un documento por línea": "One document per line",
+  "Campos de primer nivel; lo anidado como JSON": "Top-level fields; nested values as JSON",
+  "Se exportaron {n} documentos a {path}": "Exported {n} documents to {path}",
+  "(se llegó al tope de 1.000.000 de documentos)": "(the limit of 1,000,000 documents was reached)",
+  "Copia la consulta aplicada como orden de mongosh": "Copies the applied query as a mongosh command",
+  "Copiar como mongosh": "Copy as mongosh",
+  // --- mongo: plantillas del shell ---
+  "Plantillas": "Templates",
+  "Plantillas…": "Templates…",
+  "Primeros 10 documentos": "First 10 documents",
+  "Filtrar, elegir campos y ordenar": "Filter, pick fields and sort",
+  "Contar documentos": "Count documents",
+  "Valores distintos de un campo": "Distinct values of a field",
+  "Agrupar y contar": "Group and count",
+  "Filtrar con $match y limitar": "Filter with $match and limit",
+  "Explicar una consulta": "Explain a query",
 };
