@@ -333,6 +333,19 @@ pub async fn mongo_aggregate(
     mongo::browse::aggregate(&s.client, &database, &collection, stages, limit, timeout).await
 }
 
+/// Ejecuta una orden del shell de MongoDB (subconjunto de solo lectura de la sintaxis de mongosh).
+#[tauri::command]
+pub async fn mongo_shell(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    input: String,
+) -> Result<mongo::shell::ShellOutput, String> {
+    let s = mongo_session(&state, &id).await?;
+    let command = mongo::shell::parse(&input)?;
+    mongo::shell::run(&s, &database, command).await
+}
+
 /// Crea una colección vacía. En producción hay que escribir el nombre de la base como confirmación.
 #[tauri::command]
 pub async fn mongo_create_collection(

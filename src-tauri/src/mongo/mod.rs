@@ -2,6 +2,7 @@
 
 pub mod browse;
 pub mod query;
+pub mod shell;
 pub mod uri;
 
 use std::path::PathBuf;
