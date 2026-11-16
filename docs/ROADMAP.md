@@ -29,7 +29,7 @@ Status: ✅ done · 🟡 partial · ⬜ pending
 - 🟡 **Context-aware keywords** in autocomplete: today the PostgreSQL dialect keywords are offered without filtering by cursor position.
 - 🟡 **Saved scripts**: they are opened and saved as `.sql` files wherever the user chooses (for example, inside a git repository), but there is no panel with a scripts folder. There are no user-defined snippets either.
 - 🟡 **Comparing two tables**: the rows that are loaded are compared (a page of the table or the result of `SELECT * FROM …`, up to 5,000 rows), with a warning if the result is truncated. There is no full comparison of huge tables.
-- 🟡 **Go to object** does not list indexes, constraints, triggers, types or domains as entries of their own; the first three are visible in the Structure tab and included in the table's DDL.
+- ✅ **Go to object** now also lists indexes, constraints (check and foreign key; primary and unique keys are covered by their index), triggers, enums, composite and range types and domains, each opening its DDL (2026-11-16).
 
 ## Next
 
@@ -38,10 +38,9 @@ Status: ✅ done · 🟡 partial · ⬜ pending
 - Compare the schema of two databases and generate the difference script.
 - Design review: warnings about bad practices (FK without index, tables without a primary key, unsuitable types…) using the same structure the Structure tab already exposes.
 
-### Stage 13 — Operations
-- Session and lock monitor (`pg_stat_activity`), with cancel or terminate a query.
-- Table and index statistics, sizes, bloated tables.
-- Roles, privileges and extensions.
+### Stage 13 — Operations (✅ done 2026-11-16)
+- ✅ Operations tab (connection or database menu, or the command palette) with read-only views: sessions, blocking, locks, tables, indexes, databases, roles, privileges, extensions and available extensions. Sessions, blocking and locks refresh on their own if asked. Cancel a query or terminate a session from the grid, with typed confirmation in production; Hyrax's own session is refused.
+- Bloat is estimated from dead tuples (`dead_pct`); exact bloat would need `pgstattuple`. Installing extensions and changing roles are not done (the tab only reads).
 
 ### Stage 14 — Connection and distribution
 - ✅ SSH tunnel (private key or password, server host key pinned to the connection) and `postgresql://…` connection strings.
