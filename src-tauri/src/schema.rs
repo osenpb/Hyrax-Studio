@@ -536,7 +536,7 @@ async fn secondary_ddl(client: &Client, kind: &str, oid: u32) -> Result<String, 
                     let checks = client
                         .query(
                             "SELECT conname::text, pg_get_constraintdef(oid, true) FROM pg_constraint \
-                             WHERE contypid = $1 ORDER BY conname",
+                             WHERE contypid = $1 AND contype <> 'n' ORDER BY conname",
                             &[&oid],
                         )
                         .await
