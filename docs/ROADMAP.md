@@ -34,7 +34,7 @@ Status: ✅ done · 🟡 partial · ⬜ pending
 ## Next
 
 ### Stage 12 — Diagrams and schema comparison
-- ER diagram of a schema or of a table and its neighbours.
+- ✅ ER diagram (2026-11-16): a schema or a table and its neighbours (1 to 3 foreign key hops), opened from the schema or table menu or the palette. Layered automatic layout (referenced tables to the left), crow's foot notation with optional and one-to-one relationships, key columns or all columns, zoom, drag, highlight of a table's relationships, open data or DDL from the diagram, up to 150 tables, and **Copy Mermaid** (`erDiagram` text). Views and materialized views are not drawn.
 - Compare the schema of two databases and generate the difference script.
 - Design review: warnings about bad practices (FK without index, tables without a primary key, unsuitable types…) using the same structure the Structure tab already exposes.
 
