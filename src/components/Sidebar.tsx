@@ -94,6 +94,8 @@ interface Props {
   onOpenSql: (connId: string, sql?: string) => void;
   /** Abre el monitor de operaciones de una sesión de PostgreSQL. */
   onOpenOps: (connId: string) => void;
+  /** Abre el diagrama ER de un esquema o de una tabla y sus vecinas. */
+  onOpenDiagram: (connId: string, schema: string, table?: string) => void;
   onOpenTable: (connId: string, schema: string, table: string) => void;
   onOpenDdl: (connId: string, schema: string, name: string, kind: ObjectKind) => void;
   onSetReadOnly: (key: string, enabled: boolean, confirm?: string) => Promise<void>;
@@ -463,7 +465,18 @@ export default function Sidebar(props: Props) {
           expanded={open}
           muted={schema.isSystem}
           onClick={() => clickSchema(id, schema.name)}
-          actions={<ActionButton title={t("Refrescar schema")} icon="refresh" onClick={() => loadRelations(id, schema.name)} />}
+          onContextMenu={(e) =>
+            openMenu(e, [
+              { key: "er", label: t("Diagrama ER del schema"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema.name) },
+              { key: "reload", label: t("Refrescar schema"), icon: <Icon name="refresh" size={13} />, onClick: () => loadRelations(id, schema.name) },
+            ])
+          }
+          actions={
+            <>
+              <ActionButton title={t("Diagrama ER del schema")} icon="foreign" onClick={() => props.onOpenDiagram(id, schema.name)} />
+              <ActionButton title={t("Refrescar schema")} icon="refresh" onClick={() => loadRelations(id, schema.name)} />
+            </>
+          }
         />
         {open && loaded === undefined && <Row depth={3} label={t("Cargando…")} muted />}
         {open &&
@@ -512,6 +525,9 @@ export default function Sidebar(props: Props) {
             openMenu(e, [
               { key: "open", label: t("Abrir datos"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenTable(id, schema, rel.name) },
               { key: "ddl", label: t("Ver DDL"), icon: <Icon name="code" size={13} />, onClick: () => props.onOpenDdl(id, schema, rel.name, rel.kind) },
+              ...(rel.kind === "table"
+                ? [{ key: "er", label: t("Diagrama ER de esta tabla"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema, rel.name) }]
+                : []),
               {
                 key: "select",
                 label: t("Nueva consulta SELECT"),

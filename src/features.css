@@ -1111,6 +1111,107 @@ select.small {
   background: var(--accent);
 }
 
+/* Diagrama entidad-relación */
+.er-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.er-svg {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.er-svg:active {
+  cursor: grabbing;
+}
+.er-box {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.er-head {
+  fill: var(--surface-3);
+}
+.er-node {
+  cursor: pointer;
+}
+.er-node.selected .er-box {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.er-node.dim,
+.er-edge.dim {
+  opacity: 0.3;
+}
+.er-title {
+  fill: var(--text);
+  font: 600 12px var(--font);
+}
+.er-rows {
+  fill: var(--text-soft);
+  font: 10px var(--font);
+}
+.er-name {
+  fill: var(--text);
+  font: 11px var(--mono);
+}
+.er-type {
+  fill: var(--text-soft);
+  font: 10px var(--mono);
+}
+.er-badge {
+  font: 700 9px var(--font);
+}
+.er-col.pk .er-badge {
+  fill: var(--warn);
+}
+.er-col.fk .er-badge {
+  fill: var(--accent);
+}
+.er-col.pk .er-name {
+  font-weight: 700;
+}
+.er-more {
+  fill: var(--text-soft);
+  font: italic 10px var(--font);
+}
+.er-line {
+  fill: none;
+  stroke: var(--text-soft);
+  stroke-width: 1.4;
+}
+.er-edge.hot .er-line {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.er-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+}
+.er-mark path,
+.er-mark circle {
+  fill: var(--bg);
+  stroke: var(--text-soft);
+  stroke-width: 1.4;
+}
+.er-mark path {
+  fill: none;
+}
+.er-edge.hot .er-mark path,
+.er-edge.hot .er-mark circle {
+  stroke: var(--accent);
+}
+.er-status {
+  gap: 10px;
+}
+
 /* Plan de ejecución de MongoDB */
 .plan-tree {
   padding: 4px 12px 8px;

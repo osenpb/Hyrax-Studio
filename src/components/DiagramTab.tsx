@@ -1,0 +1,426 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { api, errorText, type ErGraph, type ErRelation, type ErTable } from "../api";
+import { copyText } from "../clipboard";
+import {
+  anchorRow,
+  HEADER_HEIGHT,
+  layoutDiagram,
+  nodeHeight,
+  NODE_WIDTH,
+  relationEnds,
+  relationKeys,
+  relationPath,
+  ROW_HEIGHT,
+  tableKey,
+  toMermaid,
+  visibleColumns,
+  type Anchor,
+  type Placed,
+} from "../erLayout";
+import Icon from "./Icon";
+import { t } from "../i18n";
+
+interface Props {
+  connId: string;
+  schema: string;
+  /** Con tabla: esa tabla y las que se relacionan con ella; sin tabla: todo el esquema. */
+  table?: string;
+  production: boolean;
+  onOpenTable: (schema: string, table: string) => void;
+  onOpenDdl: (schema: string, table: string) => void;
+  onFocusTable: (schema: string, table: string) => void;
+}
+
+interface View {
+  x: number;
+  y: number;
+  k: number;
+}
+
+const MIN_ZOOM = 0.15;
+const MAX_ZOOM = 2.5;
+const FIT_PADDING = 40;
+
+function clip(text: string, max: number): string {
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+
+/** Símbolo de cardinalidad en el extremo de una línea (notación de pata de gallo). */
+function Mark({ at, kind }: { at: Anchor; kind: "many" | "one" | "zero-one" | "exactly-one" }) {
+  const { x, y, side } = at;
+  const d = (n: number) => x + side * n;
+  return (
+    <g className="er-mark">
+      {kind === "many" && (
+        <>
+          <path d={`M ${d(13)} ${y} L ${x} ${y - 6} M ${d(13)} ${y} L ${x} ${y} M ${d(13)} ${y} L ${x} ${y + 6}`} />
+        </>
+      )}
+      {(kind === "one" || kind === "exactly-one" || kind === "zero-one") && (
+        <path d={`M ${d(8)} ${y - 5} L ${d(8)} ${y + 5}`} />
+      )}
+      {kind === "exactly-one" && <path d={`M ${d(13)} ${y - 5} L ${d(13)} ${y + 5}`} />}
+      {kind === "zero-one" && <circle cx={d(15)} cy={y} r={4} />}
+    </g>
+  );
+}
+
+/** Diagrama entidad-relación de un esquema o de una tabla y sus vecinas. */
+export default function DiagramTab({ connId, schema, table, production, onOpenTable, onOpenDdl, onFocusTable }: Props) {
+  const [graph, setGraph] = useState<ErGraph | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [depth, setDepth] = useState(1);
+  const [reload, setReload] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [moved, setMoved] = useState<Record<string, { x: number; y: number }>>({});
+  const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
+  const [size, setSize] = useState({ w: 800, h: 500 });
+  const [copied, setCopied] = useState(false);
+  const host = useRef<HTMLDivElement>(null);
+  const fitted = useRef(false);
+  const drag = useRef<
+    | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
+    | { kind: "node"; key: string; sx: number; sy: number; nx: number; ny: number; moved: boolean }
+    | null
+  >(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    api
+      .erGraph(connId, schema, table ?? null, depth)
+      .then((g) => {
+        if (cancelled) return;
+        setGraph(g);
+        setMoved({});
+        setSelected(null);
+        fitted.current = false;
+      })
+      .catch((e) => !cancelled && setError(errorText(e)))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [connId, schema, table, depth, reload]);
+
+  // El lienzo ocupa todo el espacio libre: se mide para poder encajar el diagrama.
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const measure = () => setSize({ w: Math.max(200, el.clientWidth), h: Math.max(200, el.clientHeight) });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const tables = graph?.tables ?? [];
+  const byKey = useMemo(() => new Map(tables.map((tb) => [tableKey(tb.schema, tb.name), tb])), [tables]);
+
+  const layout = useMemo(
+    () =>
+      layoutDiagram(
+        tables.map((tb) => ({ key: tableKey(tb.schema, tb.name), w: NODE_WIDTH, h: nodeHeight(tb, showAll) })),
+        (graph?.relations ?? []).map(relationKeys),
+      ),
+    [tables, graph, showAll],
+  );
+
+  const place = useCallback(
+    (key: string): Placed | undefined => {
+      const base = layout.nodes.get(key);
+      if (!base) return undefined;
+      const m = moved[key];
+      return m ? { ...base, x: m.x, y: m.y } : base;
+    },
+    [layout, moved],
+  );
+
+  const fit = useCallback(() => {
+    const boxes = [...layout.nodes.keys()].map((k) => place(k)!).filter(Boolean);
+    if (boxes.length === 0) return;
+    const x0 = Math.min(...boxes.map((b) => b.x));
+    const y0 = Math.min(...boxes.map((b) => b.y));
+    const x1 = Math.max(...boxes.map((b) => b.x + b.w));
+    const y1 = Math.max(...boxes.map((b) => b.y + b.h));
+    const k = Math.min(1, Math.max(MIN_ZOOM, Math.min((size.w - FIT_PADDING * 2) / (x1 - x0), (size.h - FIT_PADDING * 2) / (y1 - y0))));
+    setView({ k, x: (size.w - (x1 - x0) * k) / 2 - x0 * k, y: (size.h - (y1 - y0) * k) / 2 - y0 * k });
+  }, [layout, place, size]);
+
+  // Al cargar un diagrama nuevo (o cambiar entre claves y todas las columnas) se encaja en pantalla.
+  useEffect(() => {
+    if (!graph || fitted.current) return;
+    fitted.current = true;
+    fit();
+  }, [graph, fit]);
+  useEffect(() => {
+    if (graph) fit();
+    // solo al cambiar la cantidad de columnas visibles
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAll]);
+
+  const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
+    setView((v) => {
+      const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.k * factor));
+      const f = k / v.k;
+      return { k, x: cx - (cx - v.x) * f, y: cy - (cy - v.y) * f };
+    });
+  }, []);
+
+  // La rueda del ratón debe poder cancelar el desplazamiento de la página: oyente no pasivo.
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoomAt]);
+
+  const startPan = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    drag.current = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
+    setSelected(null);
+  };
+  const startNode = (e: React.PointerEvent, key: string) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const p = place(key)!;
+    drag.current = { kind: "node", key, sx: e.clientX, sy: e.clientY, nx: p.x, ny: p.y, moved: false };
+    setSelected(key);
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    if (d.kind === "pan") {
+      setView((v) => ({ ...v, x: d.vx + (e.clientX - d.sx), y: d.vy + (e.clientY - d.sy) }));
+    } else {
+      const dx = (e.clientX - d.sx) / view.k;
+      const dy = (e.clientY - d.sy) / view.k;
+      if (Math.abs(dx) + Math.abs(dy) > 2) d.moved = true;
+      setMoved((m) => ({ ...m, [d.key]: { x: d.nx + dx, y: d.ny + dy } }));
+    }
+  };
+  const endDrag = () => {
+    drag.current = null;
+  };
+
+  const relations = graph?.relations ?? [];
+  const selectedTable: ErTable | undefined = selected ? byKey.get(selected) : undefined;
+  const touches = (r: ErRelation, key: string) => {
+    const k = relationKeys(r);
+    return k.from === key || k.to === key;
+  };
+
+  const copyMermaid = async () => {
+    if (!graph) return;
+    setCopied(await copyText(toMermaid(graph.tables, graph.relations)));
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const incoming = selected ? relations.filter((r) => relationKeys(r).to === selected && relationKeys(r).from !== selected) : [];
+  const outgoing = selected ? relations.filter((r) => relationKeys(r).from === selected) : [];
+
+  return (
+    <div className={"tab-body" + (production ? " is-prod" : "")}>
+      <div className="toolbar wrap">
+        <span className="chip chip-plain">
+          <Icon name="foreign" size={13} /> {table ? `${schema}.${table}` : schema}
+        </span>
+        {graph && (
+          <span className="muted">
+            {t("{tables} tablas · {relations} relaciones", { tables: graph.tables.length, relations: graph.relations.length })}
+          </span>
+        )}
+        <span className="spacer" />
+        {table && (
+          <label className="ops-auto" title={t("Cuántos saltos de clave foránea se siguen desde la tabla")}>
+            {t("Saltos")}
+            <select value={depth} onChange={(e) => setDepth(Number(e.target.value))} aria-label={t("Saltos")}>
+              {[1, 2, 3].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="ops-auto">
+          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> {t("Todas las columnas")}
+        </label>
+        <button onClick={fit} title={t("Encajar el diagrama en la ventana")}>
+          <Icon name="search" size={13} /> {t("Encajar")}
+        </button>
+        <button className="icon-btn" aria-label={t("Acercar")} onClick={() => zoomAt(1.25, size.w / 2, size.h / 2)}>
+          <Icon name="plus" size={13} />
+        </button>
+        <button className="icon-btn" aria-label={t("Alejar")} onClick={() => zoomAt(1 / 1.25, size.w / 2, size.h / 2)}>
+          <span aria-hidden>−</span>
+        </button>
+        <button onClick={() => void copyMermaid()} disabled={!graph} title={t("Copia el diagrama como texto erDiagram de Mermaid")}>
+          <Icon name="copy" size={13} /> {copied ? t("Copiado") : t("Copiar Mermaid")}
+        </button>
+        <button onClick={() => setReload((r) => r + 1)} disabled={loading}>
+          <Icon name="refresh" size={13} /> {t("Refrescar")}
+        </button>
+      </div>
+
+      {error && (
+        <div className="alert alert-error">
+          <Icon name="alert" size={15} />
+          <span>{error}</span>
+        </div>
+      )}
+      {graph?.truncated && (
+        <div className="alert alert-warn">
+          <Icon name="alert" size={15} />
+          <span>{t("Hay más de 150 tablas: se muestran las primeras. Abre el diagrama de una tabla para ver sus vecinas.")}</span>
+        </div>
+      )}
+
+      <div className="er-host" ref={host}>
+        {graph && graph.tables.length === 0 && !loading && (
+          <div className="empty-hint">
+            <p>{t("Este esquema no tiene tablas.")}</p>
+          </div>
+        )}
+        <svg
+          className="er-svg"
+          width={size.w}
+          height={size.h}
+          onPointerDown={startPan}
+          onPointerMove={onMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          role="img"
+          aria-label={t("Diagrama entidad-relación")}
+        >
+          <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+            {relations.map((r) => {
+              const keys = relationKeys(r);
+              const from = place(keys.from);
+              const to = place(keys.to);
+              const fromTable = byKey.get(keys.from);
+              const toTable = byKey.get(keys.to);
+              if (!from || !to || !fromTable || !toTable) return null;
+              const fromRow = anchorRow(fromTable, showAll, r.fromColumns);
+              const toRow = anchorRow(toTable, showAll, r.toColumns);
+              let a: Anchor;
+              let b: Anchor;
+              let path: string;
+              if (keys.from === keys.to) {
+                // autorreferencia: un bucle por el costado derecho
+                const y1 = from.y + HEADER_HEIGHT + Math.max(fromRow, 0) * ROW_HEIGHT + ROW_HEIGHT / 2;
+                const y2 = from.y + HEADER_HEIGHT + Math.max(toRow, 0) * ROW_HEIGHT + ROW_HEIGHT / 2;
+                const x = from.x + from.w;
+                a = { x, y: y1, side: 1 };
+                b = { x, y: y2 === y1 ? y1 + ROW_HEIGHT : y2, side: 1 };
+                path = `M ${a.x} ${a.y} C ${x + 60} ${a.y}, ${x + 60} ${b.y}, ${b.x} ${b.y}`;
+              } else {
+                ({ a, b } = relationEnds(from, fromRow, to, toRow));
+                path = relationPath(a, b);
+              }
+              const active = !selected || keys.from === selected || keys.to === selected;
+              return (
+                <g key={`${r.name}:${keys.from}`} className={"er-edge" + (active ? "" : " dim") + (selected && active ? " hot" : "")}>
+                  <path d={path} className="er-line" />
+                  <path d={path} className="er-hit" />
+                  <Mark at={a} kind={r.oneToOne ? "zero-one" : "many"} />
+                  <Mark at={b} kind={r.optional ? "zero-one" : "exactly-one"} />
+                  <title>{`${r.fromTable}.${r.fromColumns.join(", ")} → ${r.toTable}.${r.toColumns.join(", ")}\nON DELETE ${r.onDelete} · ON UPDATE ${r.onUpdate}`}</title>
+                </g>
+              );
+            })}
+            {tables.map((tb) => {
+              const key = tableKey(tb.schema, tb.name);
+              const p = place(key);
+              if (!p) return null;
+              const v = visibleColumns(tb, showAll);
+              const dim = selected && selected !== key && !relations.some((r) => touches(r, key) && touches(r, selected));
+              return (
+                <g
+                  key={key}
+                  className={"er-node" + (selected === key ? " selected" : "") + (dim ? " dim" : "")}
+                  transform={`translate(${p.x} ${p.y})`}
+                  onPointerDown={(e) => startNode(e, key)}
+                  onDoubleClick={() => onOpenTable(tb.schema, tb.name)}
+                >
+                  <rect className="er-box" width={p.w} height={p.h} rx={8} />
+                  <path className="er-head" d={`M 0 ${HEADER_HEIGHT} V 8 Q 0 0 8 0 H ${p.w - 8} Q ${p.w} 0 ${p.w} 8 V ${HEADER_HEIGHT} Z`} />
+                  <text className="er-title" x={12} y={HEADER_HEIGHT / 2 + 4}>
+                    {clip(tb.schema === schema ? tb.name : `${tb.schema}.${tb.name}`, 26)}
+                  </text>
+                  <text className="er-rows" x={p.w - 10} y={HEADER_HEIGHT / 2 + 4} textAnchor="end">
+                    {tb.estimatedRows !== null && tb.estimatedRows > 0 ? `≈${tb.estimatedRows.toLocaleString()}` : ""}
+                  </text>
+                  {v.columns.map((c, i) => {
+                    const y = HEADER_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2 + 4 + 3;
+                    return (
+                      <g key={c.name} className={"er-col" + (c.primaryKey ? " pk" : c.foreignKey ? " fk" : "")}>
+                        <text className="er-badge" x={10} y={y}>
+                          {c.primaryKey ? "PK" : c.foreignKey ? "FK" : ""}
+                        </text>
+                        <text className="er-name" x={34} y={y}>
+                          {clip(c.name, 19)}
+                          {c.nullable || c.primaryKey ? "" : "*"}
+                        </text>
+                        <text className="er-type" x={p.w - 10} y={y} textAnchor="end">
+                          {clip(c.dataType, 16)}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {v.hidden > 0 && (
+                    <text className="er-more" x={12} y={p.h - 7}>
+                      {t("+{n} columnas más", { n: v.hidden })}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        </svg>
+        {loading && <div className="loading">{t("Cargando…")}</div>}
+      </div>
+
+      <div className="statusbar er-status">
+        {selectedTable ? (
+          <>
+            <strong>
+              {selectedTable.schema}.{selectedTable.name}
+            </strong>
+            <span className="muted">
+              {t("{n} columnas", { n: selectedTable.columns.length })}
+              {outgoing.length > 0 && " · " + t("referencia a {list}", { list: outgoing.map((r) => r.toTable).join(", ") })}
+              {incoming.length > 0 && " · " + t("referenciada por {list}", { list: incoming.map((r) => r.fromTable).join(", ") })}
+            </span>
+            <span className="spacer" />
+            <button className="small" onClick={() => onOpenTable(selectedTable.schema, selectedTable.name)}>
+              <Icon name="open" size={12} /> {t("Abrir datos")}
+            </button>
+            <button className="small" onClick={() => onOpenDdl(selectedTable.schema, selectedTable.name)}>
+              <Icon name="code" size={12} /> {t("Ver DDL")}
+            </button>
+            {(table === undefined || tableKey(selectedTable.schema, selectedTable.name) !== tableKey(schema, table)) && (
+              <button className="small" onClick={() => onFocusTable(selectedTable.schema, selectedTable.name)}>
+                <Icon name="foreign" size={12} /> {t("Diagrama de esta tabla")}
+              </button>
+            )}
+          </>
+        ) : (
+          <span className="muted">
+            {t("Arrastra el fondo para mover, la rueda hace zoom, arrastra una tabla para recolocarla, doble clic abre sus datos. * = no admite NULL.")}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

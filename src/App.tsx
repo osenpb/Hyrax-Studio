@@ -27,6 +27,7 @@ import SettingsDialog from "./components/SettingsDialog";
 import { t as tr, useLang } from "./i18n";
 import MongoCollectionTab from "./components/MongoCollectionTab";
 import MongoShellTab from "./components/MongoShellTab";
+import DiagramTab from "./components/DiagramTab";
 import OpsTab from "./components/OpsTab";
 import { markRecent } from "./recent";
 import Icon, { type IconName } from "./components/Icon";
@@ -35,7 +36,7 @@ import { rank } from "./fuzzy";
 
 interface Tab {
   id: string;
-  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops";
+  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram";
   connId: string;
   title: string;
   schema?: string;
@@ -309,6 +310,17 @@ export default function App() {
     setActiveTab(id);
   };
 
+  /** Abre el diagrama entidad-relación de un esquema o, con tabla, de esa tabla y las relacionadas con ella. */
+  const openDiagram = (connId: string, schema: string, table?: string) => {
+    const id = `er:${connId}:${schema}.${table ?? ""}`;
+    setTabs((prev) =>
+      prev.some((t) => t.id === id)
+        ? prev
+        : [...prev, { id, kind: "diagram", connId, schema, table, title: `ER · ${table ?? schema}` }],
+    );
+    setActiveTab(id);
+  };
+
   /** Abre el monitor de operaciones (sesiones, bloqueos, estadísticas, roles…) de una sesión de PostgreSQL. */
   const openOps = (connId: string) => {
     const id = `o:${connId}`;
@@ -496,6 +508,23 @@ export default function App() {
         run: () => sqlTarget && openSql(sqlTarget),
       },
       {
+        key: "er-schema",
+        label: tr("Diagrama ER del schema"),
+        detail: sqlTarget ? `${activeTabInfo?.schema ?? "public"}` : tr("conéctate primero"),
+        icon: <Icon name="foreign" size={14} />,
+        disabled: !sqlTarget,
+        run: () => sqlTarget && openDiagram(sqlTarget, activeTabInfo?.schema ?? "public"),
+      },
+      {
+        key: "er-table",
+        label: tr("Diagrama ER de la tabla abierta"),
+        detail: activeTabInfo?.kind === "table" ? `${activeTabInfo.schema}.${activeTabInfo.table}` : tr("abre una tabla"),
+        icon: <Icon name="foreign" size={14} />,
+        disabled: activeTabInfo?.kind !== "table",
+        run: () =>
+          activeTabInfo?.kind === "table" && openDiagram(activeTabInfo.connId, activeTabInfo.schema!, activeTabInfo.table),
+      },
+      {
         key: "ops",
         label: tr("Abrir operaciones (sesiones, bloqueos, estadísticas)"),
         detail: sqlTarget ? nameOf(sqlTarget) : tr("conéctate primero"),
@@ -595,6 +624,7 @@ export default function App() {
         onDelete={setToDelete}
         onOpenSql={(connId, sql) => openSql(connId, sql)}
         onOpenOps={openOps}
+        onOpenDiagram={openDiagram}
         onSetReadOnly={changeReadOnly}
         onObjectDropped={(connId, schema, name) =>
           closeTabsWhere(
@@ -650,7 +680,17 @@ export default function App() {
               }
             >
               <Icon
-                name={t.kind === "sql" || t.kind === "shell" ? "terminal" : t.kind === "ops" ? "settings" : t.kind === "ddl" ? "code" : "table"}
+                name={
+                  t.kind === "sql" || t.kind === "shell"
+                    ? "terminal"
+                    : t.kind === "ops"
+                      ? "settings"
+                      : t.kind === "diagram"
+                        ? "foreign"
+                        : t.kind === "ddl"
+                          ? "code"
+                          : "table"
+                }
                 className={t.kind === "sql" || t.kind === "shell" ? "ic-sql" : t.kind === "ddl" ? "ic-ddl" : "ic-table"}
               />
               <span className="tab-title">{t.title}</span>
@@ -706,7 +746,17 @@ export default function App() {
           )}
           {tabs.map((t) => (
             <div key={t.id} className="tab-pane" hidden={t.id !== activeTab}>
-              {t.kind === "ops" ? (
+              {t.kind === "diagram" ? (
+                <DiagramTab
+                  connId={t.connId}
+                  schema={t.schema!}
+                  table={t.table}
+                  production={isProduction(t.connId)}
+                  onOpenTable={(schema, table) => openTable(t.connId, schema, table)}
+                  onOpenDdl={(schema, table) => openDdl(t.connId, schema, table, "table")}
+                  onFocusTable={(schema, table) => openDiagram(t.connId, schema, table)}
+                />
+              ) : t.kind === "ops" ? (
                 <OpsTab connId={t.connId} database={databaseOfSession(t.connId)} production={isProduction(t.connId)} />
               ) : t.kind === "shell" ? (
                 <MongoShellTab
