@@ -345,6 +345,36 @@ pub async fn mongo_indexes(
     mongo::inspect::indexes(&s.client, &database, &collection).await
 }
 
+/// `explain` de una consulta `find` (JSON extendido canónico). Con `executionStats` el servidor la ejecuta para medirla.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn mongo_explain_find(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    filter: String,
+    sort: String,
+    projection: String,
+    verbosity: String,
+    timeout_ms: u64,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo::explain::explain_find(
+        &s.client,
+        &database,
+        &collection,
+        mongo::query::parse_document(&filter, "El filtro")?,
+        mongo::query::parse_document(&sort, "El orden")?,
+        mongo::query::parse_document(&projection, "La proyección")?,
+        0,
+        None,
+        mongo::query::effective_timeout(timeout_ms, s.production),
+        &verbosity,
+    )
+    .await
+}
+
 /// Estadísticas de almacenamiento de una colección.
 #[tauri::command]
 pub async fn mongo_collection_stats(

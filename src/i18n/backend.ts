@@ -261,6 +261,8 @@ const RULES: [string, string][] = [
   ["Sobra texto después del comando, desde la posición {}.", "There is extra text after the command, from position {1}."],
   ["El comando es demasiado largo.", "The command is too long."],
   ["MongoDB no devolvió la lista de índices.", "MongoDB did not return the list of indexes."],
+  ["El nivel de detalle de explain debe ser queryPlanner, executionStats o allPlansExecution.", "The explain verbosity must be queryPlanner, executionStats or allPlansExecution."],
+  ["explain() acepta como máximo el nivel de detalle, escrito como texto.", "explain() accepts at most the verbosity level, written as text."],
   // --- genéricas: van al final para no tapar a las específicas ---
   ["No se pudo borrar {}: {}", "Could not delete {1}: {2}"],
 ];

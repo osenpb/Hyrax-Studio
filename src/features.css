@@ -1111,6 +1111,35 @@ select.small {
   background: var(--accent);
 }
 
+/* Plan de ejecución de MongoDB */
+.plan-tree {
+  padding: 4px 12px 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.plan-node {
+  border-left: 2px solid var(--border);
+  padding: 2px 0 2px 10px;
+}
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plan-warn {
+  color: var(--warn);
+}
+.plan-detail {
+  padding-left: 2px;
+  overflow-wrap: anywhere;
+}
+.plan-query {
+  font-size: 11px;
+}
+.plan-raw {
+  padding: 8px 12px 16px;
+}
+
 /* Operaciones */
 .ops-body {
   display: flex;

@@ -5,6 +5,7 @@ import { cellText, columnsOf, describe, formatJson, formatShell } from "../ejson
 import { buildFilter, buildProjection, buildSort, shellCommand } from "../mongoFilter";
 import { mergeSample, suggestFields, suggestFilter } from "../mongoSuggest";
 import Icon from "./Icon";
+import MongoExplainView from "./MongoExplainView";
 import MongoIndexesView from "./MongoIndexesView";
 import MongoSchemaView from "./MongoSchemaView";
 import JsonText from "./JsonText";
@@ -25,7 +26,7 @@ interface Props {
 type Doc = Record<string, unknown>;
 
 type View = "table" | "docs" | "json";
-type Section = "documents" | "schema" | "indexes";
+type Section = "documents" | "schema" | "indexes" | "explain";
 type ViewerMode = "tree" | "doc" | "json";
 
 const VIEW_KEY = "hyrax-mongo-view";
@@ -215,6 +216,9 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
           <button className={section === "indexes" ? "active" : ""} onClick={() => setSection("indexes")}>
             {t("Índices")}
           </button>
+          <button className={section === "explain" ? "active" : ""} onClick={() => setSection("explain")}>
+            {t("Plan")}
+          </button>
         </div>
         {section === "documents" && (
         <div className="segmented" role="group" aria-label={t("Vista")}>
@@ -256,6 +260,16 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
 
       {section === "schema" && <MongoSchemaView profileId={profileId} database={database} collection={collection} />}
       {section === "indexes" && <MongoIndexesView profileId={profileId} database={database} collection={collection} />}
+      {section === "explain" && (
+        <MongoExplainView
+          profileId={profileId}
+          database={database}
+          collection={collection}
+          filter={applied.filter}
+          sort={applied.sort}
+          projection={applied.projection}
+        />
+      )}
       {section === "documents" && (
         <>
 

@@ -11,7 +11,7 @@ use mongodb::bson::{Bson, Document};
 use serde::Serialize;
 use serde_json::{json, Map, Number, Value};
 
-use super::{browse, query, MongoSession};
+use super::{browse, explain, query, MongoSession};
 
 const MAX_INPUT: usize = 64 * 1024;
 const MAX_DEPTH: usize = 64;
@@ -49,7 +49,7 @@ pub enum Command {
     CurrentDb,
     CollectionNames,
     Find(FindCmd),
-    Aggregate { collection: String, pipeline: Vec<Document> },
+    Aggregate { collection: String, pipeline: Vec<Document>, explain: Option<String> },
     Count { collection: String, filter: Document },
     EstimatedCount { collection: String },
     Distinct { collection: String, field: String, filter: Document },
@@ -65,6 +65,8 @@ pub struct FindCmd {
     pub limit: Option<i64>,
     /// `findOne`: devuelve un documento (o `null`).
     pub one: bool,
+    /// `.explain()`: nivel de detalle pedido.
+    pub explain: Option<String>,
 }
 
 /// Resultado de una orden del shell, listo para dibujarse en la interfaz.
@@ -476,6 +478,18 @@ fn int_arg(args: &[Value], name: &str) -> R<i64> {
     }
 }
 
+/// Argumento de `.explain()`: ninguno (`queryPlanner`) o el nivel de detalle como texto.
+fn explain_arg(args: &[Value]) -> R<String> {
+    match args {
+        [] => Ok("queryPlanner".to_string()),
+        [Value::String(level)] => {
+            explain::check_verbosity(level)?;
+            Ok(level.clone())
+        }
+        _ => Err("explain() acepta como máximo el nivel de detalle, escrito como texto.".to_string()),
+    }
+}
+
 fn max_args(args: &[Value], max: usize, name: &str) -> R<()> {
     if args.len() > max {
         return Err(format!("{name}() acepta como máximo {max} argumentos."));
@@ -533,6 +547,7 @@ fn interpret(segs: &[Seg]) -> R<Command> {
                 skip: 0,
                 limit: None,
                 one: name == "findOne",
+                explain: None,
             };
             if cmd.one {
                 no_chain(chain)?;
@@ -561,6 +576,7 @@ fn interpret(segs: &[Seg]) -> R<Command> {
                         }
                         cmd.skip = n as u64;
                     }
+                    "explain" if i + 1 == chain.len() => cmd.explain = Some(explain_arg(a)?),
                     "toArray" | "pretty" => {}
                     "count" if i + 1 == chain.len() => return Ok(Command::Count { collection, filter: cmd.filter }),
                     other => return Err(format!("Después de find() no se puede encadenar {other}().")),
@@ -569,11 +585,19 @@ fn interpret(segs: &[Seg]) -> R<Command> {
             Ok(Command::Find(cmd))
         }
         "aggregate" => {
-            no_chain(chain)?;
+            let mut explain = None;
+            for (i, seg) in chain.iter().enumerate() {
+                match seg.name.as_str() {
+                    "toArray" => {}
+                    "explain" if i + 1 == chain.len() => explain = Some(explain_arg(seg.args.as_deref().unwrap_or(&[]))?),
+                    other => return Err(format!("Después de aggregate() no se puede encadenar {other}().")),
+                }
+            }
             match args {
                 [array @ Value::Array(_)] => Ok(Command::Aggregate {
                     collection,
                     pipeline: query::parse_pipeline(&array.to_string())?,
+                    explain,
                 }),
                 _ => Err("aggregate() necesita un solo argumento: un arreglo de etapas entre corchetes.".to_string()),
             }
@@ -706,6 +730,11 @@ pub async fn run(session: &MongoSession, database: &str, command: Command) -> R<
             let names: Vec<Bson> = list.into_iter().map(|c| Bson::String(c.name)).collect();
             Ok(ShellOutput::Value { json: canonical(Bson::Array(names)), truncated: false, elapsed_ms: elapsed() })
         }
+        Command::Find(FindCmd { explain: Some(level), collection, filter, projection, sort, skip, limit, .. }) => {
+            let json = explain::explain_find(client, database, &collection, filter, sort, projection, skip, limit, timeout, &level)
+                .await?;
+            Ok(ShellOutput::Value { json, truncated: false, elapsed_ms: elapsed() })
+        }
         Command::Find(cmd) => {
             let batch = if cmd.one { 1 } else { cmd.limit.unwrap_or(DEFAULT_BATCH) };
             let params = browse::FindParams {
@@ -730,7 +759,11 @@ pub async fn run(session: &MongoSession, database: &str, command: Command) -> R<
                 elapsed_ms: page.elapsed_ms,
             })
         }
-        Command::Aggregate { collection, pipeline } => {
+        Command::Aggregate { collection, pipeline, explain: Some(level) } => {
+            let json = explain::explain_aggregate(client, database, &collection, pipeline, timeout, &level).await?;
+            Ok(ShellOutput::Value { json, truncated: false, elapsed_ms: elapsed() })
+        }
+        Command::Aggregate { collection, pipeline, explain: None } => {
             let mut page = browse::aggregate(client, database, &collection, pipeline, DEFAULT_BATCH + 1, timeout).await?;
             let has_more = page.documents.len() as i64 > DEFAULT_BATCH;
             page.documents.truncate(DEFAULT_BATCH as usize);
@@ -857,7 +890,7 @@ mod tests {
     #[test]
     fn aggregate_counts_and_distinct() {
         match parse(r#"db.t.aggregate([{ $match: { a: 1 } }, { $group: { _id: "$b", n: { $sum: 1 } } }])"#).unwrap() {
-            Command::Aggregate { collection, pipeline } => {
+            Command::Aggregate { collection, pipeline, .. } => {
                 assert_eq!(collection, "t");
                 assert_eq!(pipeline.len(), 2);
                 assert!(pipeline[0].contains_key("$match"));
@@ -942,6 +975,27 @@ mod tests {
         let deep = format!("db.t.find({}1{})", "[".repeat(200), "]".repeat(200));
         assert!(parse(&deep).is_err());
         assert!(parse(&format!("db.t.find({{ a: \"{}\" }})", "x".repeat(MAX_INPUT))).is_err());
+    }
+
+    #[test]
+    fn explain_is_a_terminal_step_with_an_optional_level() {
+        assert_eq!(find("db.t.find({ a: 1 }).explain()").explain.as_deref(), Some("queryPlanner"));
+        assert_eq!(find(r#"db.t.find().sort({ a: 1 }).explain("executionStats")"#).explain.as_deref(), Some("executionStats"));
+        assert!(find("db.t.find()").explain.is_none());
+        match parse(r#"db.t.aggregate([{ $match: {} }]).explain("allPlansExecution")"#).unwrap() {
+            Command::Aggregate { explain, .. } => assert_eq!(explain.as_deref(), Some("allPlansExecution")),
+            other => panic!("{other:?}"),
+        }
+        for bad in [
+            r#"db.t.find().explain("todo")"#,
+            "db.t.find().explain(1)",
+            "db.t.find().explain().limit(1)",
+            "db.t.findOne().explain()",
+            "db.t.aggregate([{ $match: {} }]).explain().toArray()",
+            "db.t.countDocuments().explain()",
+        ] {
+            assert!(parse(bad).is_err(), "debía rechazarse: {bad}");
+        }
     }
 
     #[test]

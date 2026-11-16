@@ -1,6 +1,7 @@
 //! Soporte para MongoDB (fase M0: probar la conexión). Ver `docs/MONGODB.md`.
 
 pub mod browse;
+pub mod explain;
 pub mod inspect;
 pub mod query;
 pub mod shell;

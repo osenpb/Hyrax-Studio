@@ -352,6 +352,17 @@ export const api = {
   ) => invoke<MongoPage>("mongo_find", { id, database, collection, filter, sort, projection, skip, limit, timeoutMs }),
   mongoAggregate: (id: string, database: string, collection: string, pipeline: string, limit: number, timeoutMs = 0) =>
     invoke<MongoPage>("mongo_aggregate", { id, database, collection, pipeline, limit, timeoutMs }),
+  mongoExplainFind: (
+    id: string,
+    database: string,
+    collection: string,
+    filter: string,
+    sort: string,
+    projection: string,
+    verbosity: "queryPlanner" | "executionStats" | "allPlansExecution",
+    timeoutMs = 0,
+  ) =>
+    invoke<string>("mongo_explain_find", { id, database, collection, filter, sort, projection, verbosity, timeoutMs }),
   mongoIndexes: (id: string, database: string, collection: string) =>
     invoke<MongoIndex[]>("mongo_indexes", { id, database, collection }),
   mongoCollectionStats: (id: string, database: string, collection: string) =>

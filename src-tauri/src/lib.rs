@@ -71,6 +71,7 @@ pub fn run() {
             commands::mongo_estimated_count,
             commands::mongo_shell,
             commands::mongo_indexes,
+            commands::mongo_explain_find,
             commands::mongo_collection_stats,
         ])
         .run(tauri::generate_context!())
