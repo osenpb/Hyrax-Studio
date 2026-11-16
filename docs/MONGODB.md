@@ -126,6 +126,7 @@ Each phase ends with something usable, automated tests and a check in the real a
 
 **M2 — Query and analysis (L)**
 - Find and Aggregate console with the comfort features of decision 1, history, copy as `mongosh`.
+- ✅ **Shell tab** (the `db.col.find()` syntax planned in 4.3, opened from the database menu, the collection tab or the command palette): our own parser of a safe subset, no JavaScript. Supports `show dbs`, `show collections`, `use`, `db.col.find / findOne / aggregate / countDocuments / estimatedDocumentCount / distinct`, the cursor methods `sort`, `skip`, `limit`, `count`, `toArray`, the `db.getCollection("x")` and `db["x"]` forms, and the mongosh literals (`ObjectId`, `ISODate`, `NumberLong`, `NumberInt`, `NumberDecimal`, `UUID`, `/regex/i`, unquoted keys, single quotes, trailing commas). Values become Extended JSON and go through the same validation as the collection view (`$where`, `$function`, `$accumulator`, `$out`, `$merge` rejected); write methods get a read-only message. Tab completion for collections, databases and methods; history with the arrow keys (kept in memory only); results in the mongosh document style, 50 documents per command with a notice when there are more. Not supported on purpose: variables, loops, functions, `forEach`/`map`, writes. Tested with unit tests for the parser and an ignored integration test (`runs_shell_commands_against_a_real_server`) against a disposable `mongod`.
 - Indexes and statistics, schema by sampling, `explain` as a tree.
 - Export to JSON, NDJSON and CSV.
 
