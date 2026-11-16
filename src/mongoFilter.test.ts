@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFilter, buildProjection, buildSort } from "./mongoFilter";
+import { buildFilter, buildProjection, buildSort, shellCommand } from "./mongoFilter";
 
 const json = (s: string) => JSON.parse(s);
 
@@ -64,5 +64,17 @@ describe("buildProjection", () => {
     expect(json(buildProjection("-password -token"))).toEqual({ password: 0, token: 0 });
     expect(() => buildProjection("name -password")).toThrow(/mezclar/);
     expect(buildProjection('{ "a": 1 }')).toBe('{ "a": 1 }');
+  });
+});
+
+describe('shellCommand', () => {
+  it('escribe la consulta aplicada como orden del shell', () => {
+    expect(shellCommand('users', '', '', '')).toBe('db.users.find({})');
+    expect(shellCommand('users', '{"a":1}', '{"b":-1}', '{"a":1}')).toBe('db.users.find({"a":1}, {"a":1}).sort({"b":-1})');
+  });
+
+  it('usa getCollection cuando el nombre no es un identificador', () => {
+    expect(shellCommand('order-items', '', '', '')).toBe('db.getCollection("order-items").find({})');
+    expect(shellCommand('system.views', '', '', '')).toBe('db.getCollection("system.views").find({})');
   });
 });

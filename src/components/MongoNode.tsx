@@ -17,6 +17,7 @@ interface Props {
   onEdit: (profile: ConnectionProfile) => void;
   onDelete: (profile: ConnectionProfile) => void;
   onOpenCollection: (profileId: string, database: string, collection: string, kind: MongoCollection["kind"]) => void;
+  onOpenShell: (profileId: string, database?: string) => void;
   /** La pantalla de inicio pide abrir esta conexión (n cambia en cada petición). */
   openRequestN?: number;
 }
@@ -90,6 +91,12 @@ export default function MongoNode(props: Props) {
       x: e.clientX,
       y: e.clientY,
       items: [
+        {
+          key: "shell",
+          label: t("Abrir shell"),
+          icon: <Icon name="terminal" size={13} />,
+          onClick: () => props.onOpenShell(id, database),
+        },
         {
           key: "create",
           label: t("Crear colección…"),
@@ -173,6 +180,7 @@ export default function MongoNode(props: Props) {
           <>
             {connected && (
               <>
+                <ActionButton title={t("Abrir shell")} icon="terminal" onClick={() => props.onOpenShell(id)} />
                 <ActionButton title={t("Recargar bases de datos")} icon="refresh" onClick={() => void loadDatabases()} />
                 <ActionButton
                   title={t("Reconectar (usa las credenciales guardadas)")}
@@ -213,7 +221,10 @@ export default function MongoNode(props: Props) {
                 onClick={() => void clickDatabase(db.name)}
                 onContextMenu={(e) => databaseMenu(e, db.name)}
                 actions={
-                  <ActionButton title={t("Crear colección…")} icon="plus" onClick={() => void openCreateCollection(db.name)} />
+                  <>
+                    <ActionButton title={t("Abrir shell")} icon="terminal" onClick={() => props.onOpenShell(id, db.name)} />
+                    <ActionButton title={t("Crear colección…")} icon="plus" onClick={() => void openCreateCollection(db.name)} />
+                  </>
                 }
               />
               {dbOpen && !list && <Row depth={2} label={t("Cargando…")} muted />}

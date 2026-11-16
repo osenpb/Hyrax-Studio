@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorText, type ResultSet } from "../api";
 import { copyText } from "../clipboard";
 import { cellText, columnsOf, describe, formatJson, formatShell } from "../ejson";
-import { buildFilter, buildProjection, buildSort } from "../mongoFilter";
+import { buildFilter, buildProjection, buildSort, shellCommand } from "../mongoFilter";
 import { mergeSample, suggestFields, suggestFilter } from "../mongoSuggest";
 import Icon from "./Icon";
 import JsonText from "./JsonText";
@@ -16,6 +16,8 @@ interface Props {
   database: string;
   collection: string;
   production: boolean;
+  /** Abre el shell en esta base con el texto indicado en la línea de entrada. */
+  onOpenShell?: (input: string) => void;
 }
 
 type Doc = Record<string, unknown>;
@@ -48,7 +50,7 @@ const PAGE_SIZES = [25, 50, 100];
 
 const HELP = 'Filtro rápido: campo=valor, campo!=valor, campo>5, campo>=5, campo<5, campo~texto (contiene, sin distinguir mayúsculas), separados por espacios. Fechas como 2026-03-01 y _id como 24 caracteres hex se convierten solos. También puedes escribir un filtro JSON: { "estado": "OPEN", "edad": { "$gt": 30 } }.';
 
-export default function MongoCollectionTab({ profileId, database, collection, production }: Props) {
+export default function MongoCollectionTab({ profileId, database, collection, production, onOpenShell }: Props) {
   const [filterText, setFilterText] = useState("");
   const [sortText, setSortText] = useState("");
   const [projectionText, setProjectionText] = useState("");
@@ -220,6 +222,14 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
           <Icon name="lock" size={12} /> {t("Solo lectura")}
         </span>
         <span className="spacer" />
+        {onOpenShell && (
+          <button
+            onClick={() => onOpenShell(shellCommand(collection, applied.filter, applied.sort, applied.projection))}
+            title={t("Abre un shell en esta base con la consulta actual")}
+          >
+            <Icon name="terminal" size={13} /> {t("Shell")}
+          </button>
+        )}
         <button onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
           <Icon name="refresh" size={13} /> {t("Refrescar")}
         </button>

@@ -124,3 +124,12 @@ export function buildProjection(input: string): string {
   }
   return JSON.stringify(projection);
 }
+
+/** La consulta aplicada como orden del shell: `db.coleccion.find(filtro, campos).sort(orden)`. */
+export function shellCommand(collection: string, filter: string, sort: string, projection: string): string {
+  const target = /^[A-Za-z_][A-Za-z0-9_]*$/.test(collection)
+    ? `db.${collection}`
+    : `db.getCollection(${JSON.stringify(collection)})`;
+  const args = [filter || "{}", projection].filter((a, i) => i === 0 || a).join(", ");
+  return `${target}.find(${args})${sort ? `.sort(${sort})` : ""}`;
+}

@@ -103,6 +103,8 @@ interface Props {
   mongoConnected?: Record<string, boolean>;
   onMongoConnect: (profileId: string) => Promise<boolean>;
   onOpenCollection: (profileId: string, database: string, collection: string, kind: "collection" | "view" | "timeseries") => void;
+  /** Abre un shell de MongoDB (en la base indicada, o en la de la conexión). */
+  onOpenShell: (profileId: string, database?: string) => void;
 }
 
 interface ConnCache {
@@ -634,6 +636,7 @@ export default function Sidebar(props: Props) {
                 onEdit={props.onEdit}
                 onDelete={props.onDelete}
                 onOpenCollection={props.onOpenCollection}
+                onOpenShell={props.onOpenShell}
                 openRequestN={props.openRequest?.id === profile.id ? props.openRequest.n : undefined}
               />
             );

@@ -26,6 +26,7 @@ import StartScreen from "./components/StartScreen";
 import SettingsDialog from "./components/SettingsDialog";
 import { t as tr, useLang } from "./i18n";
 import MongoCollectionTab from "./components/MongoCollectionTab";
+import MongoShellTab from "./components/MongoShellTab";
 import { markRecent } from "./recent";
 import Icon, { type IconName } from "./components/Icon";
 import { clearHistory } from "./history";
@@ -33,7 +34,7 @@ import { rank } from "./fuzzy";
 
 interface Tab {
   id: string;
-  kind: "table" | "sql" | "ddl" | "collection";
+  kind: "table" | "sql" | "ddl" | "collection" | "shell";
   connId: string;
   title: string;
   schema?: string;
@@ -44,6 +45,8 @@ interface Tab {
   /** Pestañas de colección de MongoDB. */
   database?: string;
   collection?: string;
+  /** Shell de MongoDB: texto con el que se llena la línea de entrada. */
+  shellInput?: string;
 }
 
 const MAX_PINS = 8;
@@ -105,6 +108,7 @@ export default function App() {
   const [compareOpen, setCompareOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const sqlCounter = useRef(0);
+  const shellCounter = useRef(0);
   const pinCounter = useRef(0);
 
   useEffect(() => {
@@ -197,6 +201,19 @@ export default function App() {
         ? prev
         : [...prev, { id, kind: "collection", connId: profileId, database, collection, title: collection }],
     );
+    setActiveTab(id);
+  };
+
+  /** Abre un shell de MongoDB (subconjunto de solo lectura de mongosh) en la base indicada. */
+  const openShell = (profileId: string, database?: string, input?: string) => {
+    const profile = profiles.find((p) => p.id === profileId);
+    const db = database || profile?.database.trim() || "test";
+    shellCounter.current += 1;
+    const id = `ms:${profileId}:${shellCounter.current}`;
+    setTabs((prev) => [
+      ...prev,
+      { id, kind: "shell", connId: profileId, database: db, title: `Shell · ${db}`, shellInput: input },
+    ]);
     setActiveTab(id);
   };
 
@@ -355,6 +372,16 @@ export default function App() {
 
   const sqlTarget = selectedConn && selectedConn in connected ? selectedConn : (Object.keys(connected)[0] ?? null);
 
+  // Conexión de MongoDB para el shell: la de la pestaña activa, la seleccionada o la primera abierta.
+  const mongoIds = Object.keys(mongoConnected);
+  const activeMongo = tabs.find((t) => t.id === activeTab && (t.kind === "collection" || t.kind === "shell"));
+  const mongoTarget =
+    activeMongo && activeMongo.connId in mongoConnected
+      ? activeMongo.connId
+      : selectedConn && selectedConn in mongoConnected
+        ? selectedConn
+        : (mongoIds[0] ?? null);
+
   const cycleTheme = () => setTheme((cur) => (cur === "auto" ? "dark" : cur === "dark" ? "light" : "auto"));
 
   useEffect(() => {
@@ -438,6 +465,17 @@ export default function App() {
         run: () => sqlTarget && openSql(sqlTarget),
       },
       {
+        key: "mongo-shell",
+        label: tr("Abrir shell de MongoDB"),
+        detail: mongoTarget
+          ? (profiles.find((p) => p.id === mongoTarget)?.name ?? "")
+          : tr("conéctate a MongoDB primero"),
+        icon: <Icon name="terminal" size={14} />,
+        disabled: !mongoTarget,
+        run: () =>
+          mongoTarget && openShell(mongoTarget, activeMongo?.connId === mongoTarget ? activeMongo.database : undefined),
+      },
+      {
         key: "compare",
         label: tr("Comparar resultados fijados…"),
         detail: tr("{n} fijados", { n: pins.length }),
@@ -488,7 +526,7 @@ export default function App() {
       },
     ];
     return list;
-  }, [sqlTarget, pins.length, activeTabInfo, profiles, tabs, lang]);
+  }, [sqlTarget, mongoTarget, pins.length, activeTabInfo, profiles, tabs, lang]);
 
   const searchCommands = useCallback(
     (query: string): PaletteItem[] => rank(commands, query, (c) => [c.label], 30),
@@ -513,6 +551,7 @@ export default function App() {
         mongoConnected={Object.fromEntries(Object.keys(mongoConnected).map((k) => [k, true]))}
         onMongoConnect={connectMongo}
         onOpenCollection={openCollection}
+        onOpenShell={openShell}
         onEdit={(profile) => setDialog({ profile })}
         onDelete={setToDelete}
         onOpenSql={(connId, sql) => openSql(connId, sql)}
@@ -571,8 +610,8 @@ export default function App() {
               }
             >
               <Icon
-                name={t.kind === "sql" ? "terminal" : t.kind === "ddl" ? "code" : "table"}
-                className={t.kind === "sql" ? "ic-sql" : t.kind === "ddl" ? "ic-ddl" : "ic-table"}
+                name={t.kind === "sql" || t.kind === "shell" ? "terminal" : t.kind === "ddl" ? "code" : "table"}
+                className={t.kind === "sql" || t.kind === "shell" ? "ic-sql" : t.kind === "ddl" ? "ic-ddl" : "ic-table"}
               />
               <span className="tab-title">{t.title}</span>
               <button
@@ -613,12 +652,21 @@ export default function App() {
           )}
           {tabs.map((t) => (
             <div key={t.id} className="tab-pane" hidden={t.id !== activeTab}>
-              {t.kind === "collection" ? (
+              {t.kind === "shell" ? (
+                <MongoShellTab
+                  profileId={t.connId}
+                  database={t.database!}
+                  production={isProduction(t.connId)}
+                  initialInput={t.shellInput}
+                  onDatabase={(db) => renameTab(t.id, `Shell · ${db}`)}
+                />
+              ) : t.kind === "collection" ? (
                 <MongoCollectionTab
                   profileId={t.connId}
                   database={t.database!}
                   collection={t.collection!}
                   production={isProduction(t.connId)}
+                  onOpenShell={(input) => openShell(t.connId, t.database, input)}
                 />
               ) : t.kind === "table" ? (
                 <TableTab
