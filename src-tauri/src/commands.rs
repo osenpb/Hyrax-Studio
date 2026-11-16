@@ -333,6 +333,30 @@ pub async fn mongo_aggregate(
     mongo::browse::aggregate(&s.client, &database, &collection, stages, limit, timeout).await
 }
 
+/// Índices de una colección, con su tamaño y cuántas veces se han usado.
+#[tauri::command]
+pub async fn mongo_indexes(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+) -> Result<Vec<mongo::inspect::IndexInfo>, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo::inspect::indexes(&s.client, &database, &collection).await
+}
+
+/// Estadísticas de almacenamiento de una colección.
+#[tauri::command]
+pub async fn mongo_collection_stats(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+) -> Result<mongo::inspect::CollectionStats, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo::inspect::stats(&s.client, &database, &collection).await
+}
+
 /// Ejecuta una orden del shell de MongoDB (subconjunto de solo lectura de la sintaxis de mongosh).
 #[tauri::command]
 pub async fn mongo_shell(

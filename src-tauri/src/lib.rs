@@ -70,6 +70,8 @@ pub fn run() {
             commands::mongo_count,
             commands::mongo_estimated_count,
             commands::mongo_shell,
+            commands::mongo_indexes,
+            commands::mongo_collection_stats,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Hyrax");

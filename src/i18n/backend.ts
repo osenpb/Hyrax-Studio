@@ -260,6 +260,7 @@ const RULES: [string, string][] = [
   ["El comando debe empezar por db, por ejemplo db.coleccion.find().", "The command must start with db, for example db.collection.find()."],
   ["Sobra texto después del comando, desde la posición {}.", "There is extra text after the command, from position {1}."],
   ["El comando es demasiado largo.", "The command is too long."],
+  ["MongoDB no devolvió la lista de índices.", "MongoDB did not return the list of indexes."],
   // --- genéricas: van al final para no tapar a las específicas ---
   ["No se pudo borrar {}: {}", "Could not delete {1}: {2}"],
 ];

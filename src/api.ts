@@ -305,6 +305,29 @@ export type MongoShellOutput =
   | { kind: "text"; lines: string[] }
   | { kind: "use"; database: string };
 
+export interface MongoIndex {
+  name: string;
+  keys: { field: string; direction: string }[];
+  unique: boolean;
+  sparse: boolean;
+  ttlSeconds: number | null;
+  /** Filtro parcial como JSON extendido canónico. */
+  partialFilter: string | null;
+  sizeBytes: number | null;
+  accesses: number | null;
+  since: string | null;
+}
+
+export interface MongoCollectionStats {
+  documents: number | null;
+  dataSize: number | null;
+  avgDocumentSize: number | null;
+  storageSize: number | null;
+  totalIndexSize: number | null;
+  indexCount: number | null;
+  capped: boolean;
+}
+
 export interface MongoConnectInfo {
   version: string;
   readOnly: boolean;
@@ -327,6 +350,10 @@ export const api = {
     limit: number,
     timeoutMs = 0,
   ) => invoke<MongoPage>("mongo_find", { id, database, collection, filter, sort, projection, skip, limit, timeoutMs }),
+  mongoIndexes: (id: string, database: string, collection: string) =>
+    invoke<MongoIndex[]>("mongo_indexes", { id, database, collection }),
+  mongoCollectionStats: (id: string, database: string, collection: string) =>
+    invoke<MongoCollectionStats>("mongo_collection_stats", { id, database, collection }),
   mongoShell: (id: string, database: string, input: string) =>
     invoke<MongoShellOutput>("mongo_shell", { id, database, input }),
   mongoCreateCollection: (id: string, database: string, name: string, confirm: string) =>
