@@ -1563,7 +1563,14 @@ describe("menú contextual y eliminar", () => {
 
     const menu = await screen.findByRole("menu");
     const labels = within(menu).getAllByRole("menuitem").map((i) => i.textContent?.trim());
-    expect(labels).toEqual(["Abrir datos", "Ver DDL", "Nueva consulta SELECT", "Copiar nombre", "Eliminar tabla…"]);
+    expect(labels).toEqual([
+      "Abrir datos",
+      "Ver DDL",
+      "Diagrama ER de esta tabla",
+      "Nueva consulta SELECT",
+      "Copiar nombre",
+      "Eliminar tabla…",
+    ]);
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
@@ -2583,6 +2590,7 @@ describe("interfaz en inglés: PostgreSQL", () => {
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.trim())).toEqual([
       "Open data",
       "View DDL",
+      "ER diagram of this table",
       "New SELECT query",
       "Copy name",
       "Drop table…",
