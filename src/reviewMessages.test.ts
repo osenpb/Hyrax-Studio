@@ -53,6 +53,11 @@ describe("fixScript", () => {
     expect(script.match(/^-- /gm)!.length).toBe(3);
     expect(script).not.toContain("clave primaria");
   });
+  it("no repite una sentencia que sugieren dos reglas", () => {
+    const drop = 'DROP INDEX IF EXISTS "public"."a";';
+    const script = fixScript([f("duplicate_index", { objects: ["a", "b"], fix: drop }), f("unused_index", { objects: ["a"], fix: drop })]);
+    expect(script.split(drop).length - 1).toBe(1);
+  });
   it("sin correcciones no hay script", () => {
     expect(fixScript([f("no_primary_key")])).toBe("");
   });

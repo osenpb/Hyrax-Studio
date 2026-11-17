@@ -92,6 +92,10 @@ export function message(f: ReviewFinding): string {
 
 /** Todas las correcciones sugeridas, listas para abrir en el editor SQL. */
 export function fixScript(findings: ReviewFinding[]): string {
-  const fixes = findings.filter((f) => f.fix).map((f) => `-- ${message(f)}\n${f.fix}`);
+  // Dos reglas pueden sugerir la misma sentencia (un índice duplicado y redundante): se escribe una sola vez.
+  const seen = new Set<string>();
+  const fixes = findings
+    .filter((f) => f.fix && !seen.has(f.fix) && seen.add(f.fix))
+    .map((f) => `-- ${message(f)}\n${f.fix}`);
   return fixes.length ? `-- ${t("Revisa cada sentencia antes de ejecutarla: son sugerencias.")}\n\n${fixes.join("\n\n")}\n` : "";
 }

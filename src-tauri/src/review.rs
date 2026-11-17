@@ -130,7 +130,7 @@ async fn duplicate_indexes(client: &Client, scope: &Option<String>) -> Result<Ve
                 .zip(droppable.iter())
                 .skip(1)
                 .filter(|(_, d)| **d)
-                .map(|(n, _)| format!("DROP INDEX {};", qualified(&schema, n)))
+                .map(|(n, _)| format!("DROP INDEX IF EXISTS {};", qualified(&schema, n)))
                 .collect();
             if !drops.is_empty() {
                 f.fix = Some(drops.join("\n"));
@@ -162,7 +162,7 @@ async fn redundant_indexes(client: &Client, scope: &Option<String>) -> Result<Ve
             let (schema, table, redundant, covering): (String, String, String, String) =
                 (r.get(0), r.get(1), r.get(2), r.get(3));
             let mut f = finding("redundant_index", "info", schema.clone(), table);
-            f.fix = Some(format!("DROP INDEX {};", qualified(&schema, &redundant)));
+            f.fix = Some(format!("DROP INDEX IF EXISTS {};", qualified(&schema, &redundant)));
             f.objects = vec![redundant, covering];
             f
         })
@@ -174,6 +174,9 @@ async fn unused_indexes(client: &Client, scope: &Option<String>) -> Result<Vec<F
          FROM pg_stat_user_indexes s JOIN pg_index i ON i.indexrelid = s.indexrelid \
          WHERE s.idx_scan = 0 AND NOT i.indisunique AND NOT i.indisprimary \
            AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = s.indexrelid) \
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint fk WHERE fk.contype = 'f' AND fk.conrelid = i.indrelid \
+                 AND i.indpred IS NULL AND i.indnkeyatts >= cardinality(fk.conkey) \
+                 AND (i.indkey::int2[])[0:cardinality(fk.conkey) - 1] @> fk.conkey) \
            AND ($1::text IS NULL OR s.schemaname = $1) \
          ORDER BY pg_relation_size(s.indexrelid) DESC, 1, 2, 3 LIMIT 200";
     let rows = client.query(sql, &[scope]).await.map_err(err)?;
@@ -182,7 +185,7 @@ async fn unused_indexes(client: &Client, scope: &Option<String>) -> Result<Vec<F
         .map(|r| {
             let (schema, table, index, size): (String, String, String, i64) = (r.get(0), r.get(1), r.get(2), r.get(3));
             let mut f = finding("unused_index", "info", schema.clone(), table);
-            f.fix = Some(format!("DROP INDEX {};", qualified(&schema, &index)));
+            f.fix = Some(format!("DROP INDEX IF EXISTS {};", qualified(&schema, &index)));
             f.objects = vec![index];
             f.detail = Some(size.to_string());
             f

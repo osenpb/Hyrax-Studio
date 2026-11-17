@@ -35,8 +35,8 @@ Status: ✅ done · 🟡 partial · ⬜ pending
 
 ### Stage 12 — Diagrams and schema comparison
 - ✅ ER diagram (2026-11-16): a schema or a table and its neighbours (1 to 3 foreign key hops), opened from the schema or table menu or the palette. Layered automatic layout (referenced tables to the left), crow's foot notation with optional and one-to-one relationships, key columns or all columns, zoom, drag, highlight of a table's relationships, open data or DDL from the diagram, up to 150 tables, and **Copy Mermaid** (`erDiagram` text). Views and materialized views are not drawn.
-- Compare the schema of two databases and generate the difference script.
-- Design review: warnings about bad practices (FK without index, tables without a primary key, unsuitable types…) using the same structure the Structure tab already exposes.
+- ✅ Design review (2026-11-16): a tab per schema or per database (schema and database menus, or the palette) with 15 read-only rules: tables without a primary key, foreign keys without an index or with a different type from the column they reference, duplicate and redundant indexes, unused indexes (never those that back a key or a foreign key), `money`, binary floats in amount-like columns, `timetz`, `timestamp` without time zone, `char(n)`, `json`, possibly missing foreign keys (heuristic on `_id` columns) and names that need quotes. Each rule explains why it matters; most come with a suggested SQL fix that can be copied or opened in the SQL editor, never run by Hyrax.
+- ⬜ Compare the schema of two databases and generate the difference script.
 
 ### Stage 13 — Operations (✅ done 2026-11-16)
 - ✅ Operations tab (connection or database menu, or the command palette) with read-only views: sessions, blocking, locks, tables, indexes, databases, roles, privileges, extensions and available extensions. Sessions, blocking and locks refresh on their own if asked. Cancel a query or terminate a session from the grid, with typed confirmation in production; Hyrax's own session is refused.
