@@ -29,6 +29,7 @@ import MongoCollectionTab from "./components/MongoCollectionTab";
 import MongoShellTab from "./components/MongoShellTab";
 import DiagramTab from "./components/DiagramTab";
 import OpsTab from "./components/OpsTab";
+import ReviewTab from "./components/ReviewTab";
 import { markRecent } from "./recent";
 import Icon, { type IconName } from "./components/Icon";
 import { clearHistory } from "./history";
@@ -36,7 +37,7 @@ import { rank } from "./fuzzy";
 
 interface Tab {
   id: string;
-  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram";
+  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram" | "review";
   connId: string;
   title: string;
   schema?: string;
@@ -310,6 +311,17 @@ export default function App() {
     setActiveTab(id);
   };
 
+  /** Abre la revisión de diseño de un esquema o, sin esquema, de todos los de la base. */
+  const openReview = (connId: string, schema: string | null) => {
+    const id = `rv:${connId}:${schema ?? "*"}`;
+    setTabs((prev) =>
+      prev.some((t) => t.id === id)
+        ? prev
+        : [...prev, { id, kind: "review", connId, schema: schema ?? undefined, title: `${tr("Revisión")} · ${schema ?? databaseOfSession(connId)}` }],
+    );
+    setActiveTab(id);
+  };
+
   /** Abre el diagrama entidad-relación de un esquema o, con tabla, de esa tabla y las relacionadas con ella. */
   const openDiagram = (connId: string, schema: string, table?: string) => {
     const id = `er:${connId}:${schema}.${table ?? ""}`;
@@ -508,6 +520,14 @@ export default function App() {
         run: () => sqlTarget && openSql(sqlTarget),
       },
       {
+        key: "review",
+        label: tr("Revisión de diseño"),
+        detail: sqlTarget ? nameOf(sqlTarget) : tr("conéctate primero"),
+        icon: <Icon name="alert" size={14} />,
+        disabled: !sqlTarget,
+        run: () => sqlTarget && openReview(sqlTarget, null),
+      },
+      {
         key: "er-schema",
         label: tr("Diagrama ER del schema"),
         detail: sqlTarget ? `${activeTabInfo?.schema ?? "public"}` : tr("conéctate primero"),
@@ -625,6 +645,7 @@ export default function App() {
         onOpenSql={(connId, sql) => openSql(connId, sql)}
         onOpenOps={openOps}
         onOpenDiagram={openDiagram}
+        onOpenReview={openReview}
         onSetReadOnly={changeReadOnly}
         onObjectDropped={(connId, schema, name) =>
           closeTabsWhere(
@@ -687,6 +708,8 @@ export default function App() {
                       ? "settings"
                       : t.kind === "diagram"
                         ? "foreign"
+                        : t.kind === "review"
+                          ? "alert"
                         : t.kind === "ddl"
                           ? "code"
                           : "table"
@@ -746,7 +769,15 @@ export default function App() {
           )}
           {tabs.map((t) => (
             <div key={t.id} className="tab-pane" hidden={t.id !== activeTab}>
-              {t.kind === "diagram" ? (
+              {t.kind === "review" ? (
+                <ReviewTab
+                  connId={t.connId}
+                  schema={t.schema ?? null}
+                  production={isProduction(t.connId)}
+                  onOpenTable={(schema, table) => openTable(t.connId, schema, table)}
+                  onOpenSql={(sql) => openSql(t.connId, sql)}
+                />
+              ) : t.kind === "diagram" ? (
                 <DiagramTab
                   connId={t.connId}
                   schema={t.schema!}

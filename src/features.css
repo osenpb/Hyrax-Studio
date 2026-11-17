@@ -1111,6 +1111,47 @@ select.small {
   background: var(--accent);
 }
 
+/* Revisión de diseño */
+.review-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.review-group > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 2px;
+}
+.review-why {
+  margin: 0 0 6px;
+  font-size: 12px;
+  max-width: 900px;
+}
+.review-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.review-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.review-warn {
+  color: var(--warn);
+}
+.review-info {
+  color: var(--text-soft);
+}
+
 /* Diagrama entidad-relación */
 .er-host {
   position: relative;
