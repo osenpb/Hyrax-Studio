@@ -91,6 +91,31 @@ pub async fn search_objects(client: &Client) -> Result<Vec<ObjectRef>, String> {
         .collect())
 }
 
+/// Solo las tablas, vistas, vistas materializadas y tablas foráneas de la base: es lo que usa la búsqueda entre
+/// todas las bases, donde no hace falta traer funciones, índices ni tipos.
+pub async fn search_relations(client: &Client) -> Result<Vec<ObjectRef>, String> {
+    let sql = format!(
+        "SELECT n.nspname::text, c.relname::text, c.relkind::text, c.oid \
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE c.relkind IN ('r','p','v','m','f') AND NOT c.relispartition AND {SYSTEM_SCHEMAS} \
+         ORDER BY 1, 2 LIMIT {MAX_OBJECTS}"
+    );
+    let rows = client.query(&sql, &[]).await.map_err(err)?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let relkind: String = r.get(2);
+            ObjectRef {
+                schema: r.get(0),
+                name: r.get(1),
+                kind: kind_label(&relkind).to_string(),
+                detail: None,
+                oid: r.get(3),
+            }
+        })
+        .collect())
+}
+
 struct Relation {
     oid: u32,
     kind: String,
@@ -786,6 +811,14 @@ mod tests {
         assert_eq!(double.detail.as_deref(), Some("a integer"));
         assert!(find("orders_id_seq").is_none(), "las secuencias de serial/identity no se listan");
         assert!(objects.iter().all(|o| o.schema != "pg_catalog" && o.schema != "information_schema"));
+
+        let relations = search_relations(client).await.unwrap();
+        let rel = |name: &str| relations.iter().find(|o| o.schema == "hyrax_s9" && o.name == name);
+        assert_eq!(rel("customers").unwrap().kind, "table");
+        assert_eq!(rel("v_orders").unwrap().kind, "view");
+        assert_eq!(rel("mv").unwrap().kind, "matview");
+        assert!(rel("free_seq").is_none() && rel("double_it").is_none() && rel("orders_customer_idx").is_none());
+        assert!(relations.iter().all(|o| o.schema != "pg_catalog" && o.schema != "information_schema"));
 
         let orders = table_structure(client, "hyrax_s9", "orders").await.unwrap();
         assert_eq!(orders.kind, "table");

@@ -739,6 +739,32 @@ pub async fn search_objects(state: State<'_, Sessions>, id: String) -> Result<Ve
     schema::search_objects(&session.client).await
 }
 
+/// Tablas y vistas de una base de la conexión, para buscar entre todas las bases. Si la base ya tiene sesión abierta
+/// la usa; si no, abre una sesión temporal de solo lectura, lee el catálogo y la cierra al terminar, sin dejar
+/// sesiones nuevas en la aplicación.
+#[tauri::command]
+pub async fn search_database_relations(
+    app: AppHandle,
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+) -> Result<Vec<ObjectRef>, String> {
+    let open = state.0.lock().await.get(&format!("{id}::{database}")).cloned();
+    if let Some(session) = open.filter(|s| !s.client.is_closed()) {
+        let _gate = session.gate.read().await;
+        return schema::search_relations(&session.client).await;
+    }
+    let mut profile = profiles::find(&config_dir(&app)?, &id)?;
+    if profile.engine == Engine::Mongodb {
+        return Err("El explorador de MongoDB llega en la fase M1. Por ahora puedes crear la conexión y probarla.".to_string());
+    }
+    load_secrets(&mut profile)?;
+    profile.database = database;
+    profile.read_only = true;
+    let session = db::connect(&profile).await?;
+    schema::search_relations(&session.client).await
+}
+
 /// Compara dos esquemas (de la misma base o de bases distintas): los cambios que hay que aplicar al destino para que
 /// quede como el origen. Solo lee; el script lo arma y lo muestra la interfaz.
 #[tauri::command]

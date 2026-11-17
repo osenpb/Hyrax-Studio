@@ -52,6 +52,7 @@ pub fn run() {
             commands::apply_changes,
             commands::run_sql_dry,
             commands::search_objects,
+            commands::search_database_relations,
             commands::er_graph,
             commands::design_review,
             commands::schema_compare,

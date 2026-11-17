@@ -472,6 +472,8 @@ export const api = {
     invoke<string>("drop_database", { id, database, force, confirm }),
   createDatabase: (id: string, name: string) => invoke<string>("create_database", { id, name }),
   searchObjects: (id: string) => invoke<ObjectRef[]>("search_objects", { id }),
+  searchDatabaseRelations: (id: string, database: string) =>
+    invoke<ObjectRef[]>("search_database_relations", { id, database }),
   schemaCompare: (sourceId: string, sourceSchema: string, targetId: string, targetSchema: string) =>
     invoke<SchemaComparison>("schema_compare", { sourceId, sourceSchema, targetId, targetSchema }),
   designReview: (id: string, schema: string | null) => invoke<ReviewFinding[]>("design_review", { id, schema }),
