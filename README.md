@@ -20,7 +20,7 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 
 **Browse**
 - Server → databases → schemas → tables/views → columns tree, lazy-loaded and filterable.
-- `Ctrl+N` jumps to any table, view, function, procedure or sequence by name; `Ctrl+Shift+A` opens the command palette.
+- `Ctrl+N` jumps to any table, view, function, procedure or sequence by name; `Ctrl+Shift+N` finds a table or view across every database of your open connections; `Ctrl+Shift+A` opens the command palette.
 - DDL for tables, views, functions and sequences, generated from the catalog.
 - Foreign keys are navigable both ways: from a value to the related row and, from a row, to whatever references it.
 - **Structure** tab: columns, keys, indexes, constraints, triggers, statistics and size.

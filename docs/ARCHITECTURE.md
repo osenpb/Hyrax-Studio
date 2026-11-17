@@ -74,6 +74,8 @@ React (src/)  ──invoke──▶  Tauri commands (src-tauri/src/commands.rs)
 
 **Ctrl+N and Ctrl+Shift+A.** A single listener on `window` (capture phase, so it also works inside the editor). The object list is requested when the palette opens and filtered on the client with a subsequence match (`fuzzy.ts`); up to 20,000 objects.
 
+**Ctrl+Shift+N, search across databases.** Postgres cannot query another database's catalog from one session, so the front end lists the databases of each connected server and asks for the tables and views of each one (`search_database_relations`), three at a time. A database that already has a session uses it; the others get a temporary read-only session that is closed as soon as the catalog is read, so no sessions appear in the tree and nothing is written. The names stay in memory per connection (cleared on disconnect) and are read again after 2 minutes, the next time the palette opens; closing the palette does not stop a read in progress. A database that cannot be read (no `CONNECT` permission, for example) is named in the palette instead of failing the whole search. Choosing a result opens the database first if it had no session.
+
 ## SQL console (stage 10)
 
 **Statement under the cursor.** `statements.ts` splits the script on `;` using the same masking of strings, comments and `$$` blocks that the dangerous-statement warning already uses (`codeOnly`), and returns UTF-16 offsets (the ones CodeMirror uses; with emoji, code-point indexes would drift). Between two statements the earlier one wins. The active statement is marked with a side line. Ctrl+Enter runs the selection or that statement; Ctrl+Shift+Enter runs everything.
