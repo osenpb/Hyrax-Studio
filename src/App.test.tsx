@@ -266,6 +266,12 @@ vi.mock("@tauri-apps/api/core", () => ({
           { schema: "public", name: "totals", kind: "table", detail: null, oid: 2 },
           { schema: "public", name: "order_total", kind: "function", detail: "id bigint", oid: 3 },
         ];
+      case "search_database_relations":
+        if (args.database === "postgres") throw "permiso denegado";
+        return [
+          { schema: "public", name: "invoices", kind: "table", detail: null, oid: 11 },
+          { schema: "billing", name: "invoice_lines", kind: "view", detail: null, oid: 12 },
+        ];
       case "completion_fks":
         return [];
       case "table_structure":
@@ -1205,6 +1211,47 @@ describe("etapa 9: navegar el esquema", () => {
       const open = calls.filter((c) => c.cmd === "table_data").pop();
       expect(open?.args.table).toBe("totals");
     });
+  });
+
+  it("Ctrl+Mayús+N busca tablas en todas las bases, avisa de las que no se pudieron leer y conecta al abrir", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await inSidebar().findByText("dev_erp"));
+    await screen.findByText("erp_db");
+
+    await user.keyboard("{Control>}{Shift>}n{/Shift}{/Control}");
+    const search = await screen.findByRole("textbox", { name: "Buscar en todas las bases" });
+    await user.type(search, "invoice_l");
+    expect(await screen.findByText("invoice_lines")).toBeTruthy();
+    expect(screen.getByText(/erp_db · billing · vista/)).toBeTruthy();
+    expect(await screen.findByText("No se pudo leer: postgres")).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "search_database_relations").map((c) => c.args.database).sort()).toEqual([
+      "erp_db",
+      "postgres",
+    ]);
+    expect(calls.some((c) => c.cmd === "connect_profile" && c.args.database === "erp_db")).toBe(false);
+
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(calls.some((c) => c.cmd === "connect_profile" && c.args.database === "erp_db")).toBe(true));
+    await waitFor(() => {
+      const open = calls.filter((c) => c.cmd === "table_data").pop();
+      expect(open?.args).toMatchObject({ id: "p1::erp_db", schema: "billing", table: "invoice_lines" });
+    });
+  });
+
+  it("la búsqueda entre bases reutiliza el índice al volver a abrirla", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await inSidebar().findByText("dev_erp"));
+    await screen.findByText("erp_db");
+
+    await user.keyboard("{Control>}{Shift>}n{/Shift}{/Control}");
+    await screen.findByText("invoices");
+    await user.keyboard("{Escape}");
+    const reads = calls.filter((c) => c.cmd === "search_database_relations").length;
+    await user.keyboard("{Control>}{Shift>}n{/Shift}{/Control}");
+    await screen.findByText("invoices");
+    expect(calls.filter((c) => c.cmd === "search_database_relations").length).toBe(reads);
   });
 
   it("Ctrl+Enter en la paleta abre el DDL y una función siempre abre su DDL", async () => {

@@ -58,6 +58,17 @@ interface Tab {
 
 const MAX_PINS = 8;
 
+/** Cuánto vale el índice de nombres de la búsqueda entre todas las bases antes de volver a leerlo. */
+const INDEX_TTL_MS = 2 * 60 * 1000;
+const INDEX_PARALLEL = 3;
+
+/** Tablas y vistas de cada base de una conexión; `at` es 0 mientras se está leyendo por primera vez. */
+interface TableIndexEntry {
+  at: number;
+  dbs: Record<string, ObjectRef[]>;
+  failed: Record<string, string>;
+}
+
 const KIND_ICON: Record<ObjectKind, IconName> = {
   table: "table",
   view: "view",
@@ -118,7 +129,12 @@ export default function App() {
   const [banner, setBanner] = useState<string | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState(300);
   const [theme, setTheme] = useState<Theme>(loadTheme);
-  const [palette, setPalette] = useState<"objects" | "commands" | null>(null);
+  const [palette, setPalette] = useState<"objects" | "commands" | "everywhere" | null>(null);
+  const [tableIndex, setTableIndex] = useState<Record<string, TableIndexEntry>>({});
+  const [indexProgress, setIndexProgress] = useState<{ done: number; total: number } | null>(null);
+  const tableIndexRef = useRef(tableIndex);
+  tableIndexRef.current = tableIndex;
+  const indexing = useRef(new Set<string>());
   const [objects, setObjects] = useState<Record<string, ObjectRef[]>>({});
   const [objectsStatus, setObjectsStatus] = useState<string | null>(null);
   const [pins, setPins] = useState<Pin[]>([]);
@@ -280,6 +296,7 @@ export default function App() {
   };
 
   const forgetSessions = (profileId: string) => {
+    setTableIndex((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== profileId)));
     setConnected((prev) =>
       Object.fromEntries(Object.entries(prev).filter(([key]) => profileOfSession(key) !== profileId)),
     );
@@ -456,6 +473,9 @@ export default function App() {
       if (key === "n" && !e.shiftKey) {
         e.preventDefault();
         setPalette("objects");
+      } else if (key === "n" && e.shiftKey) {
+        e.preventDefault();
+        setPalette("everywhere");
       } else if (key === "a" && e.shiftKey) {
         e.preventDefault();
         setPalette("commands");
@@ -515,6 +535,125 @@ export default function App() {
     else openDdl(sqlTarget, o.schema, o.name, o.kind, o.oid);
   };
 
+  const connectedRef = useRef(connected);
+  connectedRef.current = connected;
+
+  /**
+   * Búsqueda entre todas las bases: al abrir la paleta se leen las tablas y vistas de cada base de las conexiones
+   * abiertas (como mucho {INDEX_PARALLEL} a la vez, con sesiones temporales de solo lectura para las bases sin
+   * sesión). El índice queda en memoria y se renueva pasados {INDEX_TTL_MS}; si se cierra la paleta, la lectura sigue.
+   */
+  useEffect(() => {
+    if (palette !== "everywhere") return;
+    const firstSession = new Map<string, string>();
+    for (const key of Object.keys(connectedRef.current)) {
+      const id = profileOfSession(key);
+      if (!firstSession.has(id)) firstSession.set(id, key);
+    }
+    const stale = [...firstSession].filter(([id]) => {
+      const entry = tableIndexRef.current[id];
+      return !indexing.current.has(id) && !(entry && entry.at > 0 && Date.now() - entry.at < INDEX_TTL_MS);
+    });
+    if (stale.length === 0) return;
+    for (const [id] of stale) indexing.current.add(id);
+
+    const update = (id: string, change: (e: TableIndexEntry) => TableIndexEntry) =>
+      setTableIndex((prev) => ({ ...prev, [id]: change(prev[id] ?? { at: 0, dbs: {}, failed: {} }) }));
+
+    void (async () => {
+      const jobs: { id: string; database: string }[] = [];
+      const databasesOf = new Map<string, string[]>();
+      await Promise.all(
+        stale.map(async ([id, key]) => {
+          try {
+            const names = await api.listDatabases(key);
+            databasesOf.set(id, names);
+            for (const database of names) jobs.push({ id, database });
+            update(id, (e) => ({ ...e, failed: {} }));
+          } catch {
+            const name = profiles.find((p) => p.id === id)?.name ?? id;
+            databasesOf.set(id, Object.keys(tableIndexRef.current[id]?.dbs ?? {}));
+            update(id, (e) => ({ ...e, failed: { [name]: "" } }));
+          }
+        }),
+      );
+      let done = 0;
+      setIndexProgress({ done, total: jobs.length });
+      let next = 0;
+      const worker = async () => {
+        while (next < jobs.length) {
+          const { id, database } = jobs[next++];
+          try {
+            const list = await api.searchDatabaseRelations(id, database);
+            update(id, (e) => ({ ...e, dbs: { ...e.dbs, [database]: list } }));
+          } catch {
+            update(id, (e) => ({ ...e, failed: { ...e.failed, [database]: "" } }));
+          }
+          done += 1;
+          setIndexProgress({ done, total: jobs.length });
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(INDEX_PARALLEL, jobs.length) }, worker));
+      for (const [id] of stale) {
+        const kept = new Set(databasesOf.get(id));
+        update(id, (e) => ({
+          ...e,
+          at: Date.now(),
+          dbs: Object.fromEntries(Object.entries(e.dbs).filter(([database]) => kept.has(database))),
+        }));
+        indexing.current.delete(id);
+      }
+      setIndexProgress(null);
+    })();
+  }, [palette]);
+
+  const everywhereList = useMemo(() => {
+    const list: { id: string; database: string; o: ObjectRef; key: string }[] = [];
+    for (const [id, entry] of Object.entries(tableIndex)) {
+      for (const [database, refs] of Object.entries(entry.dbs)) {
+        for (const o of refs) list.push({ id, database, o, key: `${id}::${database}::${o.kind}:${o.schema}.${o.name}:${o.oid}` });
+      }
+    }
+    return list;
+  }, [tableIndex]);
+
+  const everywhereByKey = useMemo(() => new Map(everywhereList.map((e) => [e.key, e])), [everywhereList]);
+
+  const searchEverywhere = useCallback(
+    (query: string): PaletteItem[] => {
+      const several = Object.keys(tableIndex).length > 1;
+      return rank(
+        everywhereList,
+        query,
+        (e) => [e.o.name, `${e.o.schema}.${e.o.name}`, `${e.database}.${e.o.schema}.${e.o.name}`],
+        60,
+      ).map((e) => ({
+        key: e.key,
+        label: e.o.name,
+        detail: `${several ? `${profiles.find((p) => p.id === e.id)?.name ?? e.id} › ` : ""}${e.database} · ${e.o.schema} · ${tr(KIND_LABEL[e.o.kind])}`,
+        icon: <Icon name={KIND_ICON[e.o.kind]} size={14} className={"ic-" + e.o.kind} />,
+      }));
+    },
+    [everywhereList, tableIndex, profiles, lang],
+  );
+
+  const everywhereFailed = Object.values(tableIndex).flatMap((e) => Object.keys(e.failed));
+
+  const pickEverywhere = async (item: PaletteItem, alternate: boolean) => {
+    const found = everywhereByKey.get(item.key);
+    if (!found) return;
+    setPalette(null);
+    const session = `${found.id}::${found.database}`;
+    if (!(session in connectedRef.current) && !(await connect(found.id, found.database, session))) return;
+    setSelectedConn(session);
+    const { o } = found;
+    if (!alternate && (o.kind === "table" || o.kind === "view" || o.kind === "matview" || o.kind === "foreign")) {
+      openTable(session, o.schema, o.name);
+    } else {
+      openDdl(session, o.schema, o.name, o.kind, o.oid);
+    }
+  };
+
   const activeTabInfo = tabs.find((t) => t.id === activeTab) ?? null;
 
   const commands = useMemo(() => {
@@ -526,6 +665,14 @@ export default function App() {
         icon: <Icon name="search" size={14} />,
         disabled: !sqlTarget,
         run: () => setPalette("objects"),
+      },
+      {
+        key: "goto-everywhere",
+        label: tr("Buscar tabla en todas las bases…"),
+        detail: "Ctrl+Shift+N",
+        icon: <Icon name="search" size={14} />,
+        disabled: !sqlTarget,
+        run: () => setPalette("everywhere"),
       },
       {
         key: "sql",
@@ -903,6 +1050,26 @@ export default function App() {
           }
           hint={tr("Enter abre · Ctrl+Enter abre el DDL · Esc cierra")}
           onPick={pickObject}
+          onClose={() => setPalette(null)}
+        />
+      )}
+      {palette === "everywhere" && (
+        <Palette
+          title={tr("Buscar en todas las bases")}
+          placeholder={sqlTarget ? tr("Tabla o vista en cualquier base conectada…") : tr("Conéctate a una base primero")}
+          search={searchEverywhere}
+          version={everywhereList}
+          status={
+            !sqlTarget
+              ? tr("Conéctate a una base de datos para buscar sus objetos.")
+              : indexProgress
+                ? tr("Leyendo bases… {done}/{total}", indexProgress)
+                : everywhereFailed.length > 0
+                  ? tr("No se pudo leer: {names}", { names: everywhereFailed.join(", ") })
+                  : null
+          }
+          hint={tr("Enter abre · Ctrl+Enter abre el DDL · Esc cierra")}
+          onPick={(item, alternate) => void pickEverywhere(item, alternate)}
           onClose={() => setPalette(null)}
         />
       )}
