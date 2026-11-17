@@ -192,7 +192,7 @@ export default function SchemaCompareTab(props: Props) {
               </button>
             </div>
             <div className="ddl-editor">
-              <SqlEditor ref={editor} initialValue="" readOnly fill onRun={() => undefined} onFormat={() => undefined} />
+              <SqlEditor ref={editor} initialValue={script} readOnly fill onRun={() => undefined} onFormat={() => undefined} />
             </div>
           </div>
         </div>

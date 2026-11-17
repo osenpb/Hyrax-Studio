@@ -35,6 +35,7 @@ pub const P_COMMENT: u8 = 62;
 pub const P_ADD_CONSTRAINT: u8 = 65;
 pub const P_ADD_FK: u8 = 66;
 pub const P_CREATE_INDEX: u8 = 70;
+pub const P_DROP_VIEW_REPLACED: u8 = 74;
 pub const P_VIEW: u8 = 75;
 pub const P_CREATE_TRIGGER: u8 = 78;
 pub const P_DROP_VIEW: u8 = 90;
@@ -929,24 +930,35 @@ pub fn diff(a: &Snapshot, b: &Snapshot, target: &str) -> (Vec<Change>, usize) {
         );
     }
 
-    // --- vistas
-    let new_views: Vec<&ViewSnap> = a.views.values().filter(|v| !b.views.contains_key(&v.name)).collect();
-    for name in view_order(&new_views) {
-        let v = &a.views[&name];
-        out.add("view", "create", None, &v.name, Some(if v.materialized { "materialized" } else { "view" }.to_string()), vec![create_view_sql(v, target, false)], P_VIEW, false, None);
-    }
+    // --- vistas: las nuevas y las modificadas se aplican juntas, de modo que cada una va después de las que usa
+    let mut to_apply: Vec<&ViewSnap> = Vec::new();
     for (name, v) in &a.views {
-        if let Some(bv) = b.views.get(name) {
-            if v.materialized != bv.materialized || !same_text(&v.definition, &bv.definition) {
-                if v.materialized || bv.materialized {
-                    out.add("view", "drop", None, name, Some("replace".to_string()), vec![drop_view_sql(bv, target)], P_DROP_VIEW, false, None);
-                    out.add("view", "create", None, name, Some("replace".to_string()), vec![create_view_sql(v, target, false)], P_VIEW, false, None);
-                } else {
-                    out.add("view", "alter", None, name, None, vec![create_view_sql(v, target, true)], P_VIEW, false, Some("view_replace"));
-                }
-            } else {
-                identical += 1;
+        match b.views.get(name) {
+            None => to_apply.push(v),
+            Some(bv) if v.materialized != bv.materialized || !same_text(&v.definition, &bv.definition) => to_apply.push(v),
+            Some(_) => identical += 1,
+        }
+    }
+    for name in view_order(&to_apply) {
+        let v = &a.views[&name];
+        match b.views.get(&name) {
+            None => out.add(
+                "view",
+                "create",
+                None,
+                &v.name,
+                Some(if v.materialized { "materialized" } else { "view" }.to_string()),
+                vec![create_view_sql(v, target, false)],
+                P_VIEW,
+                false,
+                None,
+            ),
+            Some(bv) if v.materialized || bv.materialized => {
+                // una vista materializada no se puede reemplazar: se borra la anterior y se crea la nueva
+                out.add("view", "drop", None, &name, Some("replace".to_string()), vec![drop_view_sql(bv, target)], P_DROP_VIEW_REPLACED, false, None);
+                out.add("view", "create", None, &name, Some("replace".to_string()), vec![create_view_sql(v, target, false)], P_VIEW, false, None);
             }
+            Some(_) => out.add("view", "alter", None, &name, None, vec![create_view_sql(v, target, true)], P_VIEW, false, Some("view_replace")),
         }
     }
     for (name, v) in &b.views {
@@ -1168,6 +1180,15 @@ mod tests {
         let (changes, identical) = diff(&a, &b, "dest");
         assert_eq!(identical, 1);
         assert!(find(&changes, "view", "create", "base").order < find(&changes, "view", "create", "top").order);
+        // una vista modificada que usa otra modificada o nueva va después de ella
+        a.views.insert("uses_changed".into(), v("uses_changed", "SELECT * FROM changed"));
+        let (changes, _) = diff(&a, &b, "dest");
+        assert!(find(&changes, "view", "alter", "changed").order < find(&changes, "view", "create", "uses_changed").order);
+        // el borrado de una vista materializada que se recrea va antes de su creación
+        a.views.insert("mv".into(), ViewSnap { name: "mv".into(), materialized: true, definition: "SELECT 1".into() });
+        b.views.insert("mv".into(), ViewSnap { name: "mv".into(), materialized: true, definition: "SELECT 2".into() });
+        let (changes, _) = diff(&a, &b, "dest");
+        assert!(find(&changes, "view", "drop", "mv").order < find(&changes, "view", "create", "mv").order);
         assert_eq!(find(&changes, "view", "alter", "changed").warning.as_deref(), Some("view_replace"));
         assert!(find(&changes, "view", "drop", "gone").destructive);
         assert_eq!(find(&changes, "function", "alter", "f(integer)").warning.as_deref(), Some("function_replace"));

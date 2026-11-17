@@ -25,6 +25,8 @@ describe("describeChange", () => {
     expect(describeChange(changes[1])).toBe("Crear columna orders.total");
     expect(describeChange(changes[2])).toBe("Eliminar columna customers.old");
     expect(describeChange(changes[3])).toBe("Crear vista report");
+    expect(describeChange(ch({ id: "r1", kind: "index", action: "drop", table: "t", object: "i", order: 9, detail: "replace" }))).toBe("Quitar la versión antigua de índice t.i");
+    expect(describeChange(ch({ id: "r2", kind: "index", action: "create", table: "t", object: "i", order: 9, detail: "replace" }))).toBe("Crear la versión nueva de índice t.i");
   });
   it("traduce los avisos y deja pasar los códigos que no conoce", () => {
     expect(warningText("type_change")).toMatch(/reescribe/);

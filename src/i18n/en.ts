@@ -884,4 +884,7 @@ Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" emp
   "PostgreSQL no permite quitar valores de un enum: hay que recrear el tipo.": "PostgreSQL does not allow removing values from an enum: the type must be recreated.",
   "La definición del tipo difiere; la del origen está en el comentario. Hay que cambiarlo a mano.": "The type definition differs; the source one is in the comment. Change it by hand.",
   "La definición de la secuencia difiere; la del origen está en el comentario. Hay que cambiarla a mano.": "The sequence definition differs; the source one is in the comment. Change it by hand.",
+  // --- comparacion: reemplazos ---
+  "Quitar la versión antigua de": "Remove the old version of",
+  "Crear la versión nueva de": "Create the new version of",
 };

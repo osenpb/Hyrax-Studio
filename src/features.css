@@ -1185,6 +1185,12 @@ select.small {
   cursor: pointer;
   border-radius: 4px;
 }
+.cmp-item input[type="checkbox"],
+.cmp-group > header input[type="checkbox"] {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
 .cmp-item:hover {
   background: var(--surface-3);
 }

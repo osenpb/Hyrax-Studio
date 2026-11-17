@@ -34,7 +34,11 @@ const WARNING: Record<string, string> = {
 /** «Crear columna orders.total» */
 export function describeChange(c: SchemaChange): string {
   const name = c.table && c.table !== c.object ? `${c.table}.${c.object}` : c.object;
-  return `${t(ACTION[c.action] ?? c.action)} ${t(KIND[c.kind] ?? c.kind)} ${name}`;
+  const kind = t(KIND[c.kind] ?? c.kind);
+  // un objeto cuya definición cambió se borra y se vuelve a crear: son dos cambios que van juntos
+  if (c.detail === "replace" && c.action === "drop") return `${t("Quitar la versión antigua de")} ${kind} ${name}`;
+  if (c.detail === "replace" && c.action === "create") return `${t("Crear la versión nueva de")} ${kind} ${name}`;
+  return `${t(ACTION[c.action] ?? c.action)} ${kind} ${name}`;
 }
 
 export function warningText(code: string | null): string | null {
