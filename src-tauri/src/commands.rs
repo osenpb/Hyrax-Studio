@@ -739,6 +739,18 @@ pub async fn search_objects(state: State<'_, Sessions>, id: String) -> Result<Ve
     schema::search_objects(&session.client).await
 }
 
+/// Revisión de diseño: malas prácticas en un esquema (o en todos los de usuario con `schema = None`).
+#[tauri::command]
+pub async fn design_review(
+    state: State<'_, Sessions>,
+    id: String,
+    schema: Option<String>,
+) -> Result<Vec<crate::review::Finding>, String> {
+    let session = session(&state, &id).await?;
+    let _gate = session.gate.read().await;
+    crate::review::review(&session.client, schema.as_deref()).await
+}
+
 /// Datos del diagrama entidad-relación: un esquema entero o una tabla con las que se relacionan con ella.
 #[tauri::command]
 pub async fn er_graph(

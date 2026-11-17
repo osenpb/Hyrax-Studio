@@ -11,6 +11,7 @@ mod models;
 mod mongo;
 mod ops;
 mod profiles;
+mod review;
 mod schema;
 mod secrets;
 mod sqlscan;
@@ -51,6 +52,7 @@ pub fn run() {
             commands::run_sql_dry,
             commands::search_objects,
             commands::er_graph,
+            commands::design_review,
             commands::ops_view,
             commands::ops_signal,
             commands::table_structure,

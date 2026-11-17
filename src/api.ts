@@ -307,6 +307,18 @@ export type MongoShellOutput =
 
 export type MongoExportFormat = "json" | "ndjson" | "csv";
 
+export interface ReviewFinding {
+  rule: string;
+  severity: "warning" | "info";
+  schema: string;
+  table: string;
+  /** Columnas, índices u otros nombres, según la regla. */
+  objects: string[];
+  detail: string | null;
+  /** SQL con la corrección sugerida. */
+  fix: string | null;
+}
+
 export interface ErColumn {
   name: string;
   dataType: string;
@@ -439,6 +451,7 @@ export const api = {
     invoke<string>("drop_database", { id, database, force, confirm }),
   createDatabase: (id: string, name: string) => invoke<string>("create_database", { id, name }),
   searchObjects: (id: string) => invoke<ObjectRef[]>("search_objects", { id }),
+  designReview: (id: string, schema: string | null) => invoke<ReviewFinding[]>("design_review", { id, schema }),
   erGraph: (id: string, schema: string, table: string | null, depth: number) =>
     invoke<ErGraph>("er_graph", { id, schema, table, depth }),
   opsView: (id: string, view: string) => invoke<ResultSet>("ops_view", { id, view }),
