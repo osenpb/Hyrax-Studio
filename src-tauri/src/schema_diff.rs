@@ -73,6 +73,7 @@ pub struct FuncSnap {
 
 #[derive(Debug, Clone)]
 pub struct TypeSnap {
+    #[allow(dead_code)]
     pub name: String,
     /// `enum`, `composite`, `domain` o `range`.
     pub kind: String,
@@ -434,13 +435,13 @@ fn column_changes(out: &mut Out, tq: &str, table: &str, a: &StructColumn, b: &St
     let mut statements = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut warning: Option<&str> = None;
-    let mut manual: Vec<String> = Vec::new();
+    let mut manual: Vec<&str> = Vec::new();
 
     if a.generated != b.generated || (a.generated && a.default != b.default) {
-        manual.push(format!("la columna {} es generada y su expresión o su condición difiere", a.name));
+        manual.push("manual_generated");
     }
     if a.collation != b.collation {
-        manual.push(format!("el cotejamiento de la columna {} difiere", a.name));
+        manual.push("manual_collation");
     }
     if a.data_type != b.data_type && !a.generated {
         statements.push(format!("ALTER TABLE {tq} ALTER COLUMN {col} TYPE {} USING {col}::{};", a.data_type, a.data_type));
@@ -476,8 +477,8 @@ fn column_changes(out: &mut Out, tq: &str, table: &str, a: &StructColumn, b: &St
     if !statements.is_empty() {
         out.add("column", "alter", Some(table), &a.name, Some(notes.join(" · ")), statements, P_ALTER_COLUMN, false, warning);
     }
-    if !manual.is_empty() {
-        out.add("column", "manual", Some(table), &a.name, None, comment_lines(&manual.join("\n")), P_ALTER_COLUMN, false, Some("manual"));
+    for code in manual {
+        out.add("column", "manual", Some(table), &a.name, None, Vec::new(), P_ALTER_COLUMN, false, Some(code));
     }
     if a.comment != b.comment {
         let st = match &a.comment {
@@ -499,10 +500,10 @@ fn diff_table(out: &mut Out, a: &TableSnap, b: &TableSnap, target: &str) {
             Some(name),
             name,
             None,
-            comment_lines("el tipo de tabla (sin registro, particionada) difiere y no se puede cambiar con ALTER"),
+            Vec::new(),
             P_ALTER_COLUMN,
             false,
-            Some("manual"),
+            Some("manual_table_kind"),
         );
     }
 
@@ -784,10 +785,10 @@ pub fn diff(a: &Snapshot, b: &Snapshot, target: &str) -> (Vec<Change>, usize) {
                         None,
                         name,
                         Some(removed.iter().map(|l| l.as_str()).collect::<Vec<_>>().join(", ")),
-                        comment_lines("PostgreSQL no permite quitar valores de un enum: hay que recrear el tipo"),
+                        Vec::new(),
                         P_ALTER_TYPE,
                         false,
-                        Some("manual"),
+                        Some("manual_enum_remove"),
                     );
                 }
             }
@@ -797,10 +798,10 @@ pub fn diff(a: &Snapshot, b: &Snapshot, target: &str) -> (Vec<Change>, usize) {
                 None,
                 name,
                 Some(t.kind.clone()),
-                comment_lines(&format!("la definición difiere; la del origen es:\n{}", t.ddl)),
+                comment_lines(&t.ddl),
                 P_ALTER_TYPE,
                 false,
-                Some("manual"),
+                Some("manual_type"),
             ),
             Some(_) => identical += 1,
         }
@@ -847,10 +848,10 @@ pub fn diff(a: &Snapshot, b: &Snapshot, target: &str) -> (Vec<Change>, usize) {
                 None,
                 name,
                 None,
-                comment_lines(&format!("la definición difiere; la del origen es:\n{}", s.ddl)),
+                comment_lines(&s.ddl),
                 P_CREATE_SEQUENCE,
                 false,
-                Some("manual"),
+                Some("manual_sequence"),
             ),
             Some(_) => identical += 1,
         }
@@ -1173,7 +1174,9 @@ mod tests {
         let add = find(&changes, "type", "alter", "mood");
         assert_eq!(add.statements, vec!["ALTER TYPE \"dest\".\"mood\" ADD VALUE IF NOT EXISTS 'b';", "ALTER TYPE \"dest\".\"mood\" ADD VALUE IF NOT EXISTS 'c';"]);
         assert_eq!(find(&changes, "type", "manual", "mood").detail.as_deref(), Some("z"));
-        assert!(find(&changes, "type", "manual", "mood").statements.iter().all(|s| s.starts_with("-- ")));
+        let manual = find(&changes, "type", "manual", "mood");
+        assert!(manual.statements.is_empty());
+        assert_eq!(manual.warning.as_deref(), Some("manual_enum_remove"));
     }
 
     #[test]

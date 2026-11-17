@@ -30,6 +30,8 @@ import MongoShellTab from "./components/MongoShellTab";
 import DiagramTab from "./components/DiagramTab";
 import OpsTab from "./components/OpsTab";
 import ReviewTab from "./components/ReviewTab";
+import SchemaCompareDialog, { type CompareRequest } from "./components/SchemaCompareDialog";
+import SchemaCompareTab from "./components/SchemaCompareTab";
 import { markRecent } from "./recent";
 import Icon, { type IconName } from "./components/Icon";
 import { clearHistory } from "./history";
@@ -37,7 +39,7 @@ import { rank } from "./fuzzy";
 
 interface Tab {
   id: string;
-  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram" | "review";
+  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram" | "review" | "schemadiff";
   connId: string;
   title: string;
   schema?: string;
@@ -50,6 +52,8 @@ interface Tab {
   collection?: string;
   /** Shell de MongoDB: texto con el que se llena la línea de entrada. */
   shellInput?: string;
+  /** Comparación de esquemas: origen y destino. */
+  cmp?: CompareRequest;
 }
 
 const MAX_PINS = 8;
@@ -119,6 +123,7 @@ export default function App() {
   const [objectsStatus, setObjectsStatus] = useState<string | null>(null);
   const [pins, setPins] = useState<Pin[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [schemaDiffDialog, setSchemaDiffDialog] = useState<{ id: string; schema: string } | "empty" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const sqlCounter = useRef(0);
   const shellCounter = useRef(0);
@@ -308,6 +313,17 @@ export default function App() {
       ...prev,
       { id, kind: "sql", connId, title: `SQL ${sqlCounter.current}`, initialSql },
     ]);
+    setActiveTab(id);
+  };
+
+  /** Abre la comparación de dos esquemas: qué cambiar en el destino para que quede como el origen. */
+  const openSchemaCompare = (req: CompareRequest) => {
+    const id = `cmp:${req.sourceId}:${req.sourceSchema}>${req.targetId}:${req.targetSchema}`;
+    setTabs((prev) =>
+      prev.some((t) => t.id === id)
+        ? prev
+        : [...prev, { id, kind: "schemadiff", connId: req.targetId, cmp: req, title: `Δ ${req.sourceSchema} → ${req.targetSchema}` }],
+    );
     setActiveTab(id);
   };
 
@@ -520,6 +536,14 @@ export default function App() {
         run: () => sqlTarget && openSql(sqlTarget),
       },
       {
+        key: "schema-compare",
+        label: tr("Comparar esquemas…"),
+        detail: sqlTarget ? nameOf(sqlTarget) : tr("conéctate primero"),
+        icon: <Icon name="compare" size={14} />,
+        disabled: !sqlTarget,
+        run: () => setSchemaDiffDialog(sqlTarget ? { id: sqlTarget, schema: activeTabInfo?.schema ?? "public" } : "empty"),
+      },
+      {
         key: "review",
         label: tr("Revisión de diseño"),
         detail: sqlTarget ? nameOf(sqlTarget) : tr("conéctate primero"),
@@ -646,6 +670,7 @@ export default function App() {
         onOpenOps={openOps}
         onOpenDiagram={openDiagram}
         onOpenReview={openReview}
+        onCompareSchema={(connId, schema) => setSchemaDiffDialog({ id: connId, schema })}
         onSetReadOnly={changeReadOnly}
         onObjectDropped={(connId, schema, name) =>
           closeTabsWhere(
@@ -769,7 +794,18 @@ export default function App() {
           )}
           {tabs.map((t) => (
             <div key={t.id} className="tab-pane" hidden={t.id !== activeTab}>
-              {t.kind === "review" ? (
+              {t.kind === "schemadiff" ? (
+                <SchemaCompareTab
+                  sourceId={t.cmp!.sourceId}
+                  sourceSchema={t.cmp!.sourceSchema}
+                  targetId={t.cmp!.targetId}
+                  targetSchema={t.cmp!.targetSchema}
+                  sourceLabel={`${nameOf(t.cmp!.sourceId)} · ${t.cmp!.sourceSchema}`}
+                  targetLabel={`${nameOf(t.cmp!.targetId)} · ${t.cmp!.targetSchema}`}
+                  targetProduction={isProduction(t.cmp!.targetId)}
+                  onOpenSql={(connId, sql) => openSql(connId, sql)}
+                />
+              ) : t.kind === "review" ? (
                 <ReviewTab
                   connId={t.connId}
                   schema={t.schema ?? null}
@@ -880,6 +916,17 @@ export default function App() {
             commands.find((c) => c.key === item.key)?.run();
           }}
           onClose={() => setPalette(null)}
+        />
+      )}
+      {schemaDiffDialog && (
+        <SchemaCompareDialog
+          sessions={Object.keys(connected).map((key) => ({ key, label: nameOf(key) }))}
+          initialSource={schemaDiffDialog === "empty" ? undefined : schemaDiffDialog}
+          onCompare={(req) => {
+            setSchemaDiffDialog(null);
+            openSchemaCompare(req);
+          }}
+          onClose={() => setSchemaDiffDialog(null)}
         />
       )}
       {compareOpen && (

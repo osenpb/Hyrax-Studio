@@ -98,6 +98,8 @@ interface Props {
   onOpenDiagram: (connId: string, schema: string, table?: string) => void;
   /** Abre la revisión de diseño de un esquema o, con `null`, de toda la base. */
   onOpenReview: (connId: string, schema: string | null) => void;
+  /** Abre el diálogo para comparar este esquema con otro. */
+  onCompareSchema: (connId: string, schema: string) => void;
   onOpenTable: (connId: string, schema: string, table: string) => void;
   onOpenDdl: (connId: string, schema: string, name: string, kind: ObjectKind) => void;
   onSetReadOnly: (key: string, enabled: boolean, confirm?: string) => Promise<void>;
@@ -470,6 +472,7 @@ export default function Sidebar(props: Props) {
           onContextMenu={(e) =>
             openMenu(e, [
               { key: "er", label: t("Diagrama ER del schema"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema.name) },
+              { key: "compare", label: t("Comparar con otro schema…"), icon: <Icon name="compare" size={13} />, onClick: () => props.onCompareSchema(id, schema.name) },
               { key: "review", label: t("Revisar diseño del schema"), icon: <Icon name="alert" size={13} />, onClick: () => props.onOpenReview(id, schema.name) },
               { key: "reload", label: t("Refrescar schema"), icon: <Icon name="refresh" size={13} />, onClick: () => loadRelations(id, schema.name) },
             ])

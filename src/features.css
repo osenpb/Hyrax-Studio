@@ -1111,6 +1111,116 @@ select.small {
   background: var(--accent);
 }
 
+/* Comparación de esquemas */
+.cmp-dialog {
+  width: min(720px, 94vw);
+}
+.cmp-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin: 10px 0;
+}
+.cmp-side {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cmp-side legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+.cmp-side p {
+  margin: 0;
+  font-size: 12px;
+}
+.cmp-side label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+.cmp-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.cmp-list {
+  width: 44%;
+  min-width: 320px;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+}
+.cmp-tools {
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px;
+  align-items: center;
+}
+.cmp-tools input {
+  flex: 1;
+  min-width: 0;
+}
+.cmp-groups {
+  flex: 1;
+  overflow: auto;
+  padding: 0 10px 12px;
+}
+.cmp-group > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+.cmp-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 22px;
+  font-size: 12.5px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.cmp-item:hover {
+  background: var(--surface-3);
+}
+.cmp-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cmp-mark {
+  width: 14px;
+  text-align: center;
+  font-weight: 700;
+}
+.cmp-mark.create {
+  color: var(--ok);
+}
+.cmp-mark.drop {
+  color: var(--danger);
+}
+.cmp-mark.alter {
+  color: var(--warn);
+}
+.cmp-mark.manual {
+  color: var(--accent);
+}
+.cmp-warn {
+  color: var(--warn);
+  display: inline-flex;
+}
+.cmp-script {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* Revisión de diseño */
 .review-list {
   flex: 1;
