@@ -13,6 +13,7 @@ mod ops;
 mod profiles;
 mod review;
 mod schema;
+mod schema_diff;
 mod secrets;
 mod sqlscan;
 mod tunnel;
@@ -53,6 +54,7 @@ pub fn run() {
             commands::search_objects,
             commands::er_graph,
             commands::design_review,
+            commands::schema_compare,
             commands::ops_view,
             commands::ops_signal,
             commands::table_structure,

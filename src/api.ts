@@ -307,6 +307,27 @@ export type MongoShellOutput =
 
 export type MongoExportFormat = "json" | "ndjson" | "csv";
 
+export interface SchemaChange {
+  id: string;
+  kind: string;
+  action: "create" | "drop" | "alter" | "manual";
+  table: string | null;
+  object: string;
+  detail: string | null;
+  statements: string[];
+  phase: number;
+  order: number;
+  destructive: boolean;
+  warning: string | null;
+}
+
+export interface SchemaComparison {
+  changes: SchemaChange[];
+  sourceObjects: number;
+  targetObjects: number;
+  identical: number;
+}
+
 export interface ReviewFinding {
   rule: string;
   severity: "warning" | "info";
@@ -451,6 +472,8 @@ export const api = {
     invoke<string>("drop_database", { id, database, force, confirm }),
   createDatabase: (id: string, name: string) => invoke<string>("create_database", { id, name }),
   searchObjects: (id: string) => invoke<ObjectRef[]>("search_objects", { id }),
+  schemaCompare: (sourceId: string, sourceSchema: string, targetId: string, targetSchema: string) =>
+    invoke<SchemaComparison>("schema_compare", { sourceId, sourceSchema, targetId, targetSchema }),
   designReview: (id: string, schema: string | null) => invoke<ReviewFinding[]>("design_review", { id, schema }),
   erGraph: (id: string, schema: string, table: string | null, depth: number) =>
     invoke<ErGraph>("er_graph", { id, schema, table, depth }),

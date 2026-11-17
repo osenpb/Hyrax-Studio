@@ -122,7 +122,7 @@ async fn find_relation(client: &Client, schema: &str, name: &str) -> Result<Rela
     })
 }
 
-async fn fetch_columns(client: &Client, oid: u32) -> Result<Vec<StructColumn>, String> {
+pub(crate) async fn fetch_columns(client: &Client, oid: u32) -> Result<Vec<StructColumn>, String> {
     let rows = client
         .query(
             "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, \
@@ -166,7 +166,7 @@ async fn fetch_columns(client: &Client, oid: u32) -> Result<Vec<StructColumn>, S
         .collect())
 }
 
-async fn fetch_indexes(client: &Client, oid: u32) -> Result<Vec<IndexInfo>, String> {
+pub(crate) async fn fetch_indexes(client: &Client, oid: u32) -> Result<Vec<IndexInfo>, String> {
     let rows = client
         .query(
             "SELECT ic.relname::text, pg_get_indexdef(i.indexrelid), i.indisunique, i.indisprimary, \
@@ -194,7 +194,7 @@ async fn fetch_indexes(client: &Client, oid: u32) -> Result<Vec<IndexInfo>, Stri
         .collect())
 }
 
-async fn fetch_constraints(client: &Client, oid: u32) -> Result<Vec<ConstraintInfo>, String> {
+pub(crate) async fn fetch_constraints(client: &Client, oid: u32) -> Result<Vec<ConstraintInfo>, String> {
     let rows = client
         .query(
             "SELECT c.conname::text, c.contype::text, pg_get_constraintdef(c.oid, true), c.convalidated \
@@ -267,7 +267,7 @@ async fn fetch_foreign_keys(client: &Client, oid: u32, incoming: bool) -> Result
     Ok(rows.iter().map(to_foreign_key).collect())
 }
 
-async fn fetch_triggers(client: &Client, oid: u32) -> Result<Vec<TriggerInfo>, String> {
+pub(crate) async fn fetch_triggers(client: &Client, oid: u32) -> Result<Vec<TriggerInfo>, String> {
     let rows = client
         .query(
             "SELECT t.tgname::text, pg_get_triggerdef(t.oid, true), t.tgenabled::text <> 'D' \
@@ -438,7 +438,7 @@ async fn default_exprs(client: &Client, oid: u32) -> Result<HashMap<String, Stri
 }
 
 /// DDL de los objetos que cuelgan de una tabla (índices, restricciones, triggers) y de los tipos y dominios.
-async fn secondary_ddl(client: &Client, kind: &str, oid: u32) -> Result<String, String> {
+pub(crate) async fn secondary_ddl(client: &Client, kind: &str, oid: u32) -> Result<String, String> {
     let gone = || "El objeto ya no existe.".to_string();
     match kind {
         "index" => {

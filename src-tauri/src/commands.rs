@@ -739,6 +739,27 @@ pub async fn search_objects(state: State<'_, Sessions>, id: String) -> Result<Ve
     schema::search_objects(&session.client).await
 }
 
+/// Compara dos esquemas (de la misma base o de bases distintas): los cambios que hay que aplicar al destino para que
+/// quede como el origen. Solo lee; el script lo arma y lo muestra la interfaz.
+#[tauri::command]
+pub async fn schema_compare(
+    state: State<'_, Sessions>,
+    source_id: String,
+    source_schema: String,
+    target_id: String,
+    target_schema: String,
+) -> Result<crate::schema_diff::Comparison, String> {
+    let source = session(&state, &source_id).await?;
+    if source_id == target_id {
+        let _gate = source.gate.read().await;
+        return crate::schema_diff::compare(&source.client, &source_schema, &source.client, &target_schema, true).await;
+    }
+    let target = session(&state, &target_id).await?;
+    let _g1 = source.gate.read().await;
+    let _g2 = target.gate.read().await;
+    crate::schema_diff::compare(&source.client, &source_schema, &target.client, &target_schema, false).await
+}
+
 /// Revisión de diseño: malas prácticas en un esquema (o en todos los de usuario con `schema = None`).
 #[tauri::command]
 pub async fn design_review(
