@@ -341,6 +341,7 @@ export const en: Record<string, string> = {
   "Ensayo: se ejecutó dentro de una transacción y se revirtió (ROLLBACK). No se guardó ningún cambio.": "Dry run: it ran inside a transaction and was rolled back (ROLLBACK). No change was saved.",
   "Plan de ejecución": "Execution plan",
   "Ctrl+Enter ejecuta la sentencia del cursor · Ctrl+Mayús+Enter ejecuta todo": "Ctrl+Enter runs the statement at the cursor · Ctrl+Shift+Enter runs everything",
+  "Arrastra para cambiar la altura del editor": "Drag to resize the editor",
   "Ejecutar todo": "Run all",
   "Explicar": "Explain",
   "Analizar": "Analyze",

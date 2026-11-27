@@ -659,11 +659,21 @@ button.chip-warn:hover:not(:disabled) {
 
 .editor-host {
   flex: none;
-  height: 220px;
+  height: var(--editor-h, 220px);
   min-height: 90px;
-  resize: vertical;
   overflow: hidden;
-  border-bottom: 1px solid var(--border);
+}
+.split-h {
+  flex: none;
+  height: 5px;
+  margin: -2px 0;
+  position: relative;
+  z-index: 2;
+  cursor: row-resize;
+  border-top: 1px solid var(--border);
+}
+.split-h:hover {
+  background: var(--accent-soft);
 }
 .editor-host .cm-editor {
   height: 100%;

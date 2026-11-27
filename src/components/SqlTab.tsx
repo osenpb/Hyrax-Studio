@@ -71,6 +71,7 @@ export default function SqlTab({
   const editor = useRef<SqlEditorHandle>(null);
   const [output, setOutput] = useState<QueryOutput | null>(null);
   const [active, setActive] = useState(0);
+  const [editorH, setEditorH] = useState(220);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -285,8 +286,29 @@ export default function SqlTab({
   const plan = isPlan && current && current.rows.length === 1 ? parsePlan(planText) : null;
   const pinnable = current !== undefined && current.columns.length > 0 && !isPlan;
 
+  const startSplit = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = editorH;
+    const onMove = (ev: MouseEvent) => {
+      const max = Math.max(120, window.innerHeight - 220);
+      setEditorH(Math.min(max, Math.max(90, startH + ev.clientY - startY)));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = "row-resize";
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
   return (
-    <div className={"tab-body" + (production ? " is-prod" : "")}>
+    <div
+      className={"tab-body" + (production ? " is-prod" : "")}
+      style={{ "--editor-h": `${editorH}px` } as React.CSSProperties}
+    >
       <div className="toolbar wrap">
         {running ? (
           <button className="danger" onClick={cancel}>
@@ -485,6 +507,7 @@ export default function SqlTab({
         onFormat={() => formatter.current()}
         onSave={() => saver.current()}
       />
+      <div className="split-h" onMouseDown={startSplit} title={t("Arrastra para cambiar la altura del editor")} />
 
       {notice && (
         <div className="alert alert-ok">
