@@ -27,7 +27,7 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 
 **Query**
 - SQL editor with highlighting, autocomplete (aliases, `JOIN` suggested from foreign keys, functions with their signature, snippets), history, formatting and find/replace.
-- `Ctrl+Enter` runs the statement under the cursor; `Ctrl+Shift+Enter` runs the whole script. `:name` parameters, time limit, cancel.
+- `Ctrl+Enter` or `F5` runs the selection or the statement under the cursor; `Ctrl+Shift+Enter` runs the whole script. `:name` parameters, time limit, cancel.
 - Execution plan as a tree (Explain/Analyze) with the most expensive node highlighted and warnings for bad estimates.
 - Open and save scripts as `.sql` files.
 
