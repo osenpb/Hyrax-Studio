@@ -264,6 +264,14 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
                 },
               },
               {
+                key: "F5",
+                preventDefault: true,
+                run: () => {
+                  runRef.current(false);
+                  return true;
+                },
+              },
+              {
                 key: "Shift-Mod-Enter",
                 run: () => {
                   runRef.current(true);
