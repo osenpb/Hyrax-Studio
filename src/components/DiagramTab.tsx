@@ -41,6 +41,14 @@ const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 2.5;
 const FIT_PADDING = 40;
 
+/** Color de la cabecera: el esquema abierto en azul y los demás repartidos por el círculo cromático. */
+function schemaHue(name: string, current: string): number {
+  if (name === current) return 215;
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return h;
+}
+
 function clip(text: string, max: number): string {
   return text.length > max ? text.slice(0, max - 1) + "…" : text;
 }
@@ -78,6 +86,9 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const [size, setSize] = useState({ w: 800, h: 500 });
   const [copied, setCopied] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [relayout, setRelayout] = useState(0);
   const host = useRef<HTMLDivElement>(null);
   const fitted = useRef(false);
   const drag = useRef<
@@ -150,6 +161,13 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
     setView({ k, x: (size.w - (x1 - x0) * k) / 2 - x0 * k, y: (size.h - (y1 - y0) * k) / 2 - y0 * k });
   }, [layout, place, size]);
 
+  // «Reordenar»: se descartan las posiciones movidas a mano y se vuelve a encajar.
+  useEffect(() => {
+    if (relayout > 0) fit();
+    // solo cuando se pide reordenar
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [relayout]);
+
   // Al cargar un diagrama nuevo (o cambiar entre claves y todas las columnas) se encaja en pantalla.
   useEffect(() => {
     if (!graph || fitted.current) return;
@@ -182,6 +200,23 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [zoomAt]);
+
+  const centerOn = (key: string) => {
+    const p = place(key);
+    if (!p) return;
+    const k = Math.min(MAX_ZOOM, Math.max(view.k, 0.8));
+    setView({ k, x: size.w / 2 - (p.x + p.w / 2) * k, y: size.h / 2 - (p.y + p.h / 2) * k });
+    setSelected(key);
+  };
+  const needle = query.trim().toLowerCase();
+  const matches = useMemo(
+    () => (needle ? new Set(tables.filter((tb) => tb.name.toLowerCase().includes(needle)).map((tb) => tableKey(tb.schema, tb.name))) : null),
+    [needle, tables],
+  );
+  const onSearchKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") setQuery("");
+    if (e.key === "Enter" && matches && matches.size > 0) centerOn([...matches].sort()[0]);
+  };
 
   const startPan = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -226,6 +261,27 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const focus = selected ?? hovered;
+  const lod = view.k < 0.5;
+
+  // minimapa: el mundo entero y el trozo que se ve
+  const boxes = [...layout.nodes.keys()].map((k) => place(k)!).filter(Boolean);
+  const mini = (() => {
+    if (boxes.length === 0) return null;
+    const x0 = Math.min(...boxes.map((b) => b.x)) - 30;
+    const y0 = Math.min(...boxes.map((b) => b.y)) - 30;
+    const x1 = Math.max(...boxes.map((b) => b.x + b.w)) + 30;
+    const y1 = Math.max(...boxes.map((b) => b.y + b.h)) + 30;
+    return { x0, y0, w: x1 - x0, h: y1 - y0 };
+  })();
+  const onMiniClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!mini) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const wx = mini.x0 + ((e.clientX - r.left) / r.width) * mini.w;
+    const wy = mini.y0 + ((e.clientY - r.top) / r.height) * mini.h;
+    setView((v) => ({ ...v, x: size.w / 2 - wx * v.k, y: size.h / 2 - wy * v.k }));
+  };
+
   const incoming = selected ? relations.filter((r) => relationKeys(r).to === selected && relationKeys(r).from !== selected) : [];
   const outgoing = selected ? relations.filter((r) => relationKeys(r).from === selected) : [];
 
@@ -253,9 +309,27 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
             </select>
           </label>
         )}
+        <input
+          className="er-search"
+          type="search"
+          value={query}
+          placeholder={t("Buscar tabla…")}
+          aria-label={t("Buscar tabla")}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onSearchKey}
+        />
         <label className="ops-auto">
           <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> {t("Todas las columnas")}
         </label>
+        <button
+          onClick={() => {
+            setMoved({});
+            setRelayout((n) => n + 1);
+          }}
+          title={t("Vuelve a la disposición automática y encaja el diagrama")}
+        >
+          <Icon name="refresh" size={13} /> {t("Reordenar")}
+        </button>
         <button onClick={fit} title={t("Encajar el diagrama en la ventana")}>
           <Icon name="search" size={13} /> {t("Encajar")}
         </button>
@@ -304,7 +378,7 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
           aria-label={t("Diagrama entidad-relación")}
         >
           <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-            {relations.map((r) => {
+            {relations.map((r, idx) => {
               const keys = relationKeys(r);
               const from = place(keys.from);
               const to = place(keys.to);
@@ -326,11 +400,13 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
                 path = `M ${a.x} ${a.y} C ${x + 60} ${a.y}, ${x + 60} ${b.y}, ${b.x} ${b.y}`;
               } else {
                 ({ a, b } = relationEnds(from, fromRow, to, toRow));
-                path = relationPath(a, b);
+                // los puntos de paso solo valen mientras ninguna de las dos tablas se haya movido a mano
+                const via = moved[keys.from] || moved[keys.to] ? [] : (layout.waypoints[idx] ?? []);
+                path = relationPath(a, b, via);
               }
-              const active = !selected || keys.from === selected || keys.to === selected;
+              const active = !focus || keys.from === focus || keys.to === focus;
               return (
-                <g key={`${r.name}:${keys.from}`} className={"er-edge" + (active ? "" : " dim") + (selected && active ? " hot" : "")}>
+                <g key={`${r.name}:${keys.from}`} className={"er-edge" + (active ? "" : " dim") + (focus && active ? " hot" : "")}>
                   <path d={path} className="er-line" />
                   <path d={path} className="er-hit" />
                   <Mark at={a} kind={r.oneToOne ? "zero-one" : "many"} />
@@ -344,42 +420,56 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
               const p = place(key);
               if (!p) return null;
               const v = visibleColumns(tb, showAll);
-              const dim = selected && selected !== key && !relations.some((r) => touches(r, key) && touches(r, selected));
+              const dim =
+                (focus && focus !== key && !relations.some((r) => touches(r, key) && touches(r, focus))) ||
+                (matches !== null && !matches.has(key));
               return (
                 <g
                   key={key}
-                  className={"er-node" + (selected === key ? " selected" : "") + (dim ? " dim" : "")}
+                  className={"er-node" + (selected === key ? " selected" : "") + (dim ? " dim" : "") + (matches?.has(key) ? " match" : "")}
+                  style={{ "--hue": schemaHue(tb.schema, schema) } as React.CSSProperties}
                   transform={`translate(${p.x} ${p.y})`}
                   onPointerDown={(e) => startNode(e, key)}
+                  onPointerEnter={() => setHovered(key)}
+                  onPointerLeave={() => setHovered((h) => (h === key ? null : h))}
                   onDoubleClick={() => onOpenTable(tb.schema, tb.name)}
                 >
-                  <rect className="er-box" width={p.w} height={p.h} rx={8} />
-                  <path className="er-head" d={`M 0 ${HEADER_HEIGHT} V 8 Q 0 0 8 0 H ${p.w - 8} Q ${p.w} 0 ${p.w} 8 V ${HEADER_HEIGHT} Z`} />
-                  <text className="er-title" x={12} y={HEADER_HEIGHT / 2 + 4}>
-                    {clip(tb.schema === schema ? tb.name : `${tb.schema}.${tb.name}`, 26)}
+                  <rect className="er-box" width={p.w} height={p.h} rx={10} />
+                  <path className="er-head" d={`M 0 ${HEADER_HEIGHT} V 10 Q 0 0 10 0 H ${p.w - 10} Q ${p.w} 0 ${p.w} 10 V ${HEADER_HEIGHT} Z`} />
+                  <path className="er-stripe" d={`M 0 4 Q 0 0 4 0 H ${p.w - 4} Q ${p.w} 0 ${p.w} 4 V 4 H 0 Z`} />
+                  <text className={"er-title" + (lod ? " big" : "")} x={14} y={HEADER_HEIGHT / 2 + (lod ? 7 : 5)}>
+                    {clip(tb.schema === schema ? tb.name : `${tb.schema}.${tb.name}`, lod ? 20 : 26)}
                   </text>
-                  <text className="er-rows" x={p.w - 10} y={HEADER_HEIGHT / 2 + 4} textAnchor="end">
-                    {tb.estimatedRows !== null && tb.estimatedRows > 0 ? `≈${tb.estimatedRows.toLocaleString()}` : ""}
-                  </text>
-                  {v.columns.map((c, i) => {
+                  {!lod && (
+                    <text className="er-rows" x={p.w - 12} y={HEADER_HEIGHT / 2 + 4} textAnchor="end">
+                      {tb.estimatedRows !== null && tb.estimatedRows > 0 ? `≈${tb.estimatedRows.toLocaleString()}` : ""}
+                    </text>
+                  )}
+                  {!lod && <line className="er-sep" x1={0} x2={p.w} y1={HEADER_HEIGHT} y2={HEADER_HEIGHT} />}
+                  {(lod ? [] : v.columns).map((c, i) => {
                     const y = HEADER_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2 + 4 + 3;
                     return (
                       <g key={c.name} className={"er-col" + (c.primaryKey ? " pk" : c.foreignKey ? " fk" : "")}>
-                        <text className="er-badge" x={10} y={y}>
-                          {c.primaryKey ? "PK" : c.foreignKey ? "FK" : ""}
-                        </text>
-                        <text className="er-name" x={34} y={y}>
+                        {(c.primaryKey || c.foreignKey) && (
+                          <>
+                            <rect className="er-pill" x={8} y={y - 11} width={22} height={13} rx={4} />
+                            <text className="er-badge" x={19} y={y - 1} textAnchor="middle">
+                              {c.primaryKey ? "PK" : "FK"}
+                            </text>
+                          </>
+                        )}
+                        <text className="er-name" x={38} y={y}>
                           {clip(c.name, 19)}
                           {c.nullable || c.primaryKey ? "" : "*"}
                         </text>
-                        <text className="er-type" x={p.w - 10} y={y} textAnchor="end">
+                        <text className="er-type" x={p.w - 12} y={y} textAnchor="end">
                           {clip(c.dataType, 16)}
                         </text>
                       </g>
                     );
                   })}
-                  {v.hidden > 0 && (
-                    <text className="er-more" x={12} y={p.h - 7}>
+                  {!lod && v.hidden > 0 && (
+                    <text className="er-more" x={14} y={p.h - 7}>
                       {t("+{n} columnas más", { n: v.hidden })}
                     </text>
                   )}
@@ -388,6 +478,20 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
             })}
           </g>
         </svg>
+        {mini && boxes.length > 1 && (
+          <svg className="er-mini" viewBox={`0 0 ${mini.w} ${mini.h}`} onClick={onMiniClick} aria-hidden>
+            {boxes.map((b) => (
+              <rect key={b.key} x={b.x - mini.x0} y={b.y - mini.y0} width={b.w} height={b.h} rx={8} className={b.key === selected ? "sel" : ""} />
+            ))}
+            <rect
+              className="view"
+              x={-view.x / view.k - mini.x0}
+              y={-view.y / view.k - mini.y0}
+              width={size.w / view.k}
+              height={size.h / view.k}
+            />
+          </svg>
+        )}
         {loading && <div className="loading">{t("Cargando…")}</div>}
       </div>
 

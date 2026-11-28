@@ -1275,8 +1275,8 @@ select.small {
   min-height: 0;
   overflow: hidden;
   background: var(--bg);
-  background-image: radial-gradient(var(--border) 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-image: radial-gradient(color-mix(in srgb, var(--border-strong) 70%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 .er-svg {
   display: block;
@@ -1287,28 +1287,49 @@ select.small {
 .er-svg:active {
   cursor: grabbing;
 }
+.er-search {
+  width: 160px;
+  height: 28px;
+}
+.er-node {
+  cursor: pointer;
+  transition: opacity 0.15s;
+  --tint: hsl(var(--hue) 70% 62%);
+}
 .er-box {
   fill: var(--surface);
   stroke: var(--border-strong);
   stroke-width: 1;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.22));
 }
 .er-head {
-  fill: var(--surface-3);
+  fill: color-mix(in srgb, var(--tint) 16%, var(--surface));
 }
-.er-node {
-  cursor: pointer;
+.er-stripe {
+  fill: var(--tint);
 }
-.er-node.selected .er-box {
+.er-sep {
+  stroke: color-mix(in srgb, var(--tint) 30%, var(--border));
+  stroke-width: 1;
+}
+.er-node:hover .er-box {
+  stroke: var(--tint);
+}
+.er-node.selected .er-box,
+.er-node.match .er-box {
   stroke: var(--accent);
   stroke-width: 2;
 }
 .er-node.dim,
 .er-edge.dim {
-  opacity: 0.3;
+  opacity: 0.22;
 }
 .er-title {
   fill: var(--text);
-  font: 600 12px var(--font);
+  font: 600 12.5px var(--font);
+}
+.er-title.big {
+  font-size: 17px;
 }
 .er-rows {
   fill: var(--text-soft);
@@ -1323,7 +1344,17 @@ select.small {
   font: 10px var(--mono);
 }
 .er-badge {
-  font: 700 9px var(--font);
+  font: 700 8.5px var(--font);
+  letter-spacing: 0.03em;
+}
+.er-pill {
+  fill: color-mix(in srgb, var(--text-soft) 16%, transparent);
+}
+.er-col.pk .er-pill {
+  fill: color-mix(in srgb, var(--warn) 22%, transparent);
+}
+.er-col.fk .er-pill {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .er-col.pk .er-badge {
   fill: var(--warn);
@@ -1338,14 +1369,23 @@ select.small {
   fill: var(--text-soft);
   font: italic 10px var(--font);
 }
+.er-edge {
+  transition: opacity 0.15s;
+}
 .er-line {
   fill: none;
   stroke: var(--text-soft);
-  stroke-width: 1.4;
+  stroke-opacity: 0.55;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.er-edge:hover .er-line {
+  stroke-opacity: 1;
 }
 .er-edge.hot .er-line {
   stroke: var(--accent);
-  stroke-width: 2;
+  stroke-opacity: 1;
+  stroke-width: 2.2;
 }
 .er-hit {
   fill: none;
@@ -1356,7 +1396,8 @@ select.small {
 .er-mark circle {
   fill: var(--bg);
   stroke: var(--text-soft);
-  stroke-width: 1.4;
+  stroke-opacity: 0.8;
+  stroke-width: 1.5;
 }
 .er-mark path {
   fill: none;
@@ -1364,6 +1405,33 @@ select.small {
 .er-edge.hot .er-mark path,
 .er-edge.hot .er-mark circle {
   stroke: var(--accent);
+  stroke-opacity: 1;
+}
+.er-mini {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: 190px;
+  max-height: 140px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+.er-mini rect {
+  fill: var(--text-soft);
+  fill-opacity: 0.45;
+}
+.er-mini rect.sel {
+  fill: var(--accent);
+  fill-opacity: 1;
+}
+.er-mini rect.view {
+  fill: var(--accent);
+  fill-opacity: 0.1;
+  stroke: var(--accent);
+  stroke-width: 6;
 }
 .er-status {
   gap: 10px;
