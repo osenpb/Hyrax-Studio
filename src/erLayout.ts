@@ -8,7 +8,8 @@ export const NODE_WIDTH = 230;
 export const HEADER_HEIGHT = 30;
 export const ROW_HEIGHT = 20;
 const FOOT_HEIGHT = 18;
-const GAP_X = 110;
+const GAP_X = 130;
+const COMP_GAP = 90;
 const GAP_Y = 36;
 /** Columnas que se muestran como máximo con «todas las columnas». */
 export const MAX_SHOWN = 30;
@@ -45,101 +46,365 @@ export interface Placed {
   h: number;
 }
 
-export interface Layout {
-  nodes: Map<string, Placed>;
-  width: number;
-  height: number;
-}
-
 interface Item {
   key: string;
   w: number;
   h: number;
 }
 
+export interface Point {
+  x: number;
+  y: number;
+}
+
+interface Edge {
+  from: string;
+  to: string;
+}
+
+/** Aristas que cierran un ciclo (el grafo sin ellas es acíclico). */
+function breakCycles(keys: string[], edges: Edge[]): boolean[] {
+  const out = new Map<string, number[]>();
+  for (const k of keys) out.set(k, []);
+  edges.forEach((e, i) => {
+    if (e.from !== e.to && out.has(e.from) && out.has(e.to)) out.get(e.from)!.push(i);
+  });
+  const state = new Map<string, 1 | 2>();
+  const flipped = edges.map(() => false);
+  const visit = (k: string) => {
+    state.set(k, 1);
+    for (const i of out.get(k)!) {
+      const t = edges[i].to;
+      const st = state.get(t);
+      if (st === 1) flipped[i] = true;
+      else if (st === undefined) visit(t);
+    }
+    state.set(k, 2);
+  };
+  for (const k of keys) if (!state.has(k)) visit(k);
+  return flipped;
+}
+
 /** Capa de cada tabla: una tabla va una capa a la derecha de todas las que referencia. Los ciclos se cortan. */
-export function assignLayers(keys: string[], edges: { from: string; to: string }[]): Map<string, number> {
+export function assignLayers(keys: string[], edges: Edge[]): Map<string, number> {
+  const flipped = breakCycles(keys, edges);
   const parents = new Map<string, string[]>();
   for (const k of keys) parents.set(k, []);
-  for (const e of edges) {
-    if (e.from !== e.to && parents.has(e.from) && parents.has(e.to)) parents.get(e.from)!.push(e.to);
-  }
+  edges.forEach((e, i) => {
+    if (e.from === e.to || !parents.has(e.from) || !parents.has(e.to)) return;
+    if (flipped[i]) parents.get(e.to)!.push(e.from);
+    else parents.get(e.from)!.push(e.to);
+  });
   const layer = new Map<string, number>();
-  const visiting = new Set<string>();
   const visit = (k: string): number => {
     const known = layer.get(k);
     if (known !== undefined) return known;
-    if (visiting.has(k)) return 0; // ciclo: se corta aquí
-    visiting.add(k);
     let l = 0;
     for (const p of parents.get(k) ?? []) l = Math.max(l, visit(p) + 1);
-    visiting.delete(k);
     layer.set(k, l);
     return l;
   };
   keys.forEach(visit);
+  // Una tabla de la capa 0 se acerca a la primera que la usa: líneas más cortas y sin tramos largos.
+  const firstChild = new Map<string, number>();
+  for (const [k, ps] of parents) for (const p of ps) firstChild.set(p, Math.min(firstChild.get(p) ?? Infinity, layer.get(k)!));
+  for (const k of keys) {
+    if (parents.get(k)!.length === 0 && firstChild.has(k)) layer.set(k, firstChild.get(k)! - 1);
+  }
   return layer;
 }
 
-export function layoutDiagram(items: Item[], relations: { from: string; to: string }[]): Layout {
-  const byKey = new Map(items.map((i) => [i.key, i]));
-  const edges = relations.filter((r) => r.from !== r.to && byKey.has(r.from) && byKey.has(r.to));
-  const connected = new Set<string>();
-  edges.forEach((e) => {
-    connected.add(e.from);
-    connected.add(e.to);
-  });
-  const linked = items.filter((i) => connected.has(i.key)).map((i) => i.key);
-  const isolated = items.filter((i) => !connected.has(i.key));
+/** Nodo del grafo por capas: una tabla o un punto de paso de una línea larga. */
+interface LNode {
+  id: string;
+  layer: number;
+  h: number;
+  dummy: boolean;
+  up: number[];
+  down: number[];
+  y: number;
+}
 
-  const layers = assignLayers(linked, edges);
-  const depth = Math.max(-1, ...layers.values());
-  const columns: string[][] = Array.from({ length: depth + 1 }, () => []);
-  for (const k of linked) columns[layers.get(k)!].push(k);
-  columns.forEach((c) => c.sort());
+const DUMMY_H = 8;
+const DUMMY_GAP = 14;
 
-  const neighbours = (k: string, other: number): string[] => {
-    const out: string[] = [];
-    for (const e of edges) {
-      if (e.from === k && layers.get(e.to) === other) out.push(e.to);
-      if (e.to === k && layers.get(e.from) === other) out.push(e.from);
+function countCrossings(layers: number[][], nodes: LNode[]): number {
+  let total = 0;
+  for (let l = 0; l + 1 < layers.length; l++) {
+    const pos = new Map(layers[l + 1].map((n, i) => [n, i]));
+    const pairs: [number, number][] = [];
+    layers[l].forEach((n, i) => nodes[n].down.forEach((m) => pairs.push([i, pos.get(m)!])));
+    for (let a = 0; a < pairs.length; a++) {
+      for (let b = a + 1; b < pairs.length; b++) {
+        if ((pairs[a][0] - pairs[b][0]) * (pairs[a][1] - pairs[b][1]) < 0) total++;
+      }
     }
-    return out;
+  }
+  return total;
+}
+
+/** Reparte los nodos de una capa lo más cerca posible de sus alturas deseadas, sin solaparlos ni cambiar el orden. */
+function spread(order: number[], desired: number[], nodes: LNode[]) {
+  const gaps = order.slice(1).map((n, i) => (nodes[n].dummy || nodes[order[i]].dummy ? DUMMY_GAP : GAP_Y));
+  const off: number[] = [];
+  let acc = 0;
+  order.forEach((n, i) => {
+    off.push(acc);
+    acc += nodes[n].h + (gaps[i] ?? 0);
+  });
+  // regresión isotónica por bloques: z_i = top_i - off_i debe ser no decreciente
+  const blocks: { sum: number; count: number; start: number }[] = [];
+  order.forEach((n, i) => {
+    blocks.push({ sum: desired[i] - nodes[n].h / 2 - off[i], count: 1, start: i });
+    while (blocks.length > 1) {
+      const b = blocks[blocks.length - 1];
+      const a = blocks[blocks.length - 2];
+      if (a.sum / a.count <= b.sum / b.count) break;
+      a.sum += b.sum;
+      a.count += b.count;
+      blocks.pop();
+    }
+  });
+  blocks.forEach((b) => {
+    const z = b.sum / b.count;
+    for (let i = b.start; i < b.start + b.count; i++) nodes[order[i]].y = z + off[i];
+  });
+}
+
+interface Component {
+  keys: string[];
+  edgeIdx: number[];
+}
+
+interface ComponentLayout {
+  nodes: Map<string, Placed>;
+  paths: Map<number, Point[]>;
+  width: number;
+  height: number;
+}
+
+function layoutComponent(comp: Component, byKey: Map<string, Item>, edges: Edge[]): ComponentLayout {
+  const subEdges = comp.edgeIdx.map((i) => edges[i]);
+  const flipped = breakCycles(comp.keys, subEdges);
+  const layerOf = assignLayers(comp.keys, subEdges);
+
+  const nodes: LNode[] = [];
+  const index = new Map<string, number>();
+  for (const k of comp.keys) {
+    index.set(k, nodes.length);
+    nodes.push({ id: k, layer: layerOf.get(k)!, h: byKey.get(k)!.h, dummy: false, up: [], down: [], y: 0 });
+  }
+  // cada arista une capas contiguas: las largas se parten con puntos de paso
+  const chains = new Map<number, number[]>();
+  subEdges.forEach((e, n) => {
+    let a = index.get(flipped[n] ? e.from : e.to)!; // capa menor (izquierda)
+    const b = index.get(flipped[n] ? e.to : e.from)!;
+    if (a === b) return;
+    const chain = [a];
+    for (let l = nodes[a].layer + 1; l < nodes[b].layer; l++) {
+      nodes.push({ id: `~${n}:${l}`, layer: l, h: DUMMY_H, dummy: true, up: [], down: [], y: 0 });
+      const d = nodes.length - 1;
+      nodes[a].down.push(d);
+      nodes[d].up.push(a);
+      chain.push(d);
+      a = d;
+    }
+    nodes[a].down.push(b);
+    nodes[b].up.push(a);
+    chain.push(b);
+    // la lista de puntos va de `from` a `to`: si la arista se invirtió, se da la vuelta
+    chains.set(comp.edgeIdx[n], flipped[n] ? chain : chain.reverse());
+  });
+
+  const depth = Math.max(...nodes.map((n) => n.layer));
+  // orden inicial: recorrido en profundidad desde la capa 0, para que los grupos queden juntos
+  const seen = new Set<number>();
+  const rank = new Map<number, number>();
+  const dfs = (n: number) => {
+    if (seen.has(n)) return;
+    seen.add(n);
+    rank.set(n, rank.size);
+    [...nodes[n].down, ...nodes[n].up].sort((x, y) => nodes[x].id.localeCompare(nodes[y].id)).forEach(dfs);
   };
-  const reorder = (col: string[], toward: number) => {
-    const index = new Map(columns[toward].map((k, i) => [k, i]));
-    const score = new Map<string, number>();
-    col.forEach((k, i) => {
-      const ns = neighbours(k, toward).map((n) => index.get(n)!).filter((n) => n !== undefined);
-      score.set(k, ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : i);
+  nodes
+    .map((_, i) => i)
+    .filter((i) => nodes[i].layer === 0)
+    .sort((x, y) => nodes[x].id.localeCompare(nodes[y].id))
+    .forEach(dfs);
+  nodes.forEach((_, i) => dfs(i));
+  let layers: number[][] = Array.from({ length: depth + 1 }, () => []);
+  nodes.forEach((n, i) => layers[n.layer].push(i));
+  layers.forEach((c) => c.sort((a, b) => rank.get(a)! - rank.get(b)!));
+
+  // minimización de cruces: barrido por la mediana hacia un lado y otro, con intercambio de vecinos
+  const sweep = (l: number, dir: "up" | "down") => {
+    const ref = layers[dir === "up" ? l - 1 : l + 1];
+    const pos = new Map(ref.map((n, i) => [n, i]));
+    const score = new Map<number, number>();
+    layers[l].forEach((n, i) => {
+      const ps = nodes[n][dir].map((m) => pos.get(m)!).sort((a, b) => a - b);
+      if (ps.length === 0) return score.set(n, i);
+      const mid = ps.length >> 1;
+      score.set(n, ps.length % 2 ? ps[mid] : (ps[mid - 1] + ps[mid]) / 2);
     });
-    col.sort((a, b) => score.get(a)! - score.get(b)! || a.localeCompare(b));
+    layers[l] = [...layers[l]].sort((a, b) => score.get(a)! - score.get(b)! || rank.get(a)! - rank.get(b)!);
   };
-  for (let pass = 0; pass < 4; pass++) {
-    for (let l = 1; l < columns.length; l++) reorder(columns[l], l - 1);
-    for (let l = columns.length - 2; l >= 0; l--) reorder(columns[l], l + 1);
+  const localCrossings = (l: number) => countCrossings(layers.slice(Math.max(0, l - 1), l + 2), nodes);
+  const transpose = () => {
+    let improved = true;
+    let guard = 0;
+    while (improved && guard++ < 6) {
+      improved = false;
+      for (let l = 0; l < layers.length; l++) {
+        for (let i = 0; i + 1 < layers[l].length; i++) {
+          const before = localCrossings(l);
+          [layers[l][i], layers[l][i + 1]] = [layers[l][i + 1], layers[l][i]];
+          if (localCrossings(l) < before) improved = true;
+          else [layers[l][i], layers[l][i + 1]] = [layers[l][i + 1], layers[l][i]];
+        }
+      }
+    }
+  };
+  let best = layers.map((c) => [...c]);
+  let bestCross = countCrossings(layers, nodes);
+  for (let pass = 0; pass < 12 && bestCross > 0; pass++) {
+    if (pass % 2 === 0) for (let l = 1; l <= depth; l++) sweep(l, "up");
+    else for (let l = depth - 1; l >= 0; l--) sweep(l, "down");
+    if (nodes.length <= 220) transpose();
+    const c = countCrossings(layers, nodes);
+    if (c < bestCross) {
+      bestCross = c;
+      best = layers.map((col) => [...col]);
+    }
+  }
+  layers = best;
+
+  // coordenadas verticales: cada nodo busca la altura media de sus vecinos, sin solaparse
+  layers.forEach((col) => {
+    let y = 0;
+    col.forEach((n) => {
+      nodes[n].y = y;
+      y += nodes[n].h + (nodes[n].dummy ? DUMMY_GAP : GAP_Y);
+    });
+  });
+  const centre = (n: number) => nodes[n].y + nodes[n].h / 2;
+  const relax = (l: number, use: ("up" | "down")[]) => {
+    const desired = layers[l].map((n) => {
+      let sum = 0;
+      let w = 0;
+      for (const dir of use) {
+        for (const m of nodes[n][dir]) {
+          const weight = nodes[n].dummy && nodes[m].dummy ? 3 : 1;
+          sum += centre(m) * weight;
+          w += weight;
+        }
+      }
+      return w ? sum / w : centre(n);
+    });
+    spread(layers[l], desired, nodes);
+  };
+  for (let it = 0; it < 10; it++) {
+    for (let l = 1; l <= depth; l++) relax(l, ["up"]);
+    for (let l = depth - 1; l >= 0; l--) relax(l, ["down"]);
+  }
+  for (let l = 0; l <= depth; l++) relax(l, ["up", "down"]);
+
+  const minY = Math.min(...nodes.map((n) => n.y));
+  const maxY = Math.max(...nodes.map((n) => n.y + n.h));
+  const colWidth = Math.max(...comp.keys.map((k) => byKey.get(k)!.w));
+  const step = colWidth + GAP_X;
+  const placed = new Map<string, Placed>();
+  for (const n of nodes) {
+    if (n.dummy) continue;
+    const it = byKey.get(n.id)!;
+    placed.set(n.id, { key: n.id, x: n.layer * step, y: n.y - minY, w: it.w, h: it.h });
+  }
+  const paths = new Map<number, Point[]>();
+  chains.forEach((chain, edge) => {
+    // por cada punto de paso la línea cruza la columna entera en horizontal, por el hueco entre tablas
+    const leftward = nodes[chain[0]].layer > nodes[chain[chain.length - 1]].layer;
+    const pts: Point[] = [];
+    for (const n of chain) {
+      if (!nodes[n].dummy) continue;
+      const left = { x: nodes[n].layer * step, y: centre(n) - minY };
+      const right = { x: left.x + colWidth, y: left.y };
+      pts.push(...(leftward ? [right, left] : [left, right]));
+    }
+    paths.set(edge, pts);
+  });
+  return { nodes: placed, paths, width: depth * step + colWidth, height: maxY - minY };
+}
+
+export interface Layout {
+  nodes: Map<string, Placed>;
+  /** Puntos de paso de cada relación (mismo índice que la lista de entrada), de la tabla `from` a la `to`. */
+  waypoints: Point[][];
+  width: number;
+  height: number;
+}
+
+export function layoutDiagram(items: Item[], relations: Edge[]): Layout {
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  const waypoints: Point[][] = relations.map(() => []);
+  const edgeIdx = relations
+    .map((_, i) => i)
+    .filter((i) => relations[i].from !== relations[i].to && byKey.has(relations[i].from) && byKey.has(relations[i].to));
+
+  // componentes conexos: cada grupo de tablas relacionadas se ordena por separado
+  const parent = new Map(items.map((i) => [i.key, i.key]));
+  const find = (k: string): string => {
+    while (parent.get(k) !== k) {
+      parent.set(k, parent.get(parent.get(k)!)!);
+      k = parent.get(k)!;
+    }
+    return k;
+  };
+  edgeIdx.forEach((i) => parent.set(find(relations[i].from), find(relations[i].to)));
+  const groups = new Map<string, Component>();
+  const linked = new Set(edgeIdx.flatMap((i) => [relations[i].from, relations[i].to]));
+  for (const it of items) {
+    if (!linked.has(it.key)) continue;
+    const root = find(it.key);
+    if (!groups.has(root)) groups.set(root, { keys: [], edgeIdx: [] });
+    groups.get(root)!.keys.push(it.key);
+  }
+  edgeIdx.forEach((i) => groups.get(find(relations[i].from))!.edgeIdx.push(i));
+  const laid = [...groups.values()]
+    .sort((a, b) => b.keys.length - a.keys.length || a.keys[0].localeCompare(b.keys[0]))
+    .map((c) => layoutComponent(c, byKey, relations));
+
+  const nodes = new Map<string, Placed>();
+  let width = 0;
+  let height = 0;
+  if (laid.length) {
+    // los grupos se acomodan en filas: el diagrama queda compacto y no una tira interminable
+    const area = laid.reduce((s, g) => s + (g.width + COMP_GAP) * (g.height + COMP_GAP), 0);
+    const target = Math.max(laid[0].width, Math.sqrt(area) * 1.6);
+    let x = 0;
+    let y = 0;
+    let rowH = 0;
+    for (const g of laid) {
+      if (x > 0 && x + g.width > target) {
+        x = 0;
+        y += rowH + COMP_GAP;
+        rowH = 0;
+      }
+      const dx = x;
+      const dy = y;
+      g.nodes.forEach((p, k) => nodes.set(k, { ...p, x: p.x + dx, y: p.y + dy }));
+      g.paths.forEach((pts, edge) => (waypoints[edge] = pts.map((q) => ({ x: q.x + dx, y: q.y + dy }))));
+      width = Math.max(width, x + g.width);
+      height = Math.max(height, y + g.height);
+      rowH = Math.max(rowH, g.height);
+      x += g.width + COMP_GAP;
+    }
   }
 
-  const colWidth = Math.max(0, ...linked.map((k) => byKey.get(k)!.w));
-  const heights = columns.map((c) => c.reduce((sum, k) => sum + byKey.get(k)!.h + GAP_Y, -GAP_Y));
-  const tallest = Math.max(0, ...heights);
-  const nodes = new Map<string, Placed>();
-  columns.forEach((col, l) => {
-    let y = (tallest - heights[l]) / 2;
-    for (const k of col) {
-      const it = byKey.get(k)!;
-      nodes.set(k, { key: k, x: l * (colWidth + GAP_X), y, w: it.w, h: it.h });
-      y += it.h + GAP_Y;
-    }
-  });
-
-  const layeredWidth = columns.length ? columns.length * colWidth + (columns.length - 1) * GAP_X : 0;
-  let width = layeredWidth;
-  let height = tallest;
+  const isolated = items.filter((i) => !linked.has(i.key));
   if (isolated.length) {
     const cell = Math.max(...isolated.map((i) => i.w)) + 40;
-    const perRow = Math.max(1, Math.min(6, Math.floor(Math.max(layeredWidth, cell * 3) / cell)));
-    const top = linked.length ? tallest + 70 : 0;
+    const perRow = Math.max(1, Math.min(8, Math.floor(Math.max(width, cell * 3) / cell)));
+    const top = laid.length ? height + 70 : 0;
     const rowHeights: number[] = [];
     isolated.forEach((it, i) => {
       const r = Math.floor(i / perRow);
@@ -153,7 +418,7 @@ export function layoutDiagram(items: Item[], relations: { from: string; to: stri
     width = Math.max(width, perRow * cell - 40);
     height = rowTop[rowTop.length - 1] + rowHeights[rowHeights.length - 1];
   }
-  return { nodes, width, height };
+  return { nodes, waypoints, width, height };
 }
 
 export interface Anchor {
@@ -200,9 +465,21 @@ export function relationEnds(
   };
 }
 
-export function relationPath(a: Anchor, b: Anchor): string {
-  const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
-  return `M ${a.x} ${a.y} C ${a.x + a.side * dx} ${a.y}, ${b.x + b.side * dx} ${b.y}, ${b.x} ${b.y}`;
+export function relationPath(a: Anchor, b: Anchor, via: Point[] = []): string {
+  if (via.length === 0) {
+    const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
+    return `M ${a.x} ${a.y} C ${a.x + a.side * dx} ${a.y}, ${b.x + b.side * dx} ${b.y}, ${b.x} ${b.y}`;
+  }
+  // curva suave con tangentes horizontales por cada punto de paso
+  const pts: Point[] = [a, ...via, b];
+  let d = `M ${a.x} ${a.y}`;
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1];
+    const q = pts[i];
+    const mx = (p.x + q.x) / 2;
+    d += ` C ${mx} ${p.y}, ${mx} ${q.y}, ${q.x} ${q.y}`;
+  }
+  return d;
 }
 
 export function relationKeys(r: ErRelation): { from: string; to: string } {
