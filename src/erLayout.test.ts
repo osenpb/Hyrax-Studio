@@ -6,7 +6,9 @@ import {
   HEADER_HEIGHT,
   layoutDiagram,
   nodeHeight,
+  nodeWidth,
   relationEnds,
+  relationPath,
   ROW_HEIGHT,
   toMermaid,
   visibleColumns,
@@ -38,20 +40,20 @@ const rel = (from: string, to: string, extra: Partial<ErRelation> = {}): ErRelat
 describe("visibleColumns", () => {
   const t = table("orders", [col("id", { pk: true }), col("customer_id", { fk: true }), col("note"), col("total"), col("qty"), col("x")]);
   it("sin «todas» solo muestra las claves", () => {
-    const v = visibleColumns(t, false);
+    const v = visibleColumns(t, "keys");
     expect(v.columns.map((c) => c.name)).toEqual(["id", "customer_id"]);
     expect(v.hidden).toBe(4);
   });
   it("una tabla sin claves muestra sus primeras columnas", () => {
-    const v = visibleColumns(table("log", [col("a"), col("b"), col("c"), col("d")]), false);
+    const v = visibleColumns(table("log", [col("a"), col("b"), col("c"), col("d")]), "keys");
     expect(v.columns.map((c) => c.name)).toEqual(["a", "b", "c"]);
   });
   it("con «todas» muestra hasta el máximo y avisa de las ocultas", () => {
     const wide = table("w", Array.from({ length: 40 }, (_, i) => col(`c${i}`)));
-    const v = visibleColumns(wide, true);
+    const v = visibleColumns(wide, "all");
     expect(v.columns).toHaveLength(30);
     expect(v.hidden).toBe(10);
-    expect(nodeHeight(wide, true)).toBeGreaterThan(nodeHeight(table("n"), true));
+    expect(nodeHeight(wide, "all")).toBeGreaterThan(nodeHeight(table("n"), "all"));
   });
 });
 
@@ -198,11 +200,34 @@ describe("layoutDiagram: orden inicial", () => {
   });
 });
 
+describe("modos de columnas", () => {
+  const t = table("orders", [col("id", { pk: true }), col("customer_id", { fk: true }), col("note")]);
+  it("«names» no dibuja columnas y la tarjeta queda baja y estrecha", () => {
+    const v = visibleColumns(t, "names");
+    expect(v.columns).toEqual([]);
+    expect(v.hidden).toBe(3);
+    expect(nodeHeight(t, "names")).toBeLessThan(nodeHeight(t, "keys"));
+    expect(nodeWidth("names")).toBeLessThan(nodeWidth("keys"));
+    expect(anchorRow(t, "names", ["customer_id"])).toBe(-1);
+  });
+});
+
+describe("anclas en vertical", () => {
+  it("la línea sale por el borde de arriba o de abajo, al centro de la tabla", () => {
+    const parent = { key: "c", x: 0, y: 0, w: 230, h: 100 };
+    const child = { key: "o", x: 0, y: 300, w: 230, h: 100 };
+    const { a, b } = relationEnds(child, 1, parent, 0, true);
+    expect(a).toMatchObject({ x: 115, y: 300, axis: "y", side: -1 });
+    expect(b).toMatchObject({ x: 115, y: 100, axis: "y", side: 1 });
+    expect(relationPath(a, b)).toContain("C 115 ");
+  });
+});
+
 describe("anclas de las relaciones", () => {
   const t = table("orders", [col("id", { pk: true }), col("customer_id", { fk: true })]);
   it("ancla en la fila de la columna y, si no se ve, en la cabecera", () => {
-    expect(anchorRow(t, false, ["customer_id"])).toBe(1);
-    expect(anchorRow(t, false, ["note"])).toBe(-1);
+    expect(anchorRow(t, "keys", ["customer_id"])).toBe(1);
+    expect(anchorRow(t, "keys", ["note"])).toBe(-1);
   });
   it("conecta los lados enfrentados", () => {
     const left = { key: "c", x: 0, y: 0, w: 230, h: 100 };

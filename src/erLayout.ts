@@ -21,10 +21,21 @@ export interface Visible {
   hidden: number;
 }
 
-/** Columnas que se dibujan: solo las claves (o las primeras 3 si no hay) o todas hasta el máximo. */
-export function visibleColumns(table: ErTable, showAll: boolean): Visible {
+/** Cuántas columnas dibuja cada tabla: solo las claves, todas (hasta el máximo) o ninguna (solo el nombre). */
+export type ColumnMode = "keys" | "all" | "names";
+
+export const COMPACT_WIDTH = 176;
+
+export function nodeWidth(mode: ColumnMode): number {
+  return mode === "names" ? COMPACT_WIDTH : NODE_WIDTH;
+}
+
+/** Columnas que se dibujan: solo las claves (o las primeras 3 si no hay), todas hasta el máximo, o ninguna. */
+export function visibleColumns(table: ErTable, mode: ColumnMode): Visible {
   let columns: ErColumn[];
-  if (showAll) {
+  if (mode === "names") {
+    columns = [];
+  } else if (mode === "all") {
     columns = table.columns.slice(0, MAX_SHOWN);
   } else {
     columns = table.columns.filter((c) => c.primaryKey || c.foreignKey);
@@ -33,8 +44,9 @@ export function visibleColumns(table: ErTable, showAll: boolean): Visible {
   return { columns, hidden: table.columns.length - columns.length };
 }
 
-export function nodeHeight(table: ErTable, showAll: boolean): number {
-  const v = visibleColumns(table, showAll);
+export function nodeHeight(table: ErTable, mode: ColumnMode): number {
+  if (mode === "names") return HEADER_HEIGHT + 4;
+  const v = visibleColumns(table, mode);
   return HEADER_HEIGHT + v.columns.length * ROW_HEIGHT + (v.hidden > 0 ? FOOT_HEIGHT : 0) + 6;
 }
 
@@ -183,7 +195,7 @@ interface ComponentLayout {
   height: number;
 }
 
-function layoutComponent(comp: Component, byKey: Map<string, Item>, edges: Edge[]): ComponentLayout {
+function layoutComponentLR(comp: Component, byKey: Map<string, Item>, edges: Edge[]): ComponentLayout {
   const subEdges = comp.edgeIdx.map((i) => edges[i]);
   const flipped = breakCycles(comp.keys, subEdges);
   const layerOf = assignLayers(comp.keys, subEdges);
@@ -317,7 +329,7 @@ function layoutComponent(comp: Component, byKey: Map<string, Item>, edges: Edge[
   for (const n of nodes) {
     if (n.dummy) continue;
     const it = byKey.get(n.id)!;
-    placed.set(n.id, { key: n.id, x: n.layer * step, y: n.y - minY, w: it.w, h: it.h });
+    placed.set(n.id, { key: n.id, x: n.layer * step + (colWidth - it.w) / 2, y: n.y - minY, w: it.w, h: it.h });
   }
   const paths = new Map<number, Point[]>();
   chains.forEach((chain, edge) => {
@@ -335,15 +347,49 @@ function layoutComponent(comp: Component, byKey: Map<string, Item>, edges: Edge[
   return { nodes: placed, paths, width: depth * step + colWidth, height: maxY - minY };
 }
 
+/** En vertical se calcula la disposición horizontal con las tablas giradas y se gira el resultado. */
+function layoutComponent(comp: Component, byKey: Map<string, Item>, edges: Edge[], vertical: boolean): ComponentLayout {
+  if (!vertical) return layoutComponentLR(comp, byKey, edges);
+  const turned = new Map([...byKey].map(([k, i]) => [k, { key: k, w: i.h, h: i.w }]));
+  const r = layoutComponentLR(comp, turned, edges);
+  const nodes = new Map<string, Placed>();
+  r.nodes.forEach((q, k) => nodes.set(k, { key: k, x: q.y, y: q.x, w: q.h, h: q.w }));
+  const paths = new Map<number, Point[]>();
+  r.paths.forEach((pts, e) => paths.set(e, pts.map((q) => ({ x: q.y, y: q.x }))));
+  return { nodes, paths, width: r.height, height: r.width };
+}
+
+/** Recuadro de un dominio: las tablas que lo forman van dentro. */
+export interface GroupBox {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  keys: string[];
+}
+
+export interface LayoutOptions {
+  /** Capas de arriba abajo en lugar de de izquierda a derecha. */
+  vertical?: boolean;
+  /** Dominio de cada tabla (clave de tabla → id de grupo). Sin esto no hay recuadros. */
+  groups?: Map<string, string>;
+}
+
+export const GROUP_PAD = 26;
+export const GROUP_TITLE = 38;
+
 export interface Layout {
   nodes: Map<string, Placed>;
+  /** Recuadros de los dominios, vacío si no se agrupa. */
+  boxes: GroupBox[];
   /** Puntos de paso de cada relación (mismo índice que la lista de entrada), de la tabla `from` a la `to`. */
   waypoints: Point[][];
   width: number;
   height: number;
 }
 
-export function layoutDiagram(items: Item[], relations: Edge[]): Layout {
+function layoutPlain(items: Item[], relations: Edge[], vertical: boolean): Layout {
   const byKey = new Map(items.map((i) => [i.key, i]));
   const waypoints: Point[][] = relations.map(() => []);
   const edgeIdx = relations
@@ -371,7 +417,7 @@ export function layoutDiagram(items: Item[], relations: Edge[]): Layout {
   edgeIdx.forEach((i) => groups.get(find(relations[i].from))!.edgeIdx.push(i));
   const laid = [...groups.values()]
     .sort((a, b) => b.keys.length - a.keys.length || a.keys[0].localeCompare(b.keys[0]))
-    .map((c) => layoutComponent(c, byKey, relations));
+    .map((c) => layoutComponent(c, byKey, relations, vertical));
 
   const nodes = new Map<string, Placed>();
   let width = 0;
@@ -418,19 +464,68 @@ export function layoutDiagram(items: Item[], relations: Edge[]): Layout {
     width = Math.max(width, perRow * cell - 40);
     height = rowTop[rowTop.length - 1] + rowHeights[rowHeights.length - 1];
   }
-  return { nodes, waypoints, width, height };
+  return { nodes, boxes: [], waypoints, width, height };
+}
+
+/** Disposición del diagrama; con `groups` cada dominio se ordena por dentro y los dominios se ordenan entre sí. */
+export function layoutDiagram(items: Item[], relations: Edge[], options: LayoutOptions = {}): Layout {
+  const vertical = options.vertical ?? false;
+  const of = options.groups;
+  const ids = of ? new Set(items.map((i) => of.get(i.key) ?? "~other")) : new Set<string>();
+  if (!of || ids.size < 2) return layoutPlain(items, relations, vertical);
+
+  const groupOf = (k: string) => of.get(k) ?? "~other";
+  const inner = new Map<string, { items: Item[]; rels: number[] }>();
+  for (const it of items) {
+    const g = groupOf(it.key);
+    if (!inner.has(g)) inner.set(g, { items: [], rels: [] });
+    inner.get(g)!.items.push(it);
+  }
+  const known = new Set(items.map((i) => i.key));
+  const crossing = new Map<string, Edge>();
+  relations.forEach((r, i) => {
+    if (r.from === r.to || !known.has(r.from) || !known.has(r.to)) return;
+    const a = groupOf(r.from);
+    const b = groupOf(r.to);
+    if (a === b) inner.get(a)!.rels.push(i);
+    else crossing.set(`${a}\u0000${b}`, { from: a, to: b });
+  });
+
+  const built = new Map<string, { lay: Layout; rels: number[] }>();
+  for (const [g, v] of inner) built.set(g, { lay: layoutPlain(v.items, v.rels.map((i) => relations[i]), vertical), rels: v.rels });
+  const metaItems = [...built].map(([g, b]) => ({
+    key: g,
+    w: b.lay.width + GROUP_PAD * 2,
+    h: b.lay.height + GROUP_TITLE + GROUP_PAD,
+  }));
+  const meta = layoutPlain(metaItems, [...crossing.values()], vertical);
+
+  const nodes = new Map<string, Placed>();
+  const waypoints: Point[][] = relations.map(() => []);
+  const boxes: GroupBox[] = [];
+  for (const [g, b] of built) {
+    const at = meta.nodes.get(g)!;
+    const dx = at.x + GROUP_PAD;
+    const dy = at.y + GROUP_TITLE;
+    b.lay.nodes.forEach((p, k) => nodes.set(k, { ...p, x: p.x + dx, y: p.y + dy }));
+    b.rels.forEach((orig, n) => (waypoints[orig] = b.lay.waypoints[n].map((q) => ({ x: q.x + dx, y: q.y + dy }))));
+    boxes.push({ id: g, x: at.x, y: at.y, w: at.w, h: at.h, keys: inner.get(g)!.items.map((i) => i.key) });
+  }
+  return { nodes, boxes, waypoints, width: meta.width, height: meta.height };
 }
 
 export interface Anchor {
   x: number;
   y: number;
-  /** Lado del que sale la línea: -1 izquierda, 1 derecha. */
+  /** Lado del que sale la línea: -1 izquierda (o arriba), 1 derecha (o abajo). */
   side: -1 | 1;
+  /** Eje por el que sale: «x» (por los costados, lo normal) o «y» (por arriba o abajo). */
+  axis?: "x" | "y";
 }
 
 /** Fila (índice entre las columnas dibujadas) donde se ancla una relación; si la columna no se ve, la cabecera. */
-export function anchorRow(table: ErTable, showAll: boolean, columns: string[]): number {
-  const visible = visibleColumns(table, showAll).columns;
+export function anchorRow(table: ErTable, mode: ColumnMode, columns: string[]): number {
+  const visible = visibleColumns(table, mode).columns;
   for (const c of columns) {
     const i = visible.findIndex((v) => v.name === c);
     if (i >= 0) return i;
@@ -448,7 +543,16 @@ export function relationEnds(
   fromRow: number,
   to: Placed,
   toRow: number,
+  vertical = false,
 ): { a: Anchor; b: Anchor } {
+  if (vertical && Math.abs(from.y + from.h / 2 - (to.y + to.h / 2)) >= 1) {
+    // las capas van de arriba abajo: la línea sale por el borde de arriba o de abajo, a mitad de la tabla
+    const fromIsBelow = from.y > to.y;
+    return {
+      a: { x: from.x + from.w / 2, y: fromIsBelow ? from.y : from.y + from.h, side: fromIsBelow ? -1 : 1, axis: "y" },
+      b: { x: to.x + to.w / 2, y: fromIsBelow ? to.y + to.h : to.y, side: fromIsBelow ? 1 : -1, axis: "y" },
+    };
+  }
   const fromCentre = from.x + from.w / 2;
   const toCentre = to.x + to.w / 2;
   if (Math.abs(fromCentre - toCentre) < 1) {
@@ -466,18 +570,28 @@ export function relationEnds(
 }
 
 export function relationPath(a: Anchor, b: Anchor, via: Point[] = []): string {
+  const vertical = a.axis === "y";
   if (via.length === 0) {
+    if (vertical) {
+      const dy = Math.max(40, Math.abs(b.y - a.y) / 2);
+      return `M ${a.x} ${a.y} C ${a.x} ${a.y + a.side * dy}, ${b.x} ${b.y + b.side * dy}, ${b.x} ${b.y}`;
+    }
     const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
     return `M ${a.x} ${a.y} C ${a.x + a.side * dx} ${a.y}, ${b.x + b.side * dx} ${b.y}, ${b.x} ${b.y}`;
   }
-  // curva suave con tangentes horizontales por cada punto de paso
+  // curva suave por cada punto de paso, con las tangentes en el sentido de las capas
   const pts: Point[] = [a, ...via, b];
   let d = `M ${a.x} ${a.y}`;
   for (let i = 1; i < pts.length; i++) {
     const p = pts[i - 1];
     const q = pts[i];
-    const mx = (p.x + q.x) / 2;
-    d += ` C ${mx} ${p.y}, ${mx} ${q.y}, ${q.x} ${q.y}`;
+    if (vertical) {
+      const my = (p.y + q.y) / 2;
+      d += ` C ${p.x} ${my}, ${q.x} ${my}, ${q.x} ${q.y}`;
+    } else {
+      const mx = (p.x + q.x) / 2;
+      d += ` C ${mx} ${p.y}, ${mx} ${q.y}, ${q.x} ${q.y}`;
+    }
   }
   return d;
 }
