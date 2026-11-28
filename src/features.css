@@ -1379,6 +1379,9 @@ select.small {
   stroke-width: 1.5;
   stroke-linecap: round;
 }
+.er-edge.far:not(.hot) .er-line {
+  stroke-opacity: 0.28;
+}
 .er-edge:hover .er-line {
   stroke-opacity: 1;
 }
@@ -1406,6 +1409,32 @@ select.small {
 .er-edge.hot .er-mark circle {
   stroke: var(--accent);
   stroke-opacity: 1;
+}
+.er-group rect {
+  fill: hsl(var(--hue) 60% 55% / 0.06);
+  stroke: hsl(var(--hue) 60% 60% / 0.45);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+}
+.er-group.other rect {
+  fill: color-mix(in srgb, var(--text-soft) 5%, transparent);
+  stroke: var(--border-strong);
+}
+.er-group text {
+  fill: hsl(var(--hue) 70% 70%);
+  font: 700 12px var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.er-group.other text {
+  fill: var(--text-soft);
+}
+.er-group text.big {
+  font-size: 20px;
+}
+:root[data-theme="light"] .er-group text {
+  fill: hsl(var(--hue) 60% 38%);
 }
 .er-mini {
   position: absolute;

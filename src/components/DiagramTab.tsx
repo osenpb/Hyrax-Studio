@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type ErGraph, type ErRelation, type ErTable } from "../api";
 import { copyText } from "../clipboard";
+import { CORE_GROUP, groupTables, OTHER_GROUP, type Grouping } from "../erGroups";
 import {
   anchorRow,
+  GROUP_TITLE,
   HEADER_HEIGHT,
   layoutDiagram,
   nodeHeight,
-  NODE_WIDTH,
+  nodeWidth,
   relationEnds,
   relationKeys,
   relationPath,
@@ -15,6 +17,7 @@ import {
   toMermaid,
   visibleColumns,
   type Anchor,
+  type ColumnMode,
   type Placed,
 } from "../erLayout";
 import Icon from "./Icon";
@@ -28,7 +31,6 @@ interface Props {
   production: boolean;
   onOpenTable: (schema: string, table: string) => void;
   onOpenDdl: (schema: string, table: string) => void;
-  onFocusTable: (schema: string, table: string) => void;
 }
 
 interface View {
@@ -56,29 +58,37 @@ function clip(text: string, max: number): string {
 /** Símbolo de cardinalidad en el extremo de una línea (notación de pata de gallo). */
 function Mark({ at, kind }: { at: Anchor; kind: "many" | "one" | "zero-one" | "exactly-one" }) {
   const { x, y, side } = at;
-  const d = (n: number) => x + side * n;
+  const up = at.axis === "y";
+  // «along» avanza por la línea desde la tabla; «across» es el ancho de la marca
+  const pt = (along: number, across: number) => (up ? `${x + across} ${y + side * along}` : `${x + side * along} ${y + across}`);
+  const cx = (along: number) => (up ? x : x + side * along);
+  const cy = (along: number) => (up ? y + side * along : y);
   return (
     <g className="er-mark">
-      {kind === "many" && (
-        <>
-          <path d={`M ${d(13)} ${y} L ${x} ${y - 6} M ${d(13)} ${y} L ${x} ${y} M ${d(13)} ${y} L ${x} ${y + 6}`} />
-        </>
-      )}
-      {(kind === "one" || kind === "exactly-one" || kind === "zero-one") && (
-        <path d={`M ${d(8)} ${y - 5} L ${d(8)} ${y + 5}`} />
-      )}
-      {kind === "exactly-one" && <path d={`M ${d(13)} ${y - 5} L ${d(13)} ${y + 5}`} />}
-      {kind === "zero-one" && <circle cx={d(15)} cy={y} r={4} />}
+      {kind === "many" && <path d={`M ${pt(13, 0)} L ${pt(0, -6)} M ${pt(13, 0)} L ${pt(0, 0)} M ${pt(13, 0)} L ${pt(0, 6)}`} />}
+      {(kind === "one" || kind === "exactly-one" || kind === "zero-one") && <path d={`M ${pt(8, -5)} L ${pt(8, 5)}`} />}
+      {kind === "exactly-one" && <path d={`M ${pt(13, -5)} L ${pt(13, 5)}`} />}
+      {kind === "zero-one" && <circle cx={cx(15)} cy={cy(15)} r={4} />}
     </g>
   );
 }
 
+/** Color de un dominio: se reparte por el círculo cromático según su posición. */
+function groupHue(index: number): number {
+  return (index * 137.5 + 20) % 360;
+}
+
 /** Diagrama entidad-relación de un esquema o de una tabla y sus vecinas. */
-export default function DiagramTab({ connId, schema, table, production, onOpenTable, onOpenDdl, onFocusTable }: Props) {
+export default function DiagramTab({ connId, schema: schema0, table: table0, production, onOpenTable, onOpenDdl }: Props) {
+  // El alcance puede cambiar dentro de la pestaña: de todo el esquema a una tabla y sus vecinas, y de una tabla a otra.
+  const [scope, setScope] = useState<{ schema: string; table?: string }>({ schema: schema0, table: table0 });
+  const { schema, table } = scope;
   const [graph, setGraph] = useState<ErGraph | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  const [columnMode, setColumnMode] = useState<ColumnMode>("keys");
+  const [direction, setDirection] = useState<"auto" | "h" | "v">("auto");
+  const [grouping, setGrouping] = useState<Grouping>("none");
   const [depth, setDepth] = useState(1);
   const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
@@ -131,14 +141,27 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
   const tables = graph?.tables ?? [];
   const byKey = useMemo(() => new Map(tables.map((tb) => [tableKey(tb.schema, tb.name), tb])), [tables]);
 
-  const layout = useMemo(
-    () =>
+  const domains = useMemo(() => groupTables(grouping, tables, graph?.relations ?? []), [grouping, tables, graph]);
+
+  const build = useCallback(
+    (v: boolean) =>
       layoutDiagram(
-        tables.map((tb) => ({ key: tableKey(tb.schema, tb.name), w: NODE_WIDTH, h: nodeHeight(tb, showAll) })),
+        tables.map((tb) => ({ key: tableKey(tb.schema, tb.name), w: nodeWidth(columnMode), h: nodeHeight(tb, columnMode) })),
         (graph?.relations ?? []).map(relationKeys),
+        { vertical: v, groups: domains?.of },
       ),
-    [tables, graph, showAll],
+    [tables, graph, columnMode, domains],
   );
+  const layoutH = useMemo(() => (direction === "v" ? null : build(false)), [build, direction]);
+  const layoutV = useMemo(() => (direction === "h" ? null : build(true)), [build, direction]);
+  // En automático gana la disposición que se ve más grande en la ventana; la horizontal si hay poca diferencia.
+  const zoomFor = (l: { width: number; height: number }) =>
+    Math.min(1, (size.w - FIT_PADDING * 2) / Math.max(1, l.width), (size.h - FIT_PADDING * 2) / Math.max(1, l.height));
+  const vertical = direction === "v" || (direction === "auto" && !!layoutH && !!layoutV && zoomFor(layoutV) > zoomFor(layoutH) * 1.15);
+  const layout = (vertical ? layoutV : layoutH)!;
+  const groupIndex = useMemo(() => new Map(layout.boxes.map((g, i) => [g.id, i])), [layout]);
+  const groupName = (id: string) =>
+    id === CORE_GROUP ? t("Núcleo") : id === OTHER_GROUP ? t("Otras tablas") : (domains?.labels.get(id) ?? id);
 
   const place = useCallback(
     (key: string): Placed | undefined => {
@@ -153,10 +176,11 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
   const fit = useCallback(() => {
     const boxes = [...layout.nodes.keys()].map((k) => place(k)!).filter(Boolean);
     if (boxes.length === 0) return;
-    const x0 = Math.min(...boxes.map((b) => b.x));
-    const y0 = Math.min(...boxes.map((b) => b.y));
-    const x1 = Math.max(...boxes.map((b) => b.x + b.w));
-    const y1 = Math.max(...boxes.map((b) => b.y + b.h));
+    const all = [...boxes, ...layout.boxes];
+    const x0 = Math.min(...all.map((b) => b.x));
+    const y0 = Math.min(...all.map((b) => b.y));
+    const x1 = Math.max(...all.map((b) => b.x + b.w));
+    const y1 = Math.max(...all.map((b) => b.y + b.h));
     const k = Math.min(1, Math.max(MIN_ZOOM, Math.min((size.w - FIT_PADDING * 2) / (x1 - x0), (size.h - FIT_PADDING * 2) / (y1 - y0))));
     setView({ k, x: (size.w - (x1 - x0) * k) / 2 - x0 * k, y: (size.h - (y1 - y0) * k) / 2 - y0 * k });
   }, [layout, place, size]);
@@ -175,10 +199,13 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
     fit();
   }, [graph, fit]);
   useEffect(() => {
-    if (graph) fit();
-    // solo al cambiar la cantidad de columnas visibles
+    if (graph) {
+      setMoved({});
+      fit();
+    }
+    // solo al cambiar la forma del diagrama: columnas visibles, dirección o dominios
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showAll]);
+  }, [columnMode, vertical, grouping]);
 
   const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
     setView((v) => {
@@ -261,6 +288,11 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const nodeHue = (tbSchema: string, key: string) => {
+    const g = domains?.of.get(key);
+    const i = g !== undefined ? groupIndex.get(g) : undefined;
+    return i !== undefined && g !== OTHER_GROUP ? groupHue(i) : schemaHue(tbSchema, schema);
+  };
   const focus = selected ?? hovered;
   const lod = view.k < 0.5;
 
@@ -291,6 +323,11 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
         <span className="chip chip-plain">
           <Icon name="foreign" size={13} /> {table ? `${schema}.${table}` : schema}
         </span>
+        {table && (
+          <button className="small" onClick={() => setScope({ schema })} title={t("Dibuja todas las tablas del esquema")}>
+            <Icon name="database" size={12} /> {t("Todo el esquema")}
+          </button>
+        )}
         {graph && (
           <span className="muted">
             {t("{tables} tablas · {relations} relaciones", { tables: graph.tables.length, relations: graph.relations.length })}
@@ -318,8 +355,29 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onSearchKey}
         />
-        <label className="ops-auto">
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> {t("Todas las columnas")}
+        <label className="ops-auto" title={t("Cuántas columnas se dibujan en cada tabla")}>
+          {t("Columnas")}
+          <select value={columnMode} onChange={(e) => setColumnMode(e.target.value as ColumnMode)} aria-label={t("Columnas")}>
+            <option value="keys">{t("Claves")}</option>
+            <option value="all">{t("Todas")}</option>
+            <option value="names">{t("Solo nombres")}</option>
+          </select>
+        </label>
+        <label className="ops-auto" title={t("Sentido en el que se leen las relaciones")}>
+          {t("Dirección")}
+          <select value={direction} onChange={(e) => setDirection(e.target.value as "auto" | "h" | "v")} aria-label={t("Dirección")}>
+            <option value="auto">{t("Automática")}</option>
+            <option value="h">{t("Horizontal")}</option>
+            <option value="v">{t("Vertical")}</option>
+          </select>
+        </label>
+        <label className="ops-auto" title={t("Agrupa las tablas en recuadros por dominio")}>
+          {t("Agrupar")}
+          <select value={grouping} onChange={(e) => setGrouping(e.target.value as Grouping)} aria-label={t("Agrupar")}>
+            <option value="none">{t("Sin agrupar")}</option>
+            <option value="prefix">{t("Por prefijo")}</option>
+            <option value="relations">{t("Por relaciones")}</option>
+          </select>
         </label>
         <button
           onClick={() => {
@@ -378,6 +436,18 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
           aria-label={t("Diagrama entidad-relación")}
         >
           <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+            {layout.boxes.map((g, i) => (
+              <g
+                key={g.id}
+                className={"er-group" + (g.id === OTHER_GROUP ? " other" : "")}
+                style={{ "--hue": groupHue(i) } as React.CSSProperties}
+              >
+                <rect x={g.x} y={g.y} width={g.w} height={g.h} rx={18} />
+                <text x={g.x + 20} y={g.y + GROUP_TITLE / 2 + (lod ? 8 : 5)} className={lod ? "big" : ""}>
+                  {groupName(g.id)}
+                </text>
+              </g>
+            ))}
             {relations.map((r, idx) => {
               const keys = relationKeys(r);
               const from = place(keys.from);
@@ -385,8 +455,8 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
               const fromTable = byKey.get(keys.from);
               const toTable = byKey.get(keys.to);
               if (!from || !to || !fromTable || !toTable) return null;
-              const fromRow = anchorRow(fromTable, showAll, r.fromColumns);
-              const toRow = anchorRow(toTable, showAll, r.toColumns);
+              const fromRow = anchorRow(fromTable, columnMode, r.fromColumns);
+              const toRow = anchorRow(toTable, columnMode, r.toColumns);
               let a: Anchor;
               let b: Anchor;
               let path: string;
@@ -399,14 +469,17 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
                 b = { x, y: y2 === y1 ? y1 + ROW_HEIGHT : y2, side: 1 };
                 path = `M ${a.x} ${a.y} C ${x + 60} ${a.y}, ${x + 60} ${b.y}, ${b.x} ${b.y}`;
               } else {
-                ({ a, b } = relationEnds(from, fromRow, to, toRow));
+                ({ a, b } = relationEnds(from, fromRow, to, toRow, vertical));
                 // los puntos de paso solo valen mientras ninguna de las dos tablas se haya movido a mano
                 const via = moved[keys.from] || moved[keys.to] ? [] : (layout.waypoints[idx] ?? []);
                 path = relationPath(a, b, via);
               }
               const active = !focus || keys.from === focus || keys.to === focus;
               return (
-                <g key={`${r.name}:${keys.from}`} className={"er-edge" + (active ? "" : " dim") + (focus && active ? " hot" : "")}>
+                <g
+                  key={`${r.name}:${keys.from}`}
+                  className={"er-edge" + (active ? "" : " dim") + (focus && active ? " hot" : "") + (domains && domains.of.get(keys.from) !== domains.of.get(keys.to) ? " far" : "")}
+                >
                   <path d={path} className="er-line" />
                   <path d={path} className="er-hit" />
                   <Mark at={a} kind={r.oneToOne ? "zero-one" : "many"} />
@@ -419,7 +492,7 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
               const key = tableKey(tb.schema, tb.name);
               const p = place(key);
               if (!p) return null;
-              const v = visibleColumns(tb, showAll);
+              const v = visibleColumns(tb, columnMode);
               const dim =
                 (focus && focus !== key && !relations.some((r) => touches(r, key) && touches(r, focus))) ||
                 (matches !== null && !matches.has(key));
@@ -427,7 +500,7 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
                 <g
                   key={key}
                   className={"er-node" + (selected === key ? " selected" : "") + (dim ? " dim" : "") + (matches?.has(key) ? " match" : "")}
-                  style={{ "--hue": schemaHue(tb.schema, schema) } as React.CSSProperties}
+                  style={{ "--hue": nodeHue(tb.schema, key) } as React.CSSProperties}
                   transform={`translate(${p.x} ${p.y})`}
                   onPointerDown={(e) => startNode(e, key)}
                   onPointerEnter={() => setHovered(key)}
@@ -438,14 +511,14 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
                   <path className="er-head" d={`M 0 ${HEADER_HEIGHT} V 10 Q 0 0 10 0 H ${p.w - 10} Q ${p.w} 0 ${p.w} 10 V ${HEADER_HEIGHT} Z`} />
                   <path className="er-stripe" d={`M 0 4 Q 0 0 4 0 H ${p.w - 4} Q ${p.w} 0 ${p.w} 4 V 4 H 0 Z`} />
                   <text className={"er-title" + (lod ? " big" : "")} x={14} y={HEADER_HEIGHT / 2 + (lod ? 7 : 5)}>
-                    {clip(tb.schema === schema ? tb.name : `${tb.schema}.${tb.name}`, lod ? 20 : 26)}
+                    {clip(tb.schema === schema ? tb.name : `${tb.schema}.${tb.name}`, columnMode === "names" ? (lod ? 13 : 17) : lod ? 20 : 26)}
                   </text>
-                  {!lod && (
+                  {!lod && columnMode !== "names" && (
                     <text className="er-rows" x={p.w - 12} y={HEADER_HEIGHT / 2 + 4} textAnchor="end">
                       {tb.estimatedRows !== null && tb.estimatedRows > 0 ? `≈${tb.estimatedRows.toLocaleString()}` : ""}
                     </text>
                   )}
-                  {!lod && <line className="er-sep" x1={0} x2={p.w} y1={HEADER_HEIGHT} y2={HEADER_HEIGHT} />}
+                  {!lod && columnMode !== "names" && <line className="er-sep" x1={0} x2={p.w} y1={HEADER_HEIGHT} y2={HEADER_HEIGHT} />}
                   {(lod ? [] : v.columns).map((c, i) => {
                     const y = HEADER_HEIGHT + i * ROW_HEIGHT + ROW_HEIGHT / 2 + 4 + 3;
                     return (
@@ -468,7 +541,7 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
                       </g>
                     );
                   })}
-                  {!lod && v.hidden > 0 && (
+                  {!lod && columnMode !== "names" && v.hidden > 0 && (
                     <text className="er-more" x={14} y={p.h - 7}>
                       {t("+{n} columnas más", { n: v.hidden })}
                     </text>
@@ -514,7 +587,7 @@ export default function DiagramTab({ connId, schema, table, production, onOpenTa
               <Icon name="code" size={12} /> {t("Ver DDL")}
             </button>
             {(table === undefined || tableKey(selectedTable.schema, selectedTable.name) !== tableKey(schema, table)) && (
-              <button className="small" onClick={() => onFocusTable(selectedTable.schema, selectedTable.name)}>
+              <button className="small" onClick={() => setScope({ schema: selectedTable.schema, table: selectedTable.name })}>
                 <Icon name="foreign" size={12} /> {t("Diagrama de esta tabla")}
               </button>
             )}

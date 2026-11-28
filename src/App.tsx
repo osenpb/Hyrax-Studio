@@ -970,7 +970,6 @@ export default function App() {
                   production={isProduction(t.connId)}
                   onOpenTable={(schema, table) => openTable(t.connId, schema, table)}
                   onOpenDdl={(schema, table) => openDdl(t.connId, schema, table, "table")}
-                  onFocusTable={(schema, table) => openDiagram(t.connId, schema, table)}
                 />
               ) : t.kind === "ops" ? (
                 <OpsTab connId={t.connId} database={databaseOfSession(t.connId)} production={isProduction(t.connId)} />
