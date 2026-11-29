@@ -15,6 +15,7 @@ mod review;
 mod schema;
 mod schema_diff;
 mod scripts;
+mod tablecmp;
 mod secrets;
 mod sqlscan;
 mod tunnel;
@@ -69,6 +70,7 @@ pub fn run() {
             commands::open_text_file,
             commands::save_text_file,
             commands::save_image_file,
+            commands::compare_tables,
             commands::get_scripts_dir,
             commands::choose_scripts_dir,
             commands::list_scripts,

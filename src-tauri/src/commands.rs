@@ -12,6 +12,7 @@ use crate::mongo;
 use crate::edit::{self, ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
 use crate::scripts;
+use crate::tablecmp;
 use crate::{db, dropping, export, import, profiles, schema, secrets};
 
 #[derive(Default)]
@@ -1035,6 +1036,35 @@ pub async fn write_script(app: AppHandle, name: String, content: String, overwri
 #[tauri::command]
 pub async fn delete_script(app: AppHandle, name: String) -> Result<(), String> {
     scripts::delete(&scripts_dir(&app)?, &name).await
+}
+
+/// Compara dos tablas completas (sin tope de filas), en la misma conexión o en dos distintas. Solo lee.
+#[tauri::command]
+pub async fn compare_tables(
+    state: State<'_, Sessions>,
+    source_id: String,
+    source_schema: String,
+    source_table: String,
+    target_id: String,
+    target_schema: String,
+    target_table: String,
+    key_columns: Vec<String>,
+    max_rows: u32,
+) -> Result<tablecmp::TableDiff, String> {
+    let a = session(&state, &source_id).await?;
+    let b = session(&state, &target_id).await?;
+    // las puertas se toman siempre en el mismo orden para que dos comparaciones a la vez no se bloqueen entre sí
+    let same = Arc::ptr_eq(&a, &b);
+    let (first, second) = if Arc::as_ptr(&a) <= Arc::as_ptr(&b) { (&a, &b) } else { (&b, &a) };
+    let _g1 = first.gate.write().await;
+    let _g2 = if same { None } else { Some(second.gate.write().await) };
+    tablecmp::compare(
+        tablecmp::Target { session: &a, schema: &source_schema, table: &source_table },
+        tablecmp::Target { session: &b, schema: &target_schema, table: &target_table },
+        &key_columns,
+        max_rows as usize,
+    )
+    .await
 }
 
 #[tauri::command]

@@ -45,6 +45,12 @@ const RULES: [string, string][] = [
   ["No se pudo guardar la carpeta de scripts: {}", "Could not save the scripts folder: {1}"],
   ["No se pudo leer la carpeta de scripts: {}", "Could not read the scripts folder: {1}"],
   ["No se pudo borrar el script: {}", "Could not delete the script: {1}"],
+  // --- comparación de tablas ---
+  ["La tabla {}.{} no existe o no tiene columnas visibles.", "Table {1}.{2} does not exist or has no visible columns."],
+  ["Elige al menos una columna clave para emparejar las filas.", "Choose at least one key column to match the rows."],
+  ["La columna clave «{}» no existe en las dos tablas.", "The key column “{1}” does not exist in both tables."],
+  ["Una columna clave tiene valores NULL: no sirve para emparejar filas.", "A key column has NULL values: it cannot be used to match rows."],
+  ["Las filas no llegaron ordenadas por la clave; no se puede comparar.", "The rows did not arrive ordered by the key; they cannot be compared."],
   // --- almacén de credenciales ---
   ["No se pudo acceder al almacén de credenciales del sistema: {}", "Could not access the system credential store: {1}"],
   ["No se pudo guardar la contraseña en el almacén del sistema: {}", "Could not save the password in the system store: {1}"],
