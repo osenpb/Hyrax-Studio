@@ -3,6 +3,7 @@ mod creating;
 mod db;
 mod dropping;
 mod edit;
+mod engines;
 mod er;
 mod export;
 mod files;
@@ -30,6 +31,7 @@ pub fn run() {
         .manage(commands::Sessions::default())
         .manage(files::ApprovedPaths::default())
         .invoke_handler(tauri::generate_handler![
+            engines::engine_catalog,
             commands::list_profiles,
             commands::save_profile,
             commands::delete_profile,
