@@ -7,12 +7,14 @@ use async_trait::async_trait;
 
 use crate::db::{self, Session};
 use crate::edit::{ApplyResult, ChangeSet};
+use crate::er::ErGraph;
 use crate::models::{
     ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ImportResult, ObjectRef, QueryOutput, RelationInfo,
     SchemaInfo, SortKey, TablePage, TableStructure,
 };
+use crate::review::Finding;
 use crate::relational::{Dialect, RelationalEngine, POSTGRES};
-use crate::{dropping, edit, export, import, schema};
+use crate::{dropping, edit, er, export, import, review, schema};
 
 #[async_trait]
 impl RelationalEngine for Session {
@@ -63,6 +65,16 @@ impl RelationalEngine for Session {
     async fn completion_fks(&self) -> Result<Vec<ForeignKey>, String> {
         let _gate = self.gate.read().await;
         schema::completion_fks(&self.client).await
+    }
+
+    async fn er_graph(&self, schema: &str, table: Option<&str>, depth: u8) -> Result<ErGraph, String> {
+        let _gate = self.gate.read().await;
+        er::graph(&self.client, schema, table, depth).await
+    }
+
+    async fn design_review(&self, schema: Option<&str>) -> Result<Vec<Finding>, String> {
+        let _gate = self.gate.read().await;
+        review::review(&self.client, schema).await
     }
 
     async fn table_page(

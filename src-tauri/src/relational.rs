@@ -8,10 +8,12 @@
 use async_trait::async_trait;
 
 use crate::edit::{ApplyResult, ChangeSet};
+use crate::er::ErGraph;
 use crate::models::{
     ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ImportResult, ObjectRef, QueryOutput, RelationInfo,
     SchemaInfo, SortKey, TablePage, TableStructure,
 };
+use crate::review::Finding;
 
 /// Diferencias pequeñas de sintaxis entre motores relacionales (Strategy dentro del adaptador).
 pub trait Dialect: Send + Sync {
@@ -63,6 +65,10 @@ pub trait RelationalEngine: Send + Sync {
     async fn object_ddl(&self, schema: &str, name: &str, kind: &str, oid: Option<u32>) -> Result<String, String>;
     /// Todas las claves foráneas de la base, para sugerir JOIN en el editor.
     async fn completion_fks(&self) -> Result<Vec<ForeignKey>, String>;
+    /// Datos del diagrama ER: un esquema entero o una tabla con las que se relacionan con ella (`depth` saltos).
+    async fn er_graph(&self, schema: &str, table: Option<&str>, depth: u8) -> Result<ErGraph, String>;
+    /// Revisión de diseño: malas prácticas de un esquema, o de todos los de usuario con `None`.
+    async fn design_review(&self, schema: Option<&str>) -> Result<Vec<Finding>, String>;
 
     /// Una página de una tabla, con filtros y orden; incluye la estimación de filas si no hay filtros.
     async fn table_page(

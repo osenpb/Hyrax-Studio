@@ -738,9 +738,7 @@ pub async fn design_review(
     id: String,
     schema: Option<String>,
 ) -> Result<Vec<crate::review::Finding>, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    crate::review::review(&session.client, schema.as_deref()).await
+    relational(&state, &id).await?.design_review(schema.as_deref()).await
 }
 
 /// Datos del diagrama entidad-relación: un esquema entero o una tabla con las que se relacionan con ella.
@@ -752,9 +750,7 @@ pub async fn er_graph(
     table: Option<String>,
     depth: u8,
 ) -> Result<crate::er::ErGraph, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    crate::er::graph(&session.client, &schema, table.as_deref(), depth).await
+    relational(&state, &id).await?.er_graph(&schema, table.as_deref(), depth).await
 }
 
 /// Vista de operaciones (sesiones, bloqueos, estadísticas, roles…). Son consultas fijas de solo lectura.
