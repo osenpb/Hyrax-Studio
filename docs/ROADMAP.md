@@ -48,6 +48,19 @@ Status: ✅ done · 🟡 partial · ⬜ pending
 - 🟡 Installer (built unsigned); ⬜ code signing and automatic updates.
 - Security review before every release.
 
+### Stage 15 — Security audit of the whole application (⬜ planned, requested 2026-11-28)
+
+A full audit, not the per-release review of stage 14. It should run **after the multi-engine work** (`MULTI-ENGINE.md`) so it covers the final architecture, and before any public release. The last review (`SECURITY-REVIEW.md`, 2026-11-10, updated 2026-11-11 and 2026-11-28) covered PostgreSQL, the SSH tunnel and the new MongoDB writing; it did not cover what comes next.
+
+Scope to cover:
+- **Every engine's adapter:** query construction and injection (SQL, MongoDB filters and pipelines, Redis commands and the allow-list), identifier quoting per dialect, read-only guardrails and the write window, production confirmation enforced in the backend.
+- **Data crossing into the webview:** rendering of untrusted values (cell values, document fields, key names, error text), the Content Security Policy, Tauri capabilities and permissions, every `#[tauri::command]` (who can call it, with what, what it writes), file access (only through the native dialogs and the scripts folder).
+- **Secrets:** credential store use, nothing sensitive in `profiles.json`, logs, history, exports, scripts, snippets or the clipboard; behaviour of "erase saved data"; the connection methods for the cloud (tokens, IAM, Azure AD) when they exist.
+- **Network:** TLS modes and certificate validation per engine (native-tls, rustls), SSH tunnel host-key pinning, `ssh-agent` and jump hosts if built, connection strings with credentials.
+- **Dependencies and supply chain:** `cargo audit` and `npm audit` (open notices: `russh`, `crypto-bigint`, `rsa`, `cookie`, `url`), `cargo deny` or equivalent for licences and sources, lock files, a check of what each new driver pulls in.
+- **Distribution:** code signing, update channel integrity and rollback once automatic updates exist, installer permissions, what the app writes to disk and where.
+- **Method:** code reading by area, dynamic tests against disposable servers of each engine (hostile inputs, injection attempts, oversized data, malformed documents), fuzzing of the parsers (the mongosh-style shell, CSV/JSON import, connection strings, view definitions), and an end-to-end run of the real application through the WebView2 debugger. Findings go into a new dated section of `SECURITY-REVIEW.md` with severity and status, and fixes ship as small commits with a regression test each.
+
 ## Interface language
 
 - ✅ English (default) and Spanish, switchable in Settings and applied instantly; backend errors translated; regression tests for both languages.
