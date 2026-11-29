@@ -18,6 +18,7 @@ mod schema_diff;
 mod scripts;
 mod tablecmp;
 mod secrets;
+mod sessions;
 mod sqlscan;
 mod tunnel;
 mod viewkeys;
@@ -28,7 +29,7 @@ mod testing;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(commands::Sessions::default())
+        .manage(sessions::Sessions::default())
         .manage(files::ApprovedPaths::default())
         .invoke_handler(tauri::generate_handler![
             engines::engine_catalog,

@@ -1,9 +1,7 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, State};
-use tokio::sync::Mutex;
 
 use crate::creating;
 use crate::db::Session;
@@ -12,15 +10,9 @@ use crate::mongo;
 use crate::edit::{self, ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
 use crate::scripts;
+use crate::sessions::Sessions;
 use crate::tablecmp;
 use crate::{db, dropping, export, import, profiles, schema, secrets};
-
-#[derive(Default)]
-pub struct Sessions(
-    Mutex<HashMap<String, Arc<Session>>>,
-    /// Sesiones de MongoDB, por id de conexión.
-    Mutex<HashMap<String, Arc<mongo::MongoSession>>>,
-);
 
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -72,24 +64,18 @@ fn load_secrets(profile: &mut ConnectionProfile) -> Result<(), String> {
 }
 
 async fn session(state: &State<'_, Sessions>, id: &str) -> Result<Arc<Session>, String> {
-    let found = {
-        let mut sessions = state.0.lock().await;
-        let found = sessions.get(id).cloned();
-        if matches!(&found, Some(s) if s.client.is_closed()) {
-            sessions.remove(id);
-            return Err("La conexión se cerró. Vuelve a conectarte.".to_string());
-        }
-        found
-    };
+    let found = state.pg(id);
+    if matches!(&found, Some(s) if s.client.is_closed()) {
+        drop(state.pg_remove(id));
+        return Err("La conexión se cerró. Vuelve a conectarte.".to_string());
+    }
     let session = found.ok_or_else(|| "La conexión no está abierta.".to_string())?;
     db::enforce_write_window(&session).await;
     Ok(session)
 }
 
 async fn drop_profile_sessions(state: &State<'_, Sessions>, profile_id: &str) {
-    let prefix = format!("{profile_id}::");
-    state.0.lock().await.retain(|key, _| !key.starts_with(&prefix));
-    state.1.lock().await.remove(profile_id);
+    state.remove(profile_id);
 }
 
 #[tauri::command]
@@ -173,8 +159,7 @@ pub async fn reset_app_data(
         return Err("Para borrar todo hay que escribir BORRAR (o ERASE).".to_string());
     }
     let dir = config_dir(&app)?;
-    state.0.lock().await.clear();
-    state.1.lock().await.clear();
+    state.clear();
     reset_in(&dir)
 }
 
@@ -230,11 +215,7 @@ fn reset_in(dir: &std::path::Path) -> Result<usize, String> {
 
 async fn mongo_session(state: &State<'_, Sessions>, id: &str) -> Result<Arc<mongo::MongoSession>, String> {
     state
-        .1
-        .lock()
-        .await
-        .get(id)
-        .cloned()
+        .get::<mongo::MongoSession>(id)
         .ok_or_else(|| "La conexión de MongoDB no está abierta. Vuelve a conectarte.".to_string())
 }
 
@@ -259,14 +240,14 @@ pub async fn mongo_connect(
     let client = mongo::connect(&profile).await?;
     let version = mongo::version(&client).await?;
     let session = mongo::MongoSession::new(client, profile.production, profile.database.trim().to_string());
-    state.1.lock().await.insert(id, Arc::new(session));
+    state.insert(&id, Arc::new(session));
     // En M1 todo es de solo lectura: no hay ningún comando de escritura.
     Ok(MongoConnectInfo { version, read_only: true })
 }
 
 #[tauri::command]
 pub async fn mongo_disconnect(state: State<'_, Sessions>, id: String) -> Result<(), String> {
-    state.1.lock().await.remove(&id);
+    state.remove(&id);
     Ok(())
 }
 
@@ -491,11 +472,7 @@ pub async fn connect_profile(
     let session = db::connect(&profile).await?;
     let version = db::server_version(&session.client).await?;
     let read_only = db::is_read_only(&session.client).await?;
-    state
-        .0
-        .lock()
-        .await
-        .insert(format!("{id}::{database}"), Arc::new(session));
+    drop(state.pg_insert(&format!("{id}::{database}"), Arc::new(session)));
     Ok(ConnectInfo { version, read_only })
 }
 
@@ -508,16 +485,15 @@ pub async fn reconnect_profile(
     state: State<'_, Sessions>,
     id: String,
 ) -> Result<ReconnectResult, String> {
-    let prefix = format!("{id}::");
-    let keys: Vec<String> = state.0.lock().await.keys().filter(|k| k.starts_with(&prefix)).cloned().collect();
+    let databases: Vec<String> = state.pg_of(&id).into_iter().map(|(database, _)| database).collect();
     let mut result = ReconnectResult { reconnected: Vec::new(), failed: Vec::new() };
-    if keys.is_empty() {
+    if databases.is_empty() {
         return Ok(result);
     }
     let mut profile = profiles::find(&config_dir(&app)?, &id)?;
     load_secrets(&mut profile)?;
-    for key in keys {
-        let database = key[prefix.len()..].to_string();
+    for database in databases {
+        let key = format!("{id}::{database}");
         let mut p = profile.clone();
         p.database = database.clone();
         let opened = async {
@@ -529,7 +505,7 @@ pub async fn reconnect_profile(
         .await;
         match opened {
             Ok((session, info)) => {
-                state.0.lock().await.insert(key.clone(), Arc::new(session));
+                drop(state.pg_insert(&key, Arc::new(session)));
                 result.reconnected.push(ReconnectedSession { key, info });
             }
             Err(error) => result.failed.push(ReconnectFailure { database, error }),
@@ -540,7 +516,7 @@ pub async fn reconnect_profile(
 
 #[tauri::command]
 pub async fn disconnect(state: State<'_, Sessions>, id: String) -> Result<(), String> {
-    state.0.lock().await.remove(&id);
+    drop(state.pg_remove(&id));
     Ok(())
 }
 
@@ -747,7 +723,7 @@ pub async fn search_database_relations(
     id: String,
     database: String,
 ) -> Result<Vec<ObjectRef>, String> {
-    let open = state.0.lock().await.get(&format!("{id}::{database}")).cloned();
+    let open = state.pg(&format!("{id}::{database}"));
     if let Some(session) = open.filter(|s| !s.client.is_closed()) {
         let _gate = session.gate.read().await;
         return schema::search_relations(&session.client).await;
@@ -908,13 +884,10 @@ pub async fn drop_database(
     dropping::drop_database_sql(&database, force)?;
 
     // Solo se permite si el usuario habilitó la escritura en alguna base de este servidor.
-    let prefix = format!("{id}::");
-    let write_enabled = {
-        let sessions = state.0.lock().await;
-        sessions
-            .iter()
-            .any(|(key, s)| key.starts_with(&prefix) && !s.read_only.load(std::sync::atomic::Ordering::SeqCst))
-    };
+    let write_enabled = state
+        .pg_of(&id)
+        .iter()
+        .any(|(_, s)| !s.read_only.load(std::sync::atomic::Ordering::SeqCst));
     if !write_enabled {
         return Err(
             "Para eliminar una base de datos hay que habilitar antes la escritura en este servidor (botón de modo de cualquiera de sus bases)."
@@ -925,7 +898,7 @@ pub async fn drop_database(
     let mut profile = profiles::find(&config_dir(&app)?, &id)?;
     load_secrets(&mut profile)?;
     // Se cierra nuestra propia sesión a esa base: si no, ella misma impediría eliminarla.
-    let own = state.0.lock().await.remove(&format!("{id}::{database}"));
+    let own = state.pg_remove(&format!("{id}::{database}"));
     drop(own);
     dropping::drop_database(&profile, &database, force, &confirm).await
 }
@@ -939,13 +912,10 @@ pub async fn create_database(
     name: String,
 ) -> Result<String, String> {
     creating::create_database_sql(&name)?;
-    let prefix = format!("{id}::");
-    let write_enabled = {
-        let sessions = state.0.lock().await;
-        sessions
-            .iter()
-            .any(|(key, s)| key.starts_with(&prefix) && !s.read_only.load(std::sync::atomic::Ordering::SeqCst))
-    };
+    let write_enabled = state
+        .pg_of(&id)
+        .iter()
+        .any(|(_, s)| !s.read_only.load(std::sync::atomic::Ordering::SeqCst));
     if !write_enabled {
         return Err(
             "Para crear una base de datos hay que habilitar antes la escritura en este servidor (botón de modo de cualquiera de sus bases)."
