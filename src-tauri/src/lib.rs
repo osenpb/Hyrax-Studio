@@ -12,6 +12,7 @@ mod models;
 mod mongo;
 mod ops;
 mod profiles;
+mod relational;
 mod review;
 mod schema;
 mod schema_diff;

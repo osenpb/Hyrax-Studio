@@ -10,6 +10,7 @@ use tokio_postgres::error::SqlState;
 use tokio_postgres::{CancelToken, Client, Config, NoTls, SimpleQueryMessage};
 
 use crate::models::*;
+use crate::relational::{Dialect, POSTGRES};
 
 pub const COUNT_CAP: u64 = 100_000;
 pub const TABLE_TIMEOUT_MS: u64 = 60_000;
@@ -71,15 +72,11 @@ pub(crate) fn err(e: tokio_postgres::Error) -> String {
 }
 
 pub fn quote_ident(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
+    POSTGRES.quote_ident(name)
 }
 
 pub fn quote_literal(value: &str) -> String {
-    if value.contains('\\') {
-        format!("E'{}'", value.replace('\\', "\\\\").replace('\'', "''"))
-    } else {
-        format!("'{}'", value.replace('\'', "''"))
-    }
+    POSTGRES.quote_literal(value)
 }
 
 fn like_escape(value: &str) -> String {
