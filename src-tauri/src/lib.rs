@@ -67,6 +67,7 @@ pub fn run() {
             commands::create_database,
             commands::open_text_file,
             commands::save_text_file,
+            commands::save_image_file,
             commands::mongo_connect,
             commands::mongo_disconnect,
             commands::mongo_list_databases,

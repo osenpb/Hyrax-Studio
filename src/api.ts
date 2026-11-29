@@ -498,6 +498,8 @@ export const api = {
   openTextFile: (kind: "sql" | "data") => invoke<FileContent | null>("open_text_file", { kind }),
   saveTextFile: (content: string, defaultName: string, path: string | null) =>
     invoke<FileContent | null>("save_text_file", { content, defaultName, path }),
+  saveImageFile: (dataBase64: string, defaultName: string, extension: "svg" | "png") =>
+    invoke<FileContent | null>("save_image_file", { dataBase64, defaultName, extension }),
   listProfiles: () => invoke<ConnectionProfile[]>("list_profiles"),
   saveProfile: (profile: ConnectionProfile) => invoke<void>("save_profile", { profile }),
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),

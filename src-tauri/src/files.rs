@@ -153,6 +153,48 @@ pub async fn save(
     }))
 }
 
+/// Guarda una imagen (el diagrama) en la ruta que el usuario elija. El contenido llega en base64 porque el puente
+/// de la interfaz solo transporta JSON; la extensión permitida es una lista cerrada.
+pub async fn save_image(
+    app: &AppHandle,
+    approved: &ApprovedPaths,
+    data_base64: &str,
+    default_name: &str,
+    extension: &str,
+) -> Result<Option<FileContent>, String> {
+    use base64::Engine;
+    let (label, ext) = match extension {
+        "svg" => ("Imagen SVG", "svg"),
+        "png" => ("Imagen PNG", "png"),
+        _ => return Err("Formato de imagen no válido.".to_string()),
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64)
+        .map_err(|_| "La imagen no es válida.".to_string())?;
+    if bytes.len() > MAX_SAVE_BYTES {
+        return Err("La imagen es demasiado grande para guardarla.".to_string());
+    }
+    let handle = app.clone();
+    let name = default_name.to_string();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        handle.dialog().file().add_filter(label, &[ext]).set_file_name(name).blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let mut path = picked.into_path().map_err(|e| e.to_string())?;
+    if path.extension().and_then(|e| e.to_str()).map(|e| !e.eq_ignore_ascii_case(ext)).unwrap_or(true) {
+        path.set_extension(ext);
+    }
+    approved.approve(&path);
+    tokio::fs::write(&path, bytes)
+        .await
+        .map_err(|e| format!("No se pudo guardar el archivo: {e}"))?;
+    Ok(Some(FileContent { name: file_name(&path), path: path.to_string_lossy().into_owned(), content: String::new() }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

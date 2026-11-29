@@ -980,6 +980,17 @@ pub async fn save_text_file(
 }
 
 #[tauri::command]
+pub async fn save_image_file(
+    app: AppHandle,
+    approved: State<'_, ApprovedPaths>,
+    data_base64: String,
+    default_name: String,
+    extension: String,
+) -> Result<Option<FileContent>, String> {
+    files::save_image(&app, &approved, &data_base64, &default_name, &extension).await
+}
+
+#[tauri::command]
 pub async fn run_sql_dry(
     state: State<'_, Sessions>,
     id: String,
