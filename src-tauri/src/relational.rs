@@ -7,7 +7,9 @@
 
 use async_trait::async_trait;
 
-use crate::models::{ColumnInfo, CompletionTable, ObjectRef, RelationInfo, SchemaInfo};
+use crate::models::{
+    ColumnFilter, ColumnInfo, CompletionTable, ObjectRef, QueryOutput, RelationInfo, SchemaInfo, SortKey, TablePage,
+};
 
 /// Diferencias pequeñas de sintaxis entre motores relacionales (Strategy dentro del adaptador).
 pub trait Dialect: Send + Sync {
@@ -53,6 +55,23 @@ pub trait RelationalEngine: Send + Sync {
     async fn completion_schema(&self) -> Result<Vec<CompletionTable>, String>;
     /// Objetos de la base para «Ir a objeto».
     async fn search_objects(&self) -> Result<Vec<ObjectRef>, String>;
+
+    /// Una página de una tabla, con filtros y orden; incluye la estimación de filas si no hay filtros.
+    async fn table_page(
+        &self,
+        schema: &str,
+        table: &str,
+        limit: u32,
+        offset: u64,
+        filters: &[ColumnFilter],
+        order: &[SortKey],
+    ) -> Result<TablePage, String>;
+    /// Cuenta las filas que cumplen los filtros (puede tardar: tiene su propio límite de tiempo).
+    async fn count_rows(&self, schema: &str, table: &str, filters: &[ColumnFilter]) -> Result<i64, String>;
+    /// Ejecuta una o varias sentencias. `timeout_ms` es lo pedido; el motor lo ajusta a sus reglas (producción).
+    async fn run_sql(&self, sql: &str, limit: usize, timeout_ms: u64) -> Result<QueryOutput, String>;
+    /// Ensayo: ejecuta dentro de una transacción y la revierte, sin guardar nada.
+    async fn run_sql_dry(&self, sql: &str, limit: usize, timeout_ms: u64) -> Result<QueryOutput, String>;
 }
 
 #[cfg(test)]

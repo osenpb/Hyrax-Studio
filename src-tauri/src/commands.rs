@@ -602,18 +602,7 @@ pub async fn table_data(
     order: Vec<SortKey>,
 ) -> Result<TablePage, String> {
     let limit = limit.clamp(1, 5000);
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    db::table_page(
-        &session,
-        &schema,
-        &table,
-        limit,
-        offset,
-        &filters,
-        &order,
-    )
-    .await
+    relational(&state, &id).await?.table_page(&schema, &table, limit, offset, &filters, &order).await
 }
 
 #[tauri::command]
@@ -624,9 +613,7 @@ pub async fn count_rows(
     table: String,
     filters: Vec<ColumnFilter>,
 ) -> Result<i64, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    db::count_rows(&session, &schema, &table, &filters).await
+    relational(&state, &id).await?.count_rows(&schema, &table, &filters).await
 }
 
 #[tauri::command]
@@ -637,10 +624,7 @@ pub async fn run_sql(
     limit: u32,
     timeout_ms: u64,
 ) -> Result<QueryOutput, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    let timeout_ms = db::effective_timeout(&session, timeout_ms);
-    db::run_sql(&session, &sql, limit.clamp(1, 10000) as usize, timeout_ms).await
+    relational(&state, &id).await?.run_sql(&sql, limit.clamp(1, 10000) as usize, timeout_ms).await
 }
 
 #[tauri::command]
@@ -1261,10 +1245,7 @@ pub async fn run_sql_dry(
     limit: u32,
     timeout_ms: u64,
 ) -> Result<QueryOutput, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.write().await;
-    let timeout_ms = db::effective_timeout(&session, timeout_ms);
-    db::run_sql_dry(&session, &sql, limit.clamp(1, 10000) as usize, timeout_ms).await
+    relational(&state, &id).await?.run_sql_dry(&sql, limit.clamp(1, 10000) as usize, timeout_ms).await
 }
 
 #[cfg(test)]

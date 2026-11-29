@@ -6,7 +6,9 @@
 use async_trait::async_trait;
 
 use crate::db::{self, Session};
-use crate::models::{ColumnInfo, CompletionTable, ObjectRef, RelationInfo, SchemaInfo};
+use crate::models::{
+    ColumnFilter, ColumnInfo, CompletionTable, ObjectRef, QueryOutput, RelationInfo, SchemaInfo, SortKey, TablePage,
+};
 use crate::relational::{Dialect, RelationalEngine, POSTGRES};
 use crate::{edit, schema};
 
@@ -44,5 +46,36 @@ impl RelationalEngine for Session {
     async fn search_objects(&self) -> Result<Vec<ObjectRef>, String> {
         let _gate = self.gate.read().await;
         schema::search_objects(&self.client).await
+    }
+
+    async fn table_page(
+        &self,
+        schema: &str,
+        table: &str,
+        limit: u32,
+        offset: u64,
+        filters: &[ColumnFilter],
+        order: &[SortKey],
+    ) -> Result<TablePage, String> {
+        let _gate = self.gate.read().await;
+        db::table_page(self, schema, table, limit, offset, filters, order).await
+    }
+
+    async fn count_rows(&self, schema: &str, table: &str, filters: &[ColumnFilter]) -> Result<i64, String> {
+        let _gate = self.gate.read().await;
+        db::count_rows(self, schema, table, filters).await
+    }
+
+    async fn run_sql(&self, sql: &str, limit: usize, timeout_ms: u64) -> Result<QueryOutput, String> {
+        let _gate = self.gate.read().await;
+        let timeout_ms = db::effective_timeout(self, timeout_ms);
+        db::run_sql(self, sql, limit, timeout_ms).await
+    }
+
+    async fn run_sql_dry(&self, sql: &str, limit: usize, timeout_ms: u64) -> Result<QueryOutput, String> {
+        // El ensayo abre una transacción: nada más puede intercalarse, por eso toma el cerrojo de escritura.
+        let _gate = self.gate.write().await;
+        let timeout_ms = db::effective_timeout(self, timeout_ms);
+        db::run_sql_dry(self, sql, limit, timeout_ms).await
     }
 }
