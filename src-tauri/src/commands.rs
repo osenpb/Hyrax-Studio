@@ -1063,6 +1063,230 @@ pub async fn compare_tables(
     .await
 }
 
+// ---- MongoDB: escritura (M3). Todas pasan por `mongo_gate`: ventana de escritura y, en producción, el nombre de la base.
+
+fn mongo_gate(s: &mongo::MongoSession, database: &str, confirm: &str) -> Result<(), String> {
+    if !s.writable() {
+        return Err("La conexión de MongoDB está en solo lectura. Habilita la escritura para cambiar datos.".to_string());
+    }
+    if s.production && confirm != database {
+        return Err("En producción hay que escribir el nombre de la base de datos para confirmar.".to_string());
+    }
+    Ok(())
+}
+
+/// Habilita o deshabilita la escritura (10 minutos). En producción hay que escribir el nombre de la base.
+#[tauri::command]
+pub async fn mongo_set_read_only(
+    state: State<'_, Sessions>,
+    id: String,
+    enabled: bool,
+    confirm: Option<String>,
+    database: String,
+) -> Result<bool, String> {
+    let s = mongo_session(&state, &id).await?;
+    if !enabled && s.production && confirm.as_deref() != Some(database.as_str()) {
+        return Err("En producción hay que escribir el nombre de la base de datos para confirmar.".to_string());
+    }
+    s.set_writable(!enabled);
+    Ok(enabled)
+}
+
+#[tauri::command]
+pub async fn mongo_insert(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    documents: Vec<String>,
+    confirm: String,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo_gate(&s, &database, &confirm)?;
+    let docs = documents
+        .iter()
+        .enumerate()
+        .map(|(i, t)| mongo::write::parse_doc(t, &format!("El documento {}", i + 1)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let (n, op) = mongo::write::insert_documents(&s.client, &database, &collection, docs).await?;
+    Ok(format!("{op} → {n}"))
+}
+
+#[tauri::command]
+pub async fn mongo_replace(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    original: String,
+    replacement: String,
+    confirm: String,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo_gate(&s, &database, &confirm)?;
+    let original = mongo::write::parse_doc(&original, "El documento original")?;
+    let replacement = mongo::write::parse_doc(&replacement, "El documento nuevo")?;
+    mongo::write::replace_document(&s.client, &database, &collection, original, replacement).await
+}
+
+#[tauri::command]
+pub async fn mongo_delete(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    original: String,
+    confirm: String,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo_gate(&s, &database, &confirm)?;
+    let original = mongo::write::parse_doc(&original, "El documento original")?;
+    mongo::write::delete_document(&s.client, &database, &collection, original).await
+}
+
+/// Cuántos documentos coinciden con el filtro y unos ejemplos. No escribe, así que no pide la puerta.
+#[tauri::command]
+pub async fn mongo_preview_many(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    filter: String,
+) -> Result<mongo::write::ManyPreview, String> {
+    let s = mongo_session(&state, &id).await?;
+    let filter = mongo::query::parse_document(&filter, "El filtro")?;
+    mongo::write::preview_many(&s.client, &database, &collection, filter).await
+}
+
+/// Borra los documentos que coinciden; `expected` es lo que mostró la vista previa. Sin filtro hay que escribir
+/// además el nombre de la colección (`confirm_all`).
+#[tauri::command]
+pub async fn mongo_delete_many(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    filter: String,
+    expected: u64,
+    confirm: String,
+    confirm_all: String,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo_gate(&s, &database, &confirm)?;
+    let filter = mongo::query::parse_document(&filter, "El filtro")?;
+    if filter.is_empty() && confirm_all != collection {
+        return Err("Sin filtro se borra toda la colección: escribe su nombre para confirmar.".to_string());
+    }
+    let (n, op) = mongo::write::delete_many(&s.client, &database, &collection, filter, expected).await?;
+    Ok(format!("{op} → {n}"))
+}
+
+#[tauri::command]
+pub async fn mongo_update_many(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    filter: String,
+    update: String,
+    expected: u64,
+    confirm: String,
+    confirm_all: String,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo_gate(&s, &database, &confirm)?;
+    let filter = mongo::query::parse_document(&filter, "El filtro")?;
+    if filter.is_empty() && confirm_all != collection {
+        return Err("Sin filtro se modifica toda la colección: escribe su nombre para confirmar.".to_string());
+    }
+    let update = mongo::query::parse_document(&update, "La actualización")?;
+    let (n, op) = mongo::write::update_many(&s.client, &database, &collection, filter, update, expected).await?;
+    Ok(format!("{op} → {n}"))
+}
+
+/// Elimina una colección: además de la ventana de escritura, siempre hay que escribir su nombre.
+#[tauri::command]
+pub async fn mongo_drop_collection(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    confirm: String,
+    confirm_database: String,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo_gate(&s, &database, &confirm_database)?;
+    if confirm != collection {
+        return Err("Escribe el nombre de la colección para confirmar.".to_string());
+    }
+    mongo::write::drop_collection(&s.client, &database, &collection).await
+}
+
+#[tauri::command]
+pub async fn mongo_drop_database(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    confirm: String,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo_gate(&s, &database, &database)?;
+    if confirm != database {
+        return Err("Escribe el nombre de la base de datos para confirmar.".to_string());
+    }
+    mongo::write::drop_database(&s.client, &database).await
+}
+
+#[tauri::command]
+pub async fn mongo_create_index(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    spec: mongo::write::IndexSpec,
+    confirm: String,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo_gate(&s, &database, &confirm)?;
+    let (name, op) = mongo::write::create_index(&s.client, &database, &collection, spec).await?;
+    Ok(format!("{op} → {name}"))
+}
+
+#[tauri::command]
+pub async fn mongo_drop_index(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    name: String,
+    confirm: String,
+) -> Result<String, String> {
+    let s = mongo_session(&state, &id).await?;
+    mongo_gate(&s, &database, &confirm)?;
+    mongo::write::drop_index(&s.client, &database, &collection, &name).await
+}
+
+/// Importa NDJSON, JSON o CSV. Con `dry_run` solo cuenta qué pasaría.
+#[tauri::command]
+pub async fn mongo_import(
+    state: State<'_, Sessions>,
+    id: String,
+    database: String,
+    collection: String,
+    content: String,
+    format: mongo::write::ImportFormat,
+    detect_types: bool,
+    dry_run: bool,
+    confirm: String,
+) -> Result<mongo::write::ImportReport, String> {
+    let s = mongo_session(&state, &id).await?;
+    if !dry_run {
+        mongo_gate(&s, &database, &confirm)?;
+    }
+    let docs = mongo::write::parse_import(&content, format, detect_types)?;
+    mongo::write::import(&s.client, &database, &collection, docs, dry_run).await
+}
+
 #[tauri::command]
 pub async fn run_sql_dry(
     state: State<'_, Sessions>,

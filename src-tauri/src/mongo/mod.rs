@@ -7,6 +7,7 @@ pub mod inspect;
 pub mod query;
 pub mod shell;
 pub mod uri;
+pub mod write;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
