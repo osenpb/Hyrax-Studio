@@ -21,32 +21,58 @@ import DropDialog, { type DropRequest } from "./DropDialog";
 import CreateDatabaseDialog, { type CreateDatabaseRequest } from "./CreateDatabaseDialog";
 import { copyText } from "../clipboard";
 import { t } from "../i18n";
-import { databaseOfSession } from "../api";
+import { databaseOfSession, type Engine } from "../api";
+import { CATEGORIES, categoryOf, ENGINES, engineSpec, type EngineCategory } from "../engines";
 
-/** Las carpetas de la barra lateral son una por motor; solo se recuerdan su orden y cuáles están plegadas. */
-type FolderEngine = "postgres" | "mongodb";
+/**
+ * Las conexiones se agrupan por categoría y, dentro de ella, por motor. Solo se recuerdan el orden de las
+ * categorías, el de los motores y cuáles carpetas están plegadas (por el id de la categoría o del motor).
+ */
 interface FolderPrefs {
-  order: FolderEngine[];
-  collapsed: FolderEngine[];
+  categories: EngineCategory[];
+  order: Engine[];
+  collapsed: string[];
 }
 const FOLDERS_KEY = "hyrax-sidebar-folders";
-const FOLDER_LABEL: Record<FolderEngine, string> = { postgres: "PostgreSQL", mongodb: "MongoDB" };
+const CATEGORY_IDS = CATEGORIES.map((c) => c.id);
+const ENGINE_IDS = ENGINES.map((e) => e.id);
+const FOLDER_IDS: string[] = [...CATEGORY_IDS, ...ENGINE_IDS];
+
+const categoryLabel = (id: EngineCategory) => CATEGORIES.find((c) => c.id === id)?.label ?? id;
+
+/** Deja en `list` solo los valores válidos y sin repetir, y añade al final los que falten. */
+function completed<T extends string>(list: unknown, all: T[]): T[] {
+  const valid = Array.isArray(list) ? [...new Set((list as unknown[]).filter((v): v is T => all.includes(v as T)))] : [];
+  for (const v of all) if (!valid.includes(v)) valid.push(v);
+  return valid;
+}
 
 function loadFolderPrefs(): FolderPrefs {
-  const fallback: FolderPrefs = { order: ["postgres", "mongodb"], collapsed: [] };
+  const fallback: FolderPrefs = { categories: [...CATEGORY_IDS], order: [...ENGINE_IDS], collapsed: [] };
   try {
     const raw = JSON.parse(localStorage.getItem(FOLDERS_KEY) ?? "null");
-    const valid = (v: unknown): v is FolderEngine => v === "postgres" || v === "mongodb";
     if (raw && Array.isArray(raw.order)) {
-      const order: FolderEngine[] = [...new Set((raw.order as unknown[]).filter(valid))];
-      for (const e of fallback.order) if (!order.includes(e)) order.push(e);
-      const collapsed = Array.isArray(raw.collapsed) ? (raw.collapsed as unknown[]).filter(valid) : [];
-      return { order, collapsed };
+      return {
+        categories: completed(raw.categories, CATEGORY_IDS),
+        order: completed(raw.order, ENGINE_IDS),
+        collapsed: Array.isArray(raw.collapsed) ? (raw.collapsed as unknown[]).filter((v): v is string => FOLDER_IDS.includes(v as string)) : [],
+      };
     }
   } catch {
     // Sin almacenamiento o con datos dañados: se usa el orden por omisión.
   }
   return fallback;
+}
+
+/** Mueve `id` una posición entre las carpetas visibles; devuelve el mismo orden si no puede moverse. */
+export function moveWithin<T extends string>(order: T[], visible: T[], id: T, delta: -1 | 1): T[] {
+  const from = order.indexOf(id);
+  const neighbour = visible[visible.indexOf(id) + delta];
+  if (from < 0 || neighbour === undefined) return order;
+  const next = [...order];
+  next.splice(from, 1);
+  next.splice(next.indexOf(neighbour) + (delta > 0 ? 1 : 0), 0, id);
+  return next;
 }
 
 const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -154,32 +180,47 @@ export default function Sidebar(props: Props) {
       // El orden de las carpetas es una comodidad: si no se puede guardar, solo dura esta sesión.
     }
   };
-  const groups = folderPrefs.order
-    .map((engine) => ({
-      engine,
-      profiles: profiles.filter((p) => (p.engine ?? "postgres") === engine),
-    }))
+  const engineGroups = folderPrefs.order
+    .map((engine) => ({ engine, profiles: profiles.filter((p) => (p.engine ?? "postgres") === engine) }))
     .filter((g) => g.profiles.length > 0);
-  const moveFolder = (engine: FolderEngine, delta: -1 | 1) => {
-    const order = [...folderPrefs.order];
-    const from = order.indexOf(engine);
-    const visible = groups.map((g) => g.engine);
-    const neighbour = visible[visible.indexOf(engine) + delta];
-    if (from < 0 || neighbour === undefined) return;
-    const to = order.indexOf(neighbour);
-    order[from] = neighbour;
-    order[to] = engine;
-    updateFolders({ ...folderPrefs, order });
+  const categoryGroups = folderPrefs.categories
+    .map((category) => ({ category, engines: engineGroups.filter((g) => categoryOf(g.engine) === category) }))
+    .filter((g) => g.engines.length > 0);
+  const moveCategory = (category: EngineCategory, delta: -1 | 1) =>
+    updateFolders({
+      ...folderPrefs,
+      categories: moveWithin(folderPrefs.categories, categoryGroups.map((g) => g.category), category, delta),
+    });
+  const moveEngine = (engine: Engine, delta: -1 | 1) => {
+    const siblings = engineGroups.filter((g) => categoryOf(g.engine) === categoryOf(engine)).map((g) => g.engine);
+    updateFolders({ ...folderPrefs, order: moveWithin(folderPrefs.order, siblings, engine, delta) });
   };
-  const toggleFolder = (engine: FolderEngine, open?: boolean) => {
-    const isCollapsed = folderPrefs.collapsed.includes(engine);
+  const toggleFolder = (id: string, open?: boolean) => {
+    const isCollapsed = folderPrefs.collapsed.includes(id);
     const wantOpen = open ?? isCollapsed;
     if (wantOpen === !isCollapsed) return;
     updateFolders({
       ...folderPrefs,
-      collapsed: wantOpen ? folderPrefs.collapsed.filter((e) => e !== engine) : [...folderPrefs.collapsed, engine],
+      collapsed: wantOpen ? folderPrefs.collapsed.filter((e) => e !== id) : [...folderPrefs.collapsed, id],
     });
   };
+  /** Abre la carpeta del motor y la de su categoría (la conexión que se quiere ver puede estar en cualquiera plegada). */
+  const revealEngine = (engine: Engine) => {
+    const ids = [categoryOf(engine), engine] as string[];
+    if (folderPrefs.collapsed.some((id) => ids.includes(id))) {
+      updateFolders({ ...folderPrefs, collapsed: folderPrefs.collapsed.filter((id) => !ids.includes(id)) });
+    }
+  };
+  const folderMenu = (position: number, total: number, move: (delta: -1 | 1) => void): MenuItem[] => [
+    ...(position > 0 ? [{ key: "up", label: t("Subir carpeta"), icon: <Icon name="up" size={13} />, onClick: () => move(-1) }] : []),
+    ...(position < total - 1 ? [{ key: "down", label: t("Bajar carpeta"), icon: <Icon name="down" size={13} />, onClick: () => move(1) }] : []),
+  ];
+  const folderActions = (position: number, total: number, move: (delta: -1 | 1) => void) => (
+    <>
+      {position > 0 && <ActionButton title={t("Subir carpeta")} icon="up" onClick={() => move(-1)} />}
+      {position < total - 1 && <ActionButton title={t("Bajar carpeta")} icon="down" onClick={() => move(1)} />}
+    </>
+  );
 
   const openMenu = (e: React.MouseEvent, items: MenuItem[]) => {
     e.preventDefault();
@@ -401,8 +442,8 @@ export default function Sidebar(props: Props) {
     if (!request) return;
     const profile = props.profiles.find((p) => p.id === request.id);
     // Las conexiones de MongoDB atienden la petición en su propio nodo.
-    if (profile) toggleFolder(profile.engine ?? "postgres", true);
-    if (profile && profile.engine !== "mongodb") void clickConnection(profile);
+    if (profile) revealEngine(profile.engine ?? "postgres");
+    if (profile && categoryOf(profile.engine) !== "document") void clickConnection(profile);
     // Solo debe reaccionar a una petición nueva, no a cada cambio de perfiles o sesiones.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequestN]);
@@ -616,43 +657,48 @@ export default function Sidebar(props: Props) {
             </button>
           </div>
         )}
-        {groups.map((group) => {
+        {categoryGroups.map((cat) => {
+          const categoryOpen = !folderPrefs.collapsed.includes(cat.category);
+          const categoryPosition = categoryGroups.findIndex((g) => g.category === cat.category);
+          const categoryCount = cat.engines.reduce((n, g) => n + g.profiles.length, 0);
+          return (
+            <div key={cat.category} className="tree-folder">
+              <Row
+                depth={0}
+                label={t(categoryLabel(cat.category))}
+                icon="folder"
+                iconClass="ic-schema"
+                tag={{ text: String(categoryCount), tone: "info" }}
+                expandable
+                expanded={categoryOpen}
+                title={t("Carpeta de conexiones {name}", { name: t(categoryLabel(cat.category)) })}
+                onClick={() => toggleFolder(cat.category)}
+                onContextMenu={(e) => openMenu(e, folderMenu(categoryPosition, categoryGroups.length, (d) => moveCategory(cat.category, d)))}
+                actions={folderActions(categoryPosition, categoryGroups.length, (d) => moveCategory(cat.category, d))}
+              />
+              <div className="tree-folder-body" hidden={!categoryOpen}>
+        {cat.engines.map((group) => {
           const folderOpen = !folderPrefs.collapsed.includes(group.engine);
-          const position = groups.findIndex((g) => g.engine === group.engine);
+          const position = cat.engines.findIndex((g) => g.engine === group.engine);
+          const label = engineSpec(group.engine).label;
           return (
             <div key={group.engine} className="tree-folder">
               <Row
                 depth={0}
-                label={FOLDER_LABEL[group.engine]}
+                label={label}
                 icon="folder"
                 iconClass="ic-schema"
                 tag={{ text: String(group.profiles.length), tone: "info" }}
                 expandable
                 expanded={folderOpen}
-                title={t("Carpeta de conexiones {name}", { name: FOLDER_LABEL[group.engine] })}
+                title={t("Carpeta de conexiones {name}", { name: label })}
                 onClick={() => toggleFolder(group.engine)}
-                onContextMenu={(e) =>
-                  openMenu(e, [
-                    ...(position > 0
-                      ? [{ key: "up", label: t("Subir carpeta"), icon: <Icon name="up" size={13} />, onClick: () => moveFolder(group.engine, -1) }]
-                      : []),
-                    ...(position < groups.length - 1
-                      ? [{ key: "down", label: t("Bajar carpeta"), icon: <Icon name="down" size={13} />, onClick: () => moveFolder(group.engine, 1) }]
-                      : []),
-                  ])
-                }
-                actions={
-                  <>
-                    {position > 0 && <ActionButton title={t("Subir carpeta")} icon="up" onClick={() => moveFolder(group.engine, -1)} />}
-                    {position < groups.length - 1 && (
-                      <ActionButton title={t("Bajar carpeta")} icon="down" onClick={() => moveFolder(group.engine, 1)} />
-                    )}
-                  </>
-                }
+                onContextMenu={(e) => openMenu(e, folderMenu(position, cat.engines.length, (d) => moveEngine(group.engine, d)))}
+                actions={folderActions(position, cat.engines.length, (d) => moveEngine(group.engine, d))}
               />
               <div className="tree-folder-body" hidden={!folderOpen}>
         {group.profiles.map((profile) => {
-          if (profile.engine === "mongodb") {
+          if (categoryOf(profile.engine) === "document") {
             return (
               <MongoNode
                 key={profile.id}
@@ -804,6 +850,10 @@ export default function Sidebar(props: Props) {
                     </div>
                   );
                 })}
+            </div>
+          );
+        })}
+              </div>
             </div>
           );
         })}

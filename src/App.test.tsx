@@ -2863,73 +2863,115 @@ describe("crear una base de datos", () => {
 });
 
 
-describe("carpetas de conexiones por motor", () => {
+describe("carpetas de conexiones por categoría y motor", () => {
   const folderLabels = () =>
     Array.from((document.querySelector("aside") as HTMLElement).querySelectorAll(".tree-folder > .tree-row .label")).map(
       (el) => el.textContent,
     );
+  const stored = () => JSON.parse(localStorage.getItem("hyrax-sidebar-folders") ?? "{}");
+  const hiddenBody = (name: string, level: number) => {
+    let node: Element | null = inSidebar().getByText(name);
+    for (let i = 0; i <= level; i++) node = node?.parentElement?.closest(".tree-folder-body") ?? null;
+    return node?.hasAttribute("hidden");
+  };
 
-  it("agrupa las conexiones en una carpeta por motor y ya no etiqueta cada una con «Mongo»", async () => {
+  it("agrupa las conexiones por categoría y, dentro, por motor, y ya no etiqueta cada una con «Mongo»", async () => {
     localStorage.removeItem("hyrax-sidebar-folders");
     withMongoProfile = true;
     render(<App />);
     await inSidebar().findByText("dev_erp");
 
-    expect(folderLabels()).toEqual(["PostgreSQL", "MongoDB"]);
+    expect(folderLabels()).toEqual(["Relacional", "PostgreSQL", "Documentos", "MongoDB"]);
     const pgBody = inSidebar().getByText("dev_erp").closest(".tree-folder-body");
     const mongoBody = inSidebar().getByText("mongo_demo").closest(".tree-folder-body");
     expect(pgBody).not.toBe(mongoBody);
+    // La carpeta del motor está dentro de la de su categoría.
+    expect(pgBody?.parentElement?.parentElement?.closest(".tree-folder-body")).not.toBeNull();
     expect(inSidebar().queryByText("Mongo")).toBeNull();
   });
 
-  it("sin conexiones de un motor no aparece su carpeta", async () => {
+  it("sin conexiones de una categoría no aparece su carpeta", async () => {
     localStorage.removeItem("hyrax-sidebar-folders");
     render(<App />);
     await inSidebar().findByText("dev_erp");
-    expect(folderLabels()).toEqual(["PostgreSQL"]);
+    expect(folderLabels()).toEqual(["Relacional", "PostgreSQL"]);
   });
 
-  it("bajar o subir una carpeta cambia el orden y se recuerda", async () => {
+  it("bajar o subir una categoría cambia el orden y se recuerda", async () => {
     localStorage.removeItem("hyrax-sidebar-folders");
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
     await inSidebar().findByText("dev_erp");
-    // La primera carpeta solo puede bajar y la última solo subir.
+    // La primera categoría solo puede bajar y la última solo subir; un motor solo en su categoría no se mueve.
     expect(inSidebar().getAllByTitle("Bajar carpeta")).toHaveLength(1);
     expect(inSidebar().getAllByTitle("Subir carpeta")).toHaveLength(1);
 
     await user.click(inSidebar().getByTitle("Bajar carpeta"));
-    expect(folderLabels()).toEqual(["MongoDB", "PostgreSQL"]);
-    expect(JSON.parse(localStorage.getItem("hyrax-sidebar-folders") ?? "{}").order).toEqual(["mongodb", "postgres"]);
+    expect(folderLabels()).toEqual(["Documentos", "MongoDB", "Relacional", "PostgreSQL"]);
+    expect(stored().categories).toEqual(["document", "relational"]);
 
     await user.click(inSidebar().getByTitle("Subir carpeta"));
-    expect(folderLabels()).toEqual(["PostgreSQL", "MongoDB"]);
+    expect(folderLabels()).toEqual(["Relacional", "PostgreSQL", "Documentos", "MongoDB"]);
   });
 
   it("el orden guardado se aplica al abrir y una carpeta se pliega sin perder su contenido", async () => {
-    localStorage.setItem("hyrax-sidebar-folders", JSON.stringify({ order: ["mongodb", "postgres"], collapsed: [] }));
+    localStorage.setItem(
+      "hyrax-sidebar-folders",
+      JSON.stringify({ categories: ["document", "relational"], order: ["postgres", "mongodb"], collapsed: [] }),
+    );
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
     await inSidebar().findByText("dev_erp");
-    expect(folderLabels()).toEqual(["MongoDB", "PostgreSQL"]);
+    expect(folderLabels()).toEqual(["Documentos", "MongoDB", "Relacional", "PostgreSQL"]);
 
     await user.click(inSidebar().getByText("PostgreSQL"));
-    expect(inSidebar().getByText("dev_erp").closest(".tree-folder-body")?.hasAttribute("hidden")).toBe(true);
-    expect(JSON.parse(localStorage.getItem("hyrax-sidebar-folders") ?? "{}").collapsed).toEqual(["postgres"]);
+    expect(hiddenBody("dev_erp", 0)).toBe(true);
+    expect(stored().collapsed).toEqual(["postgres"]);
 
     await user.click(inSidebar().getByText("PostgreSQL"));
-    expect(inSidebar().getByText("dev_erp").closest(".tree-folder-body")?.hasAttribute("hidden")).toBe(false);
+    expect(hiddenBody("dev_erp", 0)).toBe(false);
+
+    await user.click(inSidebar().getByText("Relacional"));
+    expect(hiddenBody("dev_erp", 1)).toBe(true);
+    expect(stored().collapsed).toEqual(["relational"]);
   });
 
-  it("conectar desde el inicio abre la carpeta plegada de esa conexión", async () => {
-    localStorage.setItem("hyrax-sidebar-folders", JSON.stringify({ order: ["postgres", "mongodb"], collapsed: ["postgres"] }));
+  it("lo guardado con el formato anterior (una carpeta por motor) sigue valiendo", async () => {
+    localStorage.setItem("hyrax-sidebar-folders", JSON.stringify({ order: ["mongodb", "postgres"], collapsed: ["postgres"] }));
+    withMongoProfile = true;
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    expect(folderLabels()).toEqual(["Relacional", "PostgreSQL", "Documentos", "MongoDB"]);
+    expect(hiddenBody("dev_erp", 0)).toBe(true);
+    expect(hiddenBody("mongo_demo", 0)).toBe(false);
+  });
+
+  it("conectar desde el inicio abre las carpetas plegadas de esa conexión", async () => {
+    localStorage.setItem(
+      "hyrax-sidebar-folders",
+      JSON.stringify({ categories: ["relational", "document"], order: ["postgres", "mongodb"], collapsed: ["relational", "postgres"] }),
+    );
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
     await inSidebar().findByText("erp_db");
-    expect(inSidebar().getByText("dev_erp").closest(".tree-folder-body")?.hasAttribute("hidden")).toBe(false);
+    expect(hiddenBody("dev_erp", 0)).toBe(false);
+    expect(hiddenBody("dev_erp", 1)).toBe(false);
+  });
+
+  it("mover una carpeta solo cambia su lugar entre las carpetas visibles", async () => {
+    const { moveWithin } = await import("./components/Sidebar");
+    const order = ["a", "b", "c", "d"];
+    expect(moveWithin(order, ["a", "b", "c", "d"], "b", 1)).toEqual(["a", "c", "b", "d"]);
+    expect(moveWithin(order, ["a", "b", "c", "d"], "b", -1)).toEqual(["b", "a", "c", "d"]);
+    // Con «c» oculta, bajar «b» lo pasa por encima de la vecina visible «d».
+    expect(moveWithin(order, ["a", "b", "d"], "b", 1)).toEqual(["a", "c", "d", "b"]);
+    // Los extremos no se mueven.
+    expect(moveWithin(order, order, "a", -1)).toBe(order);
+    expect(moveWithin(order, order, "d", 1)).toBe(order);
+    expect(moveWithin(order, order, "x", 1)).toBe(order);
   });
 });
 
