@@ -32,6 +32,10 @@ const RULES: [string, string][] = [
     "Para eliminar una base de datos hay que habilitar antes la escritura en este servidor (botón de modo de cualquiera de sus bases).",
     "To drop a database you must first enable writing on this server (the mode button of any of its databases).",
   ],
+  // --- guardado de imágenes ---
+  ["Formato de imagen no válido.", "Invalid image format."],
+  ["La imagen no es válida.", "The image is not valid."],
+  ["La imagen es demasiado grande para guardarla.", "The image is too large to save."],
   // --- almacén de credenciales ---
   ["No se pudo acceder al almacén de credenciales del sistema: {}", "Could not access the system credential store: {1}"],
   ["No se pudo guardar la contraseña en el almacén del sistema: {}", "Could not save the password in the system store: {1}"],
