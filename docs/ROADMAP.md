@@ -61,6 +61,13 @@ Scope to cover:
 - **Distribution:** code signing, update channel integrity and rollback once automatic updates exist, installer permissions, what the app writes to disk and where.
 - **Method:** code reading by area, dynamic tests against disposable servers of each engine (hostile inputs, injection attempts, oversized data, malformed documents), fuzzing of the parsers (the mongosh-style shell, CSV/JSON import, connection strings, view definitions), and an end-to-end run of the real application through the WebView2 debugger. Findings go into a new dated section of `SECURITY-REVIEW.md` with severity and status, and fixes ship as small commits with a regression test each.
 
+## Several engines (in progress)
+
+Design and the nine steps are in [MULTI-ENGINE.md](MULTI-ENGINE.md).
+
+- ✅ **Step 1 (2026-11-29):** engine categories and capabilities (Rust is the single source, sent to the interface through `engine_catalog`), an interface registry, a category step in the new-connection dialog and a sidebar grouped by category and then by engine. No behaviour change in the backend.
+- ⬜ Steps 2 to 9: one session map, the relational contract, SQLite, the document contract, Redis, MySQL/MariaDB, SQL Server and cloud connection methods.
+
 ## Interface language
 
 - ✅ English (default) and Spanish, switchable in Settings and applied instantly; backend errors translated; regression tests for both languages.

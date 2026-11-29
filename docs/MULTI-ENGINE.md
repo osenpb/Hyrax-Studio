@@ -1,6 +1,6 @@
 # Design: several database engines
 
-Status: **proposal, decisions taken, not implemented** (written 2026-11-28; the user answered the open questions the same day; work starts 2026-11-29). It fixes the problem, the architecture, what is shared and what is not, the order of work and the risks. The decisions are in section 7.
+Status: **decisions taken, step 1 of 9 done** (written 2026-11-28; the user answered the open questions the same day; work started 2026-11-29). It fixes the problem, the architecture, what is shared and what is not, the order of work and the risks. The decisions are in section 7.
 
 Goal: Hyrax Studio accepts more engines (relational, document and key-value now; graph and other specialised kinds much later; cloud as a way of connecting) by adding **a connection category** to the "New connection" flow and **an adapter per engine**, without copying logic that two engines really share. Cloud databases come after this, as variants of engines that already exist.
 
@@ -122,7 +122,7 @@ Screens (`TableTab`, `SqlTab`, `DiagramTab`…) receive the capabilities of thei
 
 Each step ends with the app working and the tests green, in small commits.
 
-1. **Capabilities and categories, no behaviour change.** `EngineSpec` registry and a capability list for PostgreSQL and MongoDB; the new-connection flow asks for the category and then the engine; the sidebar groups by category and engine; replace the engine branches in `App`, `Sidebar`, `ConnectionDialog` and `StartScreen` with registry lookups. Nothing moves in the backend.
+1. ✅ **Capabilities and categories, no behaviour change** (done 2026-11-29: `src-tauri/src/engines.rs` holds the categories and the capability list and serves them through `engine_catalog`; `src/engines.ts` is the interface registry; the new-connection dialog asks category then engine; the sidebar groups by category then engine). Capabilities are only consumed where a screen has to hide something: today the SSH tunnel section. `EngineSpec` registry and a capability list for PostgreSQL and MongoDB; the new-connection flow asks for the category and then the engine; the sidebar groups by category and engine; replace the engine branches in `App`, `Sidebar`, `ConnectionDialog` and `StartScreen` with registry lookups. Nothing moves in the backend.
 2. **One session map.** Replace `Sessions(…, …)` by a single map of `Arc<dyn Engine>`, keyed by the saved connection (each adapter manages its own sub-sessions: PostgreSQL one per database, Mongo one client, SQLite one file); keep the command names, change only how they find the session.
 3. **Relational contract extracted from PostgreSQL.** Define `RelationalEngine` and `Dialect` from what `db.rs`, `schema.rs`, `edit.rs`, `import.rs`, `export.rs`, `er.rs` and `schema_diff.rs` already do; PostgreSQL becomes the first adapter. The moves are mechanical; the rule is **move, do not rewrite**. Anything that cannot be written without `pg_catalog` stays in the adapter and is declared as a capability.
 4. **SQLite as the proof.** No server and no network, so it is easy to test, and it forces us to find what was PostgreSQL-only. Expected differences: no schemas (one `main`), few types, `PRAGMA` for metadata, no per-session read-only (open the file read-only), no cancel by token (interrupt handle), different `EXPLAIN`.
