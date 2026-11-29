@@ -14,7 +14,7 @@ import {
   type ResultSet,
   type SessionInfo,
 } from "./api";
-import { loadEngineCatalog } from "./engines";
+import { categoryOf, loadEngineCatalog } from "./engines";
 import Sidebar from "./components/Sidebar";
 import ConnectionDialog from "./components/ConnectionDialog";
 import TableTab from "./components/TableTab";
@@ -204,7 +204,7 @@ export default function App() {
   /** Abre de nuevo las sesiones de una conexión con las credenciales guardadas, sin cerrar las pestañas. */
   const reconnect = async (profileId: string) => {
     const profile = profiles.find((p) => p.id === profileId);
-    if (profile?.engine === "mongodb") return connectMongo(profileId);
+    if (categoryOf(profile?.engine) === "document") return connectMongo(profileId);
     setBanner(null);
     try {
       const result = await api.reconnectProfile(profileId);
