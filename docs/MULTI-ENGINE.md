@@ -1,8 +1,8 @@
 # Design: several database engines
 
-Status: **proposal, not implemented** (written 2026-11-28; work starts 2026-11-29). It fixes the problem, the architecture, what is shared and what is not, the order of work and the risks. Open questions are at the end: they should be answered before the first commit.
+Status: **proposal, decisions taken, not implemented** (written 2026-11-28; the user answered the open questions the same day; work starts 2026-11-29). It fixes the problem, the architecture, what is shared and what is not, the order of work and the risks. The decisions are in section 7.
 
-Goal: Hyrax Studio accepts more engines (relational first, then document, key-value and cloud variants) by adding **a connection category** to the "New connection" flow and **an adapter per engine**, without copying logic that two engines really share. Cloud databases come after this, as variants of engines that already exist.
+Goal: Hyrax Studio accepts more engines (relational, document and key-value now; graph and other specialised kinds much later; cloud as a way of connecting) by adding **a connection category** to the "New connection" flow and **an adapter per engine**, without copying logic that two engines really share. Cloud databases come after this, as variants of engines that already exist.
 
 ## 1. Where the code is today
 
@@ -31,8 +31,10 @@ engine registry                Engine trait            (what every engine does)
   └ form per engine              │    ├ postgres adapter
   └ capabilities                 │    ├ sqlite adapter
 shared screens per family        │    └ mysql adapter
-  └ relational: grid, ER, …      └ DocumentEngine      (family contract)
-  └ document: viewer, schema…         └ mongodb adapter
+  └ relational: grid, ER, …      ├ DocumentEngine      (family contract)
+  └ document: viewer, schema…    │    └ mongodb adapter
+  └ key-value: key browser…      └ KeyValueEngine      (family contract)
+                                      └ redis adapter
 ```
 
 1. **Core contract (`Engine`)**, the only thing every family shares: `connect`, `test`, `disconnect`, `cancel`, `version`, `capabilities`, and "list the first level of the tree" (databases or servers). Small on purpose.
@@ -88,16 +90,18 @@ Commands stop being per engine. A single `engine_*` set receives the connection 
 
 ## 4. Connection categories in the interface
 
-The "New connection" dialog (and the start screen buttons) asks for a **category** first, then the **engine**, then shows that engine's form:
+The "New connection" dialog (and the start screen buttons) asks for a **category** first, then the **engine** inside it (a subcategory, in the user's words), then shows that engine's form:
 
 | Category | Engines (first release) | Later |
 |---|---|---|
-| Relational | PostgreSQL, SQLite | MySQL / MariaDB, SQL Server |
+| Relational | PostgreSQL, SQLite | MySQL / MariaDB, then SQL Server |
 | Document | MongoDB | |
-| Key-value | | Redis |
-| Cloud | | Atlas (`mongodb+srv`), RDS / Cloud SQL / Azure / Supabase / Neon (PostgreSQL with their own authentication) |
+| Key-value | Redis | |
+| Graph and other specialised kinds | | very far ahead; each would be a new family contract |
 
-The sidebar groups saved connections by category (today it groups by engine, with a folder per engine and a saved order). **Cloud is not a category of engines but a way of connecting**: it adds authentication variants (IAM token, Azure AD) and `srv` discovery to an existing engine, so it is better modelled as an *auth/connection method* of the profile than as a separate adapter. To decide (see open questions).
+The sidebar groups saved connections **by category, and inside it by engine** (today it groups by engine, with a folder per engine and a saved order; that order and the collapsed state are kept per level).
+
+**Cloud is a way of connecting, not a category.** It is a field of the profile (connection method) that adds what modern clients offer on top of an existing engine: direct host and port (the default), connection string, SSH tunnel, `srv` discovery (Atlas), and provider authentication (IAM token for RDS, Azure AD, Supabase and Neon poolers). The new-connection dialog shows the method after the engine, so cloud services are easy to find without being a different kind of engine.
 
 Registry in the interface (one entry per engine) replaces the `engine === "mongodb"` branches:
 
@@ -118,13 +122,23 @@ Screens (`TableTab`, `SqlTab`, `DiagramTab`…) receive the capabilities of thei
 
 Each step ends with the app working and the tests green, in small commits.
 
-1. **Capabilities and categories, no behaviour change.** `EngineSpec` registry and a capability list for PostgreSQL and MongoDB; the new-connection flow asks for the category; replace the engine branches in `App`, `Sidebar`, `ConnectionDialog` and `StartScreen` with registry lookups. Nothing moves in the backend.
-2. **One session map.** Replace `Sessions(…, …)` by a single map of `Arc<dyn Engine>`; keep the command names, change only how they find the session. Session keys unified (decide the shape, see open questions).
+1. **Capabilities and categories, no behaviour change.** `EngineSpec` registry and a capability list for PostgreSQL and MongoDB; the new-connection flow asks for the category and then the engine; the sidebar groups by category and engine; replace the engine branches in `App`, `Sidebar`, `ConnectionDialog` and `StartScreen` with registry lookups. Nothing moves in the backend.
+2. **One session map.** Replace `Sessions(…, …)` by a single map of `Arc<dyn Engine>`, keyed by the saved connection (each adapter manages its own sub-sessions: PostgreSQL one per database, Mongo one client, SQLite one file); keep the command names, change only how they find the session.
 3. **Relational contract extracted from PostgreSQL.** Define `RelationalEngine` and `Dialect` from what `db.rs`, `schema.rs`, `edit.rs`, `import.rs`, `export.rs`, `er.rs` and `schema_diff.rs` already do; PostgreSQL becomes the first adapter. The moves are mechanical; the rule is **move, do not rewrite**. Anything that cannot be written without `pg_catalog` stays in the adapter and is declared as a capability.
 4. **SQLite as the proof.** No server and no network, so it is easy to test, and it forces us to find what was PostgreSQL-only. Expected differences: no schemas (one `main`), few types, `PRAGMA` for metadata, no per-session read-only (open the file read-only), no cancel by token (interrupt handle), different `EXPLAIN`.
 5. **Document contract** from MongoDB, once step 3 has shown how a family contract feels in practice.
-6. **MySQL / MariaDB.** The first *network* relational engine after PostgreSQL; checks that the dialect and catalog split holds up.
-7. **Cloud variants** (Atlas, RDS and similar) as connection methods of existing engines.
+6. **Redis (key-value family).** The third family and the test of the "one contract per family" idea: see the notes below.
+7. **MySQL / MariaDB.** The first *network* relational engine after PostgreSQL; checks that the dialect and catalog split holds up.
+8. **SQL Server.**
+9. **Connection methods for the cloud** (Atlas `srv`, RDS IAM, Azure AD, poolers) as fields of the profile on top of the existing engines.
+
+**Redis notes.**
+- Its own screens, nothing shared with the other families: a key browser, a viewer/editor per value type (string, hash, list, set, sorted set, stream), TTL, and a command console. Roughly the size of Mongo phases M0 to M2.
+- Keys are browsed with `SCAN` in pages, never `KEYS`, so a huge keyspace does not block the server. The type and TTL come from `TYPE` and `TTL`/`PTTL`; the value size from `MEMORY USAGE` where allowed.
+- "Databases" are the numbered logical databases (`0` to `15` by default), and Redis Cluster has only `0`.
+- Safety follows the same rules: read-only by default, the 10-minute write window, typed confirmation in production. Like Mongo, Redis has **no per-session read-only**, so the app only offers read commands in read-only mode (a command allow-list, rejecting `FLUSHALL`, `FLUSHDB`, `CONFIG`, `DEBUG`, `SHUTDOWN`, `KEYS` on the console, scripts `EVAL`/`FUNCTION`), and the real barrier is an ACL user restricted to read commands (`+@read`).
+- TLS, ACL users and the SSH tunnel apply as they do elsewhere.
+- Caveat: a third family for one engine costs a contract, a form, a tree and several viewers. It is worth it because it is requested, but it is the point where the "family" idea is least reused; if a second key-value engine never arrives, the family layer for it can stay thin.
 
 ## 6. Risks
 
@@ -134,14 +148,17 @@ Each step ends with the app working and the tests green, in small commits.
 - **Duplicated logic hiding in the adapter.** If two adapters contain the same code, it belongs in the family layer. Review for this at the end of each engine.
 - **Different safety models.** PostgreSQL has a per-session read-only; MongoDB has none and relies on the role; SQLite can open a file read-only; MySQL has `SET SESSION TRANSACTION READ ONLY`. The write window and the production confirmation stay in the **common** layer and the adapter only says how it enforces read-only (`read_only_session` capability, or "guardrail only").
 - **Binary size and build time.** Each driver adds weight (MongoDB added 2.2 MB and a 16-minute release build). Measure after each engine, as was done for Mongo.
+- **Specialised engines far ahead (graph and others).** They do not fit the relational, document or key-value contracts. The design allows it by adding a new family contract and category without touching the others; nothing is built for them now.
 - **Tests that need servers.** SQLite needs none. MySQL needs a disposable server like the PostgreSQL and `mongod` ones, under the same rule: never write to a database without permission in that session.
 
-## 7. Open questions
+## 7. Decisions (2026-11-28)
 
-1. **Cloud as a category or as a connection method?** Proposal: a method (auth and discovery variants of an engine), listed under its own heading in the new-connection dialog so people find it.
-2. **Session key.** PostgreSQL uses `profile::database` (one session per database, because a connection is bound to one database); MongoDB uses the profile id. SQLite is one file. Should the common layer key sessions by profile and let each adapter manage its own sub-sessions?
-3. **Which relational engine after SQLite:** MySQL/MariaDB (most requested) or SQL Server?
-4. **Is Redis worth a key-value family** now, or only when someone needs it? It would add a third family contract for one engine.
-5. **Sidebar:** group by category, by engine inside each category, or let the user choose (folders with a saved order, as it works today)?
-6. **Schema comparison across engines** (PostgreSQL → MySQL)? Probably not: compare within the same engine only.
-7. **Where do the capabilities live:** declared in Rust and sent to the interface on connect (one source of truth), or duplicated in the interface registry? Proposal: Rust is the source of truth.
+1. **Cloud is a way of connecting, not a category.** It is a connection method of the profile, as modern clients do it (see section 4).
+2. **Session key:** one session per saved connection; each adapter manages its own sub-sessions.
+3. **Relational engines after SQLite:** MySQL / MariaDB first, then SQL Server. Graph and other specialised databases are for the far future.
+4. **Redis is worth doing now,** as the key-value category (the main caveat is the cost of a third family for one engine, noted in section 5).
+5. **Sidebar:** grouped by category, and inside it by engine (the subcategory).
+
+Still open, minor:
+- Schema comparison across different engines: proposal is to compare within the same engine only.
+- Capabilities live in **Rust as the single source of truth** and are sent to the interface on connect (proposal; confirm when step 1 starts).
