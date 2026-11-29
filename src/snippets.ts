@@ -1,5 +1,6 @@
 import { snippetCompletion, type Completion } from "@codemirror/autocomplete";
 import { getLang, t } from "./i18n";
+import { userCompletions } from "./userSnippets";
 
 // Los nombres entre ${…} son los campos que se rellenan al expandir; se traducen con el resto de la interfaz.
 const localize = (template: string) => template.replace(/\$\{(\w+)\}/g, (_m, word: string) => "${" + t(word) + "}");
@@ -50,6 +51,10 @@ let cached: { lang: string; list: Completion[] } | null = null;
 export function snippets(): Completion[] {
   const lang = getLang();
   if (!cached || cached.lang !== lang) cached = { lang, list: build() };
-  return cached.list;
+  // las del usuario se leen cada vez (se editan sin reiniciar) y tapan a las incluidas que se llamen igual
+  const own = userCompletions();
+  if (own.length === 0) return cached.list;
+  const taken = new Set(own.map((c) => c.label.toLowerCase()));
+  return [...own, ...cached.list.filter((c) => !taken.has(c.label.toLowerCase()))];
 }
 
