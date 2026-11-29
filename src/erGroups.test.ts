@@ -120,3 +120,32 @@ describe("layoutDiagram con dominios y en vertical", () => {
     expect(l.width).toBeLessThan(h.width);
   });
 });
+
+describe("rendimiento con el máximo de tablas", () => {
+  // 150 tablas (el tope del diagrama) con claves entre ellas, como en un esquema real de tamaño grande
+  const names = Array.from({ length: 150 }, (_, i) => `mod${i % 12}_t${i}`);
+  const rels: ErRelation[] = [];
+  names.forEach((n, i) => {
+    if (i >= 12) rels.push(rel(n, names[(i * 7) % i]));
+    if (i >= 30) rels.push(rel(n, names[(i * 13) % 30]));
+  });
+  const items = names.map((n) => ({ key: k(n), w: 230, h: 100 + (n.length % 5) * 22 }));
+  const edges = rels.map((r) => ({ from: `public.${r.fromTable}`, to: `public.${r.toTable}` }));
+
+  it("ordena 150 tablas horizontal, vertical y agrupadas en pocos segundos", () => {
+    const t0 = performance.now();
+    const h = layoutDiagram(items, edges);
+    const v = layoutDiagram(items, edges, { vertical: true });
+    const tables = names.map(table);
+    const groups = groupByPrefix(tables).of;
+    const g = layoutDiagram(items, edges, { groups });
+    const ms = performance.now() - t0;
+    expect(h.nodes.size).toBe(150);
+    expect(v.nodes.size).toBe(150);
+    expect(g.nodes.size).toBe(150);
+    expect(g.boxes.length).toBeGreaterThan(1);
+    // margen amplio para que no falle en una máquina lenta; lo que importa es que no sea del orden de minutos
+    expect(ms).toBeLessThan(15000);
+    console.info(`layout de 150 tablas (3 variantes): ${ms.toFixed(0)} ms`);
+  });
+});
