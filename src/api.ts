@@ -457,6 +457,7 @@ export interface MongoConnectInfo {
 }
 
 export const api = {
+  engineCatalog: () => invoke<import("./engines").EngineInfo[]>("engine_catalog"),
   mongoConnect: (id: string) => invoke<MongoConnectInfo>("mongo_connect", { id }),
   mongoDisconnect: (id: string) => invoke<void>("mongo_disconnect", { id }),
   mongoListDatabases: (id: string) => invoke<MongoDatabase[]>("mongo_list_databases", { id }),

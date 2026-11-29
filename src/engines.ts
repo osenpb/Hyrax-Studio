@@ -1,0 +1,95 @@
+import { api, type Engine } from "./api";
+
+/**
+ * Registro de motores de la interfaz: lo puramente visual (nombre, puerto y valores por omisión, categoría).
+ * Lo que cada motor sabe hacer viene del backend (`engine_catalog`, fuente única de las capacidades) y se
+ * consulta con `engineCan`; las pantallas no deben preguntar «¿es PostgreSQL?» sino «¿puede hacer esto?».
+ */
+
+export type EngineCategory = "relational" | "document";
+
+/** Debe coincidir con `Capability` de `src-tauri/src/engines.rs` (en snake_case). */
+export type Capability =
+  | "sql"
+  | "schemas"
+  | "row_editing"
+  | "schema_tools"
+  | "operations"
+  | "explain"
+  | "indexes"
+  | "import"
+  | "export"
+  | "shell"
+  | "read_only_session"
+  | "cancel"
+  | "ssh_tunnel";
+
+export interface EngineInfo {
+  id: Engine;
+  category: EngineCategory;
+  capabilities: Capability[];
+}
+
+export interface EngineSpec {
+  id: Engine;
+  category: EngineCategory;
+  label: string;
+  defaultPort: number;
+  defaultDatabase: string;
+  defaultUser: string;
+  /** Ejemplo de cadena de conexión para el campo de pegar. */
+  uriExample: string;
+}
+
+/** Los textos de las categorías son claves de traducción: se pasan por `t()` al dibujarlos. */
+export const CATEGORIES: { id: EngineCategory; label: string }[] = [
+  { id: "relational", label: "Relacional" },
+  { id: "document", label: "Documentos" },
+];
+
+export const ENGINES: EngineSpec[] = [
+  {
+    id: "postgres",
+    category: "relational",
+    label: "PostgreSQL",
+    defaultPort: 5432,
+    defaultDatabase: "postgres",
+    defaultUser: "postgres",
+    uriExample: "postgresql://usuario:clave@host:5432/base?sslmode=verify-full",
+  },
+  {
+    id: "mongodb",
+    category: "document",
+    label: "MongoDB",
+    defaultPort: 27017,
+    defaultDatabase: "",
+    defaultUser: "",
+    uriExample: "mongodb://usuario:clave@host:27017/base",
+  },
+];
+
+/** Los perfiles guardados antes de existir el campo `engine` son PostgreSQL. */
+export const engineSpec = (engine: Engine | undefined): EngineSpec =>
+  ENGINES.find((e) => e.id === engine) ?? ENGINES[0];
+
+export const categoryOf = (engine: Engine | undefined): EngineCategory => engineSpec(engine).category;
+
+export const enginesOf = (category: EngineCategory): EngineSpec[] => ENGINES.filter((e) => e.category === category);
+
+let catalog: Partial<Record<Engine, Capability[]>> = {};
+
+export function setEngineCatalog(list: EngineInfo[]) {
+  catalog = Object.fromEntries(list.map((e) => [e.id, e.capabilities]));
+}
+
+/** Pide el catálogo al backend; si falla, las capacidades quedan vacías y no se muestra lo que dependa de ellas. */
+export async function loadEngineCatalog(): Promise<void> {
+  try {
+    setEngineCatalog(await api.engineCatalog());
+  } catch {
+    catalog = {};
+  }
+}
+
+export const engineCan = (engine: Engine | undefined, capability: Capability): boolean =>
+  catalog[engineSpec(engine).id]?.includes(capability) ?? false;

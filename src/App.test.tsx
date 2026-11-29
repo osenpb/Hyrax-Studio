@@ -109,6 +109,15 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => {
     calls.push({ cmd, args });
     switch (cmd) {
+      case "engine_catalog":
+        return [
+          {
+            id: "postgres",
+            category: "relational",
+            capabilities: ["sql", "schemas", "row_editing", "schema_tools", "operations", "explain", "indexes", "import", "export", "read_only_session", "cancel", "ssh_tunnel"],
+          },
+          { id: "mongodb", category: "document", capabilities: ["explain", "indexes", "import", "export", "shell"] },
+        ];
       case "list_profiles": {
         if (profilesCleared) return [];
         const list: unknown[] = [{ ...profile, production: productionProfile, hasPassword: true, caCertPath: null }];

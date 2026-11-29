@@ -14,6 +14,7 @@ import {
   type ResultSet,
   type SessionInfo,
 } from "./api";
+import { loadEngineCatalog } from "./engines";
 import Sidebar from "./components/Sidebar";
 import ConnectionDialog from "./components/ConnectionDialog";
 import TableTab from "./components/TableTab";
@@ -173,6 +174,12 @@ export default function App() {
   useEffect(() => {
     void reloadProfiles();
   }, [reloadProfiles]);
+
+  // Las capacidades de cada motor vienen del backend; al llegar se redibuja lo que dependa de ellas.
+  const [, setCatalogLoaded] = useState(false);
+  useEffect(() => {
+    void loadEngineCatalog().then(() => setCatalogLoaded(true));
+  }, []);
 
   const isProduction = (key: string) => profiles.find((p) => p.id === profileOfSession(key))?.production ?? false;
 

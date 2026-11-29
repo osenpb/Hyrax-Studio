@@ -1,0 +1,51 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+
+import { invoke } from "@tauri-apps/api/core";
+import { categoryOf, ENGINES, engineCan, enginesOf, engineSpec, loadEngineCatalog, setEngineCatalog } from "./engines";
+
+describe("registro de motores", () => {
+  beforeEach(() => {
+    setEngineCatalog([]);
+    vi.mocked(invoke).mockReset();
+  });
+
+  it("cada motor está en una sola categoría y los perfiles viejos son PostgreSQL", () => {
+    expect(ENGINES.map((e) => e.id)).toEqual(["postgres", "mongodb"]);
+    expect(categoryOf("postgres")).toBe("relational");
+    expect(categoryOf("mongodb")).toBe("document");
+    expect(engineSpec(undefined).id).toBe("postgres");
+    expect(enginesOf("document").map((e) => e.id)).toEqual(["mongodb"]);
+  });
+
+  it("los valores por omisión de cada motor son los de su formulario", () => {
+    expect(engineSpec("postgres")).toMatchObject({ defaultPort: 5432, defaultDatabase: "postgres", defaultUser: "postgres" });
+    expect(engineSpec("mongodb")).toMatchObject({ defaultPort: 27017, defaultDatabase: "", defaultUser: "" });
+  });
+
+  it("sin catálogo no se promete ninguna capacidad", () => {
+    expect(engineCan("postgres", "ssh_tunnel")).toBe(false);
+  });
+
+  it("las capacidades salen del catálogo del backend", async () => {
+    vi.mocked(invoke).mockResolvedValue([
+      { id: "postgres", category: "relational", capabilities: ["sql", "ssh_tunnel"] },
+      { id: "mongodb", category: "document", capabilities: ["shell"] },
+    ]);
+    await loadEngineCatalog();
+    expect(invoke).toHaveBeenCalledWith("engine_catalog");
+    expect(engineCan("postgres", "ssh_tunnel")).toBe(true);
+    expect(engineCan("mongodb", "ssh_tunnel")).toBe(false);
+    expect(engineCan("mongodb", "shell")).toBe(true);
+    // Un perfil sin motor se trata como PostgreSQL.
+    expect(engineCan(undefined, "sql")).toBe(true);
+  });
+
+  it("si el backend falla, el catálogo queda vacío en vez de romper la aplicación", async () => {
+    setEngineCatalog([{ id: "postgres", category: "relational", capabilities: ["sql"] }]);
+    vi.mocked(invoke).mockRejectedValue(new Error("sin backend"));
+    await loadEngineCatalog();
+    expect(engineCan("postgres", "sql")).toBe(false);
+  });
+});
