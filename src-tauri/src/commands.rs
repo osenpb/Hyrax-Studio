@@ -258,11 +258,7 @@ pub async fn mongo_connect(
     load_secrets(&mut profile)?;
     let client = mongo::connect(&profile).await?;
     let version = mongo::version(&client).await?;
-    let session = mongo::MongoSession {
-        client,
-        production: profile.production,
-        default_db: profile.database.trim().to_string(),
-    };
+    let session = mongo::MongoSession::new(client, profile.production, profile.database.trim().to_string());
     state.1.lock().await.insert(id, Arc::new(session));
     // En M1 todo es de solo lectura: no hay ningún comando de escritura.
     Ok(MongoConnectInfo { version, read_only: true })

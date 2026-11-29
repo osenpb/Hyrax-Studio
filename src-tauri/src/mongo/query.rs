@@ -35,11 +35,16 @@ fn scan(value: &serde_json::Value, found: &mut Option<String>) {
 
 /// Convierte el texto (JSON extendido) en un documento BSON. Vacío = documento vacío.
 pub fn parse_document(text: &str, what: &str) -> Result<Document, String> {
+    parse_document_max(text, what, MAX_TEXT)
+}
+
+/// Como `parse_document`, con otro tope de tamaño (un documento que se escribe puede pesar hasta 16 MB).
+pub fn parse_document_max(text: &str, what: &str, max: usize) -> Result<Document, String> {
     let text = text.trim();
     if text.is_empty() {
         return Ok(Document::new());
     }
-    if text.len() > MAX_TEXT {
+    if text.len() > max {
         return Err(format!("{what} es demasiado largo."));
     }
     let value: serde_json::Value =

@@ -1022,7 +1022,7 @@ mod tests {
         profile.host = var("HYRAX_MONGO_TEST_HOST");
         profile.port = var("HYRAX_MONGO_TEST_PORT").parse().unwrap();
         let client = crate::mongo::connect(&profile).await.unwrap();
-        let session = MongoSession { client: client.clone(), production: false, default_db: String::new() };
+        let session = MongoSession::new(client.clone(), false, String::new());
         let db = client.database(DB);
         db.drop().await.unwrap();
         let people = db.collection::<Document>("people");

@@ -9,7 +9,8 @@ pub mod shell;
 pub mod uri;
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use mongodb::bson::doc;
 use mongodb::options::{ClientOptions, Credential, Tls, TlsOptions};
@@ -25,6 +26,35 @@ pub struct MongoSession {
     pub production: bool,
     /// Base indicada en la conexión (para usuarios que no pueden listar todas).
     pub default_db: String,
+    /// Desde cuándo está habilitada la escritura (`None` = solo lectura). Vence sola pasada la ventana.
+    pub write_since: Mutex<Option<Instant>>,
+    pub write_window: Duration,
+}
+
+/// Cuánto dura la escritura habilitada, igual que en PostgreSQL.
+pub const WRITE_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+impl MongoSession {
+    pub fn new(client: Client, production: bool, default_db: String) -> Self {
+        MongoSession { client, production, default_db, write_since: Mutex::new(None), write_window: WRITE_WINDOW }
+    }
+
+    /// ¿Se puede escribir ahora? Si la ventana venció, vuelve a solo lectura.
+    pub fn writable(&self) -> bool {
+        let mut since = self.write_since.lock().unwrap();
+        match *since {
+            Some(at) if at.elapsed() < self.write_window => true,
+            Some(_) => {
+                *since = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    pub fn set_writable(&self, enabled: bool) {
+        *self.write_since.lock().unwrap() = if enabled { Some(Instant::now()) } else { None };
+    }
 }
 
 /// Crea el cliente a partir del perfil. La contraseña va en las opciones, nunca en la URI.
