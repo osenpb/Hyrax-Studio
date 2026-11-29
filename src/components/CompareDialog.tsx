@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ResultSet } from "../api";
-import { diffResults, type DiffKind } from "../compare";
+import { diffResults } from "../compare";
+import DiffGrid from "./DiffGrid";
 import Icon from "./Icon";
 import { t } from "../i18n";
 
@@ -17,20 +18,10 @@ interface Props {
   onClose: () => void;
 }
 
-const SHOW_LIMIT = 2000;
-
-const LABEL: Record<DiffKind, string> = {
-  added: "añadidas",
-  removed: "eliminadas",
-  changed: "modificadas",
-  same: "iguales",
-};
-
 export default function CompareDialog({ pins, onRemove, onClose }: Props) {
   const [aId, setAId] = useState<number | null>(pins[0]?.id ?? null);
   const [bId, setBId] = useState<number | null>(pins[1]?.id ?? pins[0]?.id ?? null);
   const [keys, setKeys] = useState<string[]>([]);
-  const [show, setShow] = useState<Record<DiffKind, boolean>>({ added: true, removed: true, changed: true, same: false });
 
   const a = pins.find((p) => p.id === aId) ?? null;
   const b = pins.find((p) => p.id === bId) ?? null;
@@ -45,7 +36,6 @@ export default function CompareDialog({ pins, onRemove, onClose }: Props) {
     () => (a && b ? diffResults(a.result, b.result, activeKeys) : null),
     [a, b, activeKeys.join("\u0000")],
   );
-  const visible = diff ? diff.rows.filter((r) => show[r.kind]) : [];
   const partial = (a?.result.truncated || b?.result.truncated) ?? false;
 
   return (
@@ -131,67 +121,7 @@ export default function CompareDialog({ pins, onRemove, onClose }: Props) {
               </div>
             )}
 
-            {diff && (
-              <>
-                <div className="compare-summary">
-                  {(Object.keys(LABEL) as DiffKind[]).map((kind) => (
-                    <label key={kind} className={"diff-chip diff-" + kind}>
-                      <input
-                        type="checkbox"
-                        checked={show[kind]}
-                        onChange={(e) => setShow((s) => ({ ...s, [kind]: e.target.checked }))}
-                      />
-                      {diff.counts[kind].toLocaleString()} {t(LABEL[kind])}
-                    </label>
-                  ))}
-                </div>
-                <div className="compare-table grid-scroll">
-                  <table className="grid">
-                    <thead>
-                      <tr>
-                        <th className="rownum" />
-                        {diff.columns.map((c) => (
-                          <th key={c}>{c}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visible.slice(0, SHOW_LIMIT).map((row, r) => {
-                        const cells = row.b ?? row.a ?? [];
-                        return (
-                          <tr key={r} className={"diff-row diff-" + row.kind}>
-                            <td className="rownum">{{ added: "+", removed: "−", changed: "≠", same: "=" }[row.kind]}</td>
-                            {cells.map((value, i) => {
-                              const before = row.a?.[i] ?? null;
-                              const differs = row.kind === "changed" && row.changed.has(i);
-                              return (
-                                <td key={i} className={differs ? "diff-cell" : value === null ? "null" : ""}>
-                                  {differs ? (
-                                    <>
-                                      <span className="diff-old">{before === null ? "NULL" : before}</span>
-                                      {" → "}
-                                      <span className="diff-new">{value === null ? "NULL" : value}</span>
-                                    </>
-                                  ) : value === null ? (
-                                    "NULL"
-                                  ) : (
-                                    value
-                                  )}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                  {visible.length === 0 && <div className="grid-empty">{t("No hay filas con los filtros elegidos.")}</div>}
-                  {visible.length > SHOW_LIMIT && (
-                    <div className="grid-empty">{t("Se muestran las primeras {n} de {total} filas.", { n: SHOW_LIMIT.toLocaleString(), total: visible.length.toLocaleString() })}</div>
-                  )}
-                </div>
-              </>
-            )}
+            {diff && <DiffGrid columns={diff.columns} rows={diff.rows} counts={diff.counts} />}
           </>
         )}
 
