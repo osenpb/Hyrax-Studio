@@ -7,8 +7,10 @@
 
 use async_trait::async_trait;
 
+use crate::edit::{ApplyResult, ChangeSet};
 use crate::models::{
-    ColumnFilter, ColumnInfo, CompletionTable, ObjectRef, QueryOutput, RelationInfo, SchemaInfo, SortKey, TablePage,
+    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ObjectRef, QueryOutput, RelationInfo, SchemaInfo, SortKey,
+    TablePage,
 };
 
 /// Diferencias pequeñas de sintaxis entre motores relacionales (Strategy dentro del adaptador).
@@ -72,6 +74,24 @@ pub trait RelationalEngine: Send + Sync {
     async fn run_sql(&self, sql: &str, limit: usize, timeout_ms: u64) -> Result<QueryOutput, String>;
     /// Ensayo: ejecuta dentro de una transacción y la revierte, sin guardar nada.
     async fn run_sql_dry(&self, sql: &str, limit: usize, timeout_ms: u64) -> Result<QueryOutput, String>;
+
+    /// Escribe una tabla (con filtros y orden) en un archivo, en streaming; devuelve las filas escritas.
+    async fn export_table(
+        &self,
+        schema: &str,
+        table: &str,
+        filters: &[ColumnFilter],
+        order: &[SortKey],
+        format: ExportFormat,
+        path: &str,
+    ) -> Result<u64, String>;
+    /// Escribe el resultado de una consulta en un archivo, en streaming; devuelve las filas escritas.
+    async fn export_sql(&self, sql: &str, format: ExportFormat, path: &str) -> Result<u64, String>;
+
+    /// El SQL que se ejecutaría al aplicar los cambios, para revisarlo antes.
+    async fn preview_changes(&self, schema: &str, table: &str, changes: &ChangeSet) -> Result<Vec<String>, String>;
+    /// Aplica los cambios de filas en una sola transacción, con control de concurrencia por fila.
+    async fn apply_changes(&self, schema: &str, table: &str, changes: &ChangeSet) -> Result<ApplyResult, String>;
 }
 
 #[cfg(test)]

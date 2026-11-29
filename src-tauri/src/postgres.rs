@@ -6,11 +6,13 @@
 use async_trait::async_trait;
 
 use crate::db::{self, Session};
+use crate::edit::{ApplyResult, ChangeSet};
 use crate::models::{
-    ColumnFilter, ColumnInfo, CompletionTable, ObjectRef, QueryOutput, RelationInfo, SchemaInfo, SortKey, TablePage,
+    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ObjectRef, QueryOutput, RelationInfo, SchemaInfo, SortKey,
+    TablePage,
 };
 use crate::relational::{Dialect, RelationalEngine, POSTGRES};
-use crate::{edit, schema};
+use crate::{edit, export, schema};
 
 #[async_trait]
 impl RelationalEngine for Session {
@@ -77,5 +79,37 @@ impl RelationalEngine for Session {
         let _gate = self.gate.write().await;
         let timeout_ms = db::effective_timeout(self, timeout_ms);
         db::run_sql_dry(self, sql, limit, timeout_ms).await
+    }
+
+    async fn export_table(
+        &self,
+        schema: &str,
+        table: &str,
+        filters: &[ColumnFilter],
+        order: &[SortKey],
+        format: ExportFormat,
+        path: &str,
+    ) -> Result<u64, String> {
+        let _gate = self.gate.read().await;
+        let sql = db::table_select_sql(schema, table, filters, order, None)?;
+        let dialect = self.dialect();
+        let label = format!("{}.{}", dialect.quote_ident(schema), dialect.quote_ident(table));
+        export::export_query(self, &sql, format, path, &label).await
+    }
+
+    async fn export_sql(&self, sql: &str, format: ExportFormat, path: &str) -> Result<u64, String> {
+        let _gate = self.gate.read().await;
+        let statement = sql.trim().trim_end_matches(';').trim();
+        export::export_query(self, statement, format, path, &self.dialect().quote_ident("resultado")).await
+    }
+
+    async fn preview_changes(&self, schema: &str, table: &str, changes: &ChangeSet) -> Result<Vec<String>, String> {
+        let _gate = self.gate.read().await;
+        edit::preview_changes(self, schema, table, changes).await
+    }
+
+    async fn apply_changes(&self, schema: &str, table: &str, changes: &ChangeSet) -> Result<ApplyResult, String> {
+        let _gate = self.gate.write().await;
+        edit::apply_changes(self, schema, table, changes).await
     }
 }

@@ -7,13 +7,13 @@ use crate::creating;
 use crate::db::Session;
 use crate::models::*;
 use crate::mongo;
-use crate::edit::{self, ApplyResult, ChangeSet};
+use crate::edit::{ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
 use crate::relational::RelationalEngine;
 use crate::scripts;
 use crate::sessions::Sessions;
 use crate::tablecmp;
-use crate::{db, dropping, export, import, profiles, schema, secrets};
+use crate::{db, dropping, import, profiles, schema, secrets};
 
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -638,12 +638,10 @@ pub async fn export_table(
     format: ExportFormat,
     path: String,
 ) -> Result<ExportResult, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    let sql = db::table_select_sql(&schema, &table, &filters, &order, None)?;
-    let dialect = RelationalEngine::dialect(&*session);
-    let label = format!("{}.{}", dialect.quote_ident(&schema), dialect.quote_ident(&table));
-    let rows = export::export_query(&session, &sql, format, &path, &label).await?;
+    let rows = relational(&state, &id)
+        .await?
+        .export_table(&schema, &table, &filters, &order, format, &path)
+        .await?;
     Ok(ExportResult { rows })
 }
 
@@ -655,10 +653,7 @@ pub async fn export_sql(
     format: ExportFormat,
     path: String,
 ) -> Result<ExportResult, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    let statement = sql.trim().trim_end_matches(';').trim().to_string();
-    let rows = export::export_query(&session, &statement, format, &path, "\"resultado\"").await?;
+    let rows = relational(&state, &id).await?.export_sql(&sql, format, &path).await?;
     Ok(ExportResult { rows })
 }
 
@@ -670,9 +665,7 @@ pub async fn preview_changes(
     table: String,
     changes: ChangeSet,
 ) -> Result<Vec<String>, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    edit::preview_changes(&session, &schema, &table, &changes).await
+    relational(&state, &id).await?.preview_changes(&schema, &table, &changes).await
 }
 
 #[tauri::command]
@@ -683,9 +676,7 @@ pub async fn apply_changes(
     table: String,
     changes: ChangeSet,
 ) -> Result<ApplyResult, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.write().await;
-    edit::apply_changes(&session, &schema, &table, &changes).await
+    relational(&state, &id).await?.apply_changes(&schema, &table, &changes).await
 }
 
 #[tauri::command]
