@@ -159,6 +159,7 @@ Each step ends with the app working and the tests green, in small commits.
 4. **Redis is worth doing now,** as the key-value category (the main caveat is the cost of a third family for one engine, noted in section 5).
 5. **Sidebar:** grouped by category, and inside it by engine (the subcategory).
 
-Still open, minor:
-- Schema comparison across different engines: proposal is to compare within the same engine only.
-- Capabilities live in **Rust as the single source of truth** and are sent to the interface on connect (proposal; confirm when step 1 starts).
+6. **Schema comparison works within the same engine only** (decided by the assistant, accepted by the user, 2026-11-28). Reasons: the comparison writes a DDL script for the target, and DDL, types, defaults, identity columns and constraints differ per engine; translating them is a migration tool, not a comparison, and a wrong translation would be worse than none. The diff engine and the script writer sit in the relational family layer and take a dialect, so PostgreSQL to PostgreSQL, MySQL to MySQL and so on all reuse them. Comparing **data** (two tables, two pinned results) is not affected and can cross engines, since it compares values as text.
+7. **Capabilities live in Rust as the single source of truth** and are sent to the interface on connect; the interface registry only holds what is purely visual (label, icon, form).
+
+Nothing is left open: step 1 can start.
