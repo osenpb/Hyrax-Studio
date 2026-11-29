@@ -786,9 +786,7 @@ pub async fn table_structure(
     schema: String,
     table: String,
 ) -> Result<TableStructure, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    schema::table_structure(&session.client, &schema, &table).await
+    relational(&state, &id).await?.table_structure(&schema, &table).await
 }
 
 #[tauri::command]
@@ -800,16 +798,12 @@ pub async fn object_ddl(
     kind: String,
     oid: Option<u32>,
 ) -> Result<String, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    schema::object_ddl(&session.client, &schema, &name, &kind, oid).await
+    relational(&state, &id).await?.object_ddl(&schema, &name, &kind, oid).await
 }
 
 #[tauri::command]
 pub async fn completion_fks(state: State<'_, Sessions>, id: String) -> Result<Vec<ForeignKey>, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    schema::completion_fks(&session.client).await
+    relational(&state, &id).await?.completion_fks().await
 }
 
 #[tauri::command]

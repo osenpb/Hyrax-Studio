@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use crate::db::{self, Session};
 use crate::edit::{ApplyResult, ChangeSet};
 use crate::models::{
-    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ObjectRef, QueryOutput, RelationInfo, SchemaInfo, SortKey,
-    TablePage,
+    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ObjectRef, QueryOutput, RelationInfo, SchemaInfo,
+    SortKey, TablePage, TableStructure,
 };
 use crate::relational::{Dialect, RelationalEngine, POSTGRES};
 use crate::{edit, export, schema};
@@ -48,6 +48,21 @@ impl RelationalEngine for Session {
     async fn search_objects(&self) -> Result<Vec<ObjectRef>, String> {
         let _gate = self.gate.read().await;
         schema::search_objects(&self.client).await
+    }
+
+    async fn table_structure(&self, schema: &str, table: &str) -> Result<TableStructure, String> {
+        let _gate = self.gate.read().await;
+        schema::table_structure(&self.client, schema, table).await
+    }
+
+    async fn object_ddl(&self, schema: &str, name: &str, kind: &str, oid: Option<u32>) -> Result<String, String> {
+        let _gate = self.gate.read().await;
+        schema::object_ddl(&self.client, schema, name, kind, oid).await
+    }
+
+    async fn completion_fks(&self) -> Result<Vec<ForeignKey>, String> {
+        let _gate = self.gate.read().await;
+        schema::completion_fks(&self.client).await
     }
 
     async fn table_page(

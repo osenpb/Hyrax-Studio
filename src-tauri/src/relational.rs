@@ -9,8 +9,8 @@ use async_trait::async_trait;
 
 use crate::edit::{ApplyResult, ChangeSet};
 use crate::models::{
-    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ObjectRef, QueryOutput, RelationInfo, SchemaInfo, SortKey,
-    TablePage,
+    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ObjectRef, QueryOutput, RelationInfo, SchemaInfo,
+    SortKey, TablePage, TableStructure,
 };
 
 /// Diferencias pequeñas de sintaxis entre motores relacionales (Strategy dentro del adaptador).
@@ -57,6 +57,12 @@ pub trait RelationalEngine: Send + Sync {
     async fn completion_schema(&self) -> Result<Vec<CompletionTable>, String>;
     /// Objetos de la base para «Ir a objeto».
     async fn search_objects(&self) -> Result<Vec<ObjectRef>, String>;
+    /// Estructura completa de una tabla: columnas, claves, índices, restricciones, disparadores y estadísticas.
+    async fn table_structure(&self, schema: &str, table: &str) -> Result<TableStructure, String>;
+    /// El DDL que recrea un objeto (tabla, vista, función, índice, tipo…); `oid` distingue funciones sobrecargadas.
+    async fn object_ddl(&self, schema: &str, name: &str, kind: &str, oid: Option<u32>) -> Result<String, String>;
+    /// Todas las claves foráneas de la base, para sugerir JOIN en el editor.
+    async fn completion_fks(&self) -> Result<Vec<ForeignKey>, String>;
 
     /// Una página de una tabla, con filtros y orden; incluye la estimación de filas si no hay filtros.
     async fn table_page(
