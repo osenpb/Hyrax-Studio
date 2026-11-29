@@ -7,6 +7,8 @@ import { buildFilter, buildProjection, buildSort, shellCommand } from "../mongoF
 import { mergeSample, suggestFields, suggestFilter } from "../mongoSuggest";
 import ExportMenu, { type ExportOption } from "./ExportMenu";
 import Icon from "./Icon";
+import ModeChip from "./ModeChip";
+import { DeleteDocumentDialog, DocumentDialog, ImportDialog, ManyDialog } from "./MongoWriteDialogs";
 import MongoExplainView from "./MongoExplainView";
 import MongoIndexesView from "./MongoIndexesView";
 import MongoSchemaView from "./MongoSchemaView";
@@ -21,6 +23,9 @@ interface Props {
   database: string;
   collection: string;
   production: boolean;
+  /** La conexión está en solo lectura (la escritura se habilita por 10 minutos). */
+  readOnly?: boolean;
+  onSetReadOnly?: (readOnly: boolean, confirm?: string) => Promise<void>;
   /** Abre el shell en esta base con el texto indicado en la línea de entrada. */
   onOpenShell?: (input: string) => void;
 }
@@ -54,6 +59,12 @@ function savePref(key: string, value: string) {
 
 const PAGE_SIZES = [25, 50, 100];
 
+/** Copia del documento sin `_id`, para duplicarlo (MongoDB asigna uno nuevo). */
+function withoutId(doc: Doc): Doc {
+  const { _id: _ignored, ...rest } = doc;
+  return rest;
+}
+
 const EXPORT_OPTIONS: ExportOption<MongoExportFormat>[] = [
   { format: "json", label: "JSON", hint: "Arreglo de documentos (JSON extendido relajado)" },
   { format: "ndjson", label: "NDJSON", hint: "Un documento por línea" },
@@ -62,7 +73,15 @@ const EXPORT_OPTIONS: ExportOption<MongoExportFormat>[] = [
 
 const HELP = 'Filtro rápido: campo=valor, campo!=valor, campo>5, campo>=5, campo<5, campo~texto (contiene, sin distinguir mayúsculas), separados por espacios. Fechas como 2026-03-01 y _id como 24 caracteres hex se convierten solos. También puedes escribir un filtro JSON: { "estado": "OPEN", "edad": { "$gt": 30 } }.';
 
-export default function MongoCollectionTab({ profileId, database, collection, production, onOpenShell }: Props) {
+export default function MongoCollectionTab({ profileId, database, collection, production, readOnly = true, onSetReadOnly, onOpenShell }: Props) {
+  const [writing, setWriting] = useState<
+    | { kind: "insert"; initial: string }
+    | { kind: "edit"; original: string }
+    | { kind: "remove"; original: string }
+    | { kind: "many"; many: "delete" | "update" }
+    | { kind: "import" }
+    | null
+  >(null);
   const [section, setSection] = useState<Section>("documents");
   const [filterText, setFilterText] = useState("");
   const [sortText, setSortText] = useState("");
@@ -271,12 +290,13 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
         <span className="chip chip-plain">
           <Icon name="table" size={13} /> {database}.{collection}
         </span>
-        <span
-          className="chip chip-plain"
-          title={t("Hyrax solo lee en esta versión. MongoDB no tiene solo lectura por sesión: la protección real es un usuario con el rol read.")}
-        >
-          <Icon name="lock" size={12} /> {t("Solo lectura")}
-        </span>
+        {onSetReadOnly ? (
+          <ModeChip readOnly={readOnly} production={production} database={database} onSet={onSetReadOnly} onError={setError} />
+        ) : (
+          <span className="chip chip-plain">
+            <Icon name="lock" size={12} /> {t("Solo lectura")}
+          </span>
+        )}
         <span className="spacer" />
         {onOpenShell && (
           <button
@@ -285,6 +305,22 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
           >
             <Icon name="terminal" size={13} /> {t("Shell")}
           </button>
+        )}
+        {section === "documents" && !readOnly && (
+          <>
+            <button onClick={() => setWriting({ kind: "insert", initial: "{\n  \n}" })} title={t("Inserta un documento nuevo")}>
+              <Icon name="plus" size={13} /> {t("Insertar")}
+            </button>
+            <button onClick={() => setWriting({ kind: "import" })} title={t("Importa NDJSON, JSON o CSV")}>
+              <Icon name="upload" size={13} /> {t("Importar…")}
+            </button>
+            <button onClick={() => setWriting({ kind: "many", many: "update" })} title={t("Actualiza todos los documentos del filtro")}>
+              <Icon name="edit" size={13} /> {t("Actualizar filtrados…")}
+            </button>
+            <button className="danger" onClick={() => setWriting({ kind: "many", many: "delete" })} title={t("Elimina todos los documentos del filtro")}>
+              <Icon name="trash" size={13} /> {t("Eliminar filtrados…")}
+            </button>
+          </>
         )}
         {section === "documents" && (
           <button onClick={() => void copyAsShell()} title={t("Copia la consulta aplicada como orden de mongosh")}>
@@ -302,7 +338,9 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
       </div>
 
       {section === "schema" && <MongoSchemaView profileId={profileId} database={database} collection={collection} />}
-      {section === "indexes" && <MongoIndexesView profileId={profileId} database={database} collection={collection} />}
+      {section === "indexes" && (
+        <MongoIndexesView profileId={profileId} database={database} collection={collection} production={production} readOnly={readOnly} />
+      )}
       {section === "explain" && (
         <MongoExplainView
           profileId={profileId}
@@ -470,6 +508,19 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
                 </button>
               </div>
               <span className="spacer" />
+              {!readOnly && (
+                <>
+                  <button className="small" onClick={() => setWriting({ kind: "edit", original: JSON.stringify(viewed) })}>
+                    <Icon name="edit" size={12} /> {t("Editar")}
+                  </button>
+                  <button className="small" onClick={() => setWriting({ kind: "insert", initial: JSON.stringify(withoutId(viewed), null, 2) })} title={t("Inserta una copia con un _id nuevo")}>
+                    <Icon name="copy" size={12} /> {t("Duplicar")}
+                  </button>
+                  <button className="small danger" onClick={() => setWriting({ kind: "remove", original: JSON.stringify(viewed) })}>
+                    <Icon name="trash" size={12} /> {t("Eliminar")}
+                  </button>
+                </>
+              )}
               <button
                 className="small"
                 onClick={() =>
@@ -506,6 +557,22 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
       </div>
         </>
       )}
+      {writing &&
+        (() => {
+          const target = { profileId, database, collection, production };
+          const done = (message: string) => {
+            setWriting(null);
+            setNotice(message);
+            setReloadKey((k) => k + 1);
+          };
+          const close = () => setWriting(null);
+          if (writing.kind === "insert") return <DocumentDialog target={target} original={null} initial={writing.initial} onDone={done} onClose={close} />;
+          if (writing.kind === "edit")
+            return <DocumentDialog target={target} original={writing.original} initial={formatJson(JSON.parse(writing.original) as Doc)} onDone={done} onClose={close} />;
+          if (writing.kind === "remove") return <DeleteDocumentDialog target={target} original={writing.original} onDone={done} onClose={close} />;
+          if (writing.kind === "many") return <ManyDialog target={target} kind={writing.many} filter={applied.filter} onDone={done} onClose={close} />;
+          return <ImportDialog target={target} onDone={done} onClose={close} />;
+        })()}
     </div>
   );
 }

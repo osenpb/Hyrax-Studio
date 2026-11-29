@@ -53,7 +53,7 @@ impl Kind {
     fn open_filter(self) -> (&'static str, &'static [&'static str]) {
         match self {
             Kind::Sql => ("Scripts SQL", &["sql", "txt"]),
-            Kind::Data => ("CSV, TSV y JSON", &["csv", "tsv", "txt", "json"]),
+            Kind::Data => ("CSV, TSV, JSON y NDJSON", &["csv", "tsv", "txt", "json", "ndjson", "jsonl"]),
         }
     }
 }

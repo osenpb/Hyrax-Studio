@@ -425,6 +425,32 @@ export interface MongoCollectionStats {
   capped: boolean;
 }
 
+export interface MongoManyPreview {
+  matching: number;
+  sample: string[];
+}
+
+export interface MongoIndexSpec {
+  keys: string;
+  name: string | null;
+  unique: boolean;
+  sparse: boolean;
+  ttlSeconds: number | null;
+  partialFilter: string | null;
+}
+
+export type MongoImportFormat = "ndjson" | "json" | "csv";
+
+export interface MongoImportReport {
+  total: number;
+  inserted: number;
+  new: number;
+  duplicates: number;
+  errors: string[];
+  sample: string[];
+  dryRun: boolean;
+}
+
 export interface MongoConnectInfo {
   version: string;
   readOnly: boolean;
@@ -486,6 +512,45 @@ export const api = {
     invoke<MongoCollectionStats>("mongo_collection_stats", { id, database, collection }),
   mongoShell: (id: string, database: string, input: string) =>
     invoke<MongoShellOutput>("mongo_shell", { id, database, input }),
+  mongoSetReadOnly: (id: string, enabled: boolean, confirm: string | undefined, database: string) =>
+    invoke<boolean>("mongo_set_read_only", { id, enabled, confirm: confirm ?? null, database }),
+  mongoInsert: (id: string, database: string, collection: string, documents: string[], confirm: string) =>
+    invoke<string>("mongo_insert", { id, database, collection, documents, confirm }),
+  mongoReplace: (id: string, database: string, collection: string, original: string, replacement: string, confirm: string) =>
+    invoke<string>("mongo_replace", { id, database, collection, original, replacement, confirm }),
+  mongoDelete: (id: string, database: string, collection: string, original: string, confirm: string) =>
+    invoke<string>("mongo_delete", { id, database, collection, original, confirm }),
+  mongoPreviewMany: (id: string, database: string, collection: string, filter: string) =>
+    invoke<MongoManyPreview>("mongo_preview_many", { id, database, collection, filter }),
+  mongoDeleteMany: (id: string, database: string, collection: string, filter: string, expected: number, confirm: string, confirmAll: string) =>
+    invoke<string>("mongo_delete_many", { id, database, collection, filter, expected, confirm, confirmAll }),
+  mongoUpdateMany: (
+    id: string,
+    database: string,
+    collection: string,
+    filter: string,
+    update: string,
+    expected: number,
+    confirm: string,
+    confirmAll: string,
+  ) => invoke<string>("mongo_update_many", { id, database, collection, filter, update, expected, confirm, confirmAll }),
+  mongoDropCollection: (id: string, database: string, collection: string, confirm: string, confirmDatabase: string) =>
+    invoke<string>("mongo_drop_collection", { id, database, collection, confirm, confirmDatabase }),
+  mongoDropDatabase: (id: string, database: string, confirm: string) => invoke<string>("mongo_drop_database", { id, database, confirm }),
+  mongoCreateIndex: (id: string, database: string, collection: string, spec: MongoIndexSpec, confirm: string) =>
+    invoke<string>("mongo_create_index", { id, database, collection, spec, confirm }),
+  mongoDropIndex: (id: string, database: string, collection: string, name: string, confirm: string) =>
+    invoke<string>("mongo_drop_index", { id, database, collection, name, confirm }),
+  mongoImport: (
+    id: string,
+    database: string,
+    collection: string,
+    content: string,
+    format: MongoImportFormat,
+    detectTypes: boolean,
+    dryRun: boolean,
+    confirm: string,
+  ) => invoke<MongoImportReport>("mongo_import", { id, database, collection, content, format, detectTypes, dryRun, confirm }),
   mongoCreateCollection: (id: string, database: string, name: string, confirm: string) =>
     invoke<string>("mongo_create_collection", { id, database, name, confirm }),
   mongoCount: (id: string, database: string, collection: string, filter: string, timeoutMs = 0) =>

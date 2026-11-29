@@ -121,6 +121,7 @@ export default function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ profile: ConnectionProfile | null; engine?: Engine } | null>(null);
+  const mongoTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const [mongoConnected, setMongoConnected] = useState<Record<string, MongoConnectInfo>>({});
   const [openRequest, setOpenRequest] = useState<{ id: string; n: number } | null>(null);
   const [toDelete, setToDelete] = useState<ConnectionProfile | null>(null);
@@ -253,6 +254,36 @@ export default function App() {
     ]);
     setActiveTab(id);
   };
+
+  /** Modo de escritura de una conexión de MongoDB (vuelve solo a lectura tras 10 minutos). */
+  const changeMongoReadOnly = async (profileId: string, database: string, enabled: boolean, confirm?: string) => {
+    const readOnly = await api.mongoSetReadOnly(profileId, enabled, confirm, database);
+    setMongoConnected((prev) => (profileId in prev ? { ...prev, [profileId]: { ...prev[profileId], readOnly } } : prev));
+  };
+
+  useEffect(() => {
+    const timers = mongoTimers.current;
+    for (const key of Object.keys(timers)) {
+      if (!(key in mongoConnected) || mongoConnected[key].readOnly) {
+        clearTimeout(timers[key]);
+        delete timers[key];
+      }
+    }
+    for (const [key, info] of Object.entries(mongoConnected)) {
+      if (!info.readOnly && !(key in timers)) {
+        timers[key] = setTimeout(() => {
+          delete timers[key];
+          api
+            .mongoSetReadOnly(key, true, undefined, "")
+            .then((readOnly) => {
+              setMongoConnected((prev) => (key in prev ? { ...prev, [key]: { ...prev[key], readOnly } } : prev));
+              setBanner(tr("La escritura se desactivó sola tras 10 minutos en {name}. La sesión volvió a solo lectura.", { name: nameOf(key) }));
+            })
+            .catch(() => undefined);
+        }, WRITE_WINDOW_MS);
+      }
+    }
+  }, [mongoConnected]);
 
   const changeReadOnly = async (key: string, enabled: boolean, confirm?: string) => {
     const readOnly = await api.setReadOnly(key, enabled, confirm);
@@ -992,6 +1023,8 @@ export default function App() {
                   database={t.database!}
                   collection={t.collection!}
                   production={isProduction(t.connId)}
+                  readOnly={mongoConnected[t.connId]?.readOnly ?? true}
+                  onSetReadOnly={(enabled, confirm) => changeMongoReadOnly(t.connId, t.database!, enabled, confirm)}
                   onOpenShell={(input) => openShell(t.connId, t.database, input)}
                 />
               ) : t.kind === "table" ? (

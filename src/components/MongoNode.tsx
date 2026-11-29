@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText, type ConnectionProfile, type MongoCollection, type MongoDatabase } from "../api";
 import { ActionButton, Row } from "./TreeRow";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
+import { DropMongoDialog } from "./MongoWriteDialogs";
 import CreateCollectionDialog, { type CreateCollectionRequest } from "./CreateCollectionDialog";
 import Icon from "./Icon";
 import { t } from "../i18n";
@@ -48,6 +49,7 @@ export default function MongoNode(props: Props) {
   const [collections, setCollections] = useState<Record<string, MongoCollection[] | { error: string }>>({});
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [creating, setCreating] = useState<CreateCollectionRequest | null>(null);
+  const [dropping, setDropping] = useState<{ database: string; collection: string | null } | null>(null);
 
   // admin, config y local son internas de MongoDB: se ocultan salvo que sean lo único que hay.
   const [showSystem, setShowSystem] = useState(false);
@@ -108,6 +110,39 @@ export default function MongoNode(props: Props) {
           label: t("Recargar colecciones"),
           icon: <Icon name="refresh" size={13} />,
           onClick: () => void loadCollections(database),
+        },
+        ...(SYSTEM_DATABASES.has(database)
+          ? []
+          : [
+              { key: "sep", label: "", separator: true },
+              {
+                key: "drop",
+                label: t("Eliminar base de datos…"),
+                icon: <Icon name="trash" size={13} />,
+                danger: true,
+                onClick: () => setDropping({ database, collection: null }),
+              },
+            ]),
+      ],
+    });
+  };
+
+  const collectionMenu = (e: React.MouseEvent, database: string, collection: string, kind: MongoCollection["kind"]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { key: "open", label: t("Ver documentos"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenCollection(id, database, collection, kind) },
+        { key: "shell", label: t("Abrir shell"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenShell(id, database) },
+        { key: "sep", label: "", separator: true },
+        {
+          key: "drop",
+          label: t("Eliminar colección…"),
+          icon: <Icon name="trash" size={13} />,
+          danger: true,
+          onClick: () => setDropping({ database, collection }),
         },
       ],
     });
@@ -241,6 +276,7 @@ export default function MongoNode(props: Props) {
                     iconClass={c.kind === "view" ? "ic-view" : "ic-table"}
                     title={c.kind === "collection" ? t("Doble clic para ver los documentos") : t("{kind} · doble clic para verlo", { kind: c.kind })}
                     onDoubleClick={() => props.onOpenCollection(id, db.name, c.name, c.kind)}
+                    onContextMenu={(e) => collectionMenu(e, db.name, c.name, c.kind)}
                     actions={
                       <ActionButton
                         title={t("Ver documentos")}
@@ -263,6 +299,19 @@ export default function MongoNode(props: Props) {
           }
           muted
           onClick={() => setShowSystem((v) => !v)}
+        />
+      )}
+      {dropping && (
+        <DropMongoDialog
+          target={{ profileId: id, database: dropping.database, collection: dropping.collection ?? "", production: profile.production }}
+          what={dropping.collection === null ? "database" : "collection"}
+          onClose={() => setDropping(null)}
+          onDone={async () => {
+            const { database, collection } = dropping;
+            setDropping(null);
+            if (collection === null) await loadDatabases();
+            else await loadCollections(database);
+          }}
         />
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
