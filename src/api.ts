@@ -274,6 +274,13 @@ export interface ImportResult {
   rolledBack: boolean;
 }
 
+export interface ScriptInfo {
+  name: string;
+  size: number;
+  /** Milisegundos desde 1970; 0 si no se conoce. */
+  modified: number;
+}
+
 export interface FileContent {
   path: string;
   name: string;
@@ -500,6 +507,12 @@ export const api = {
     invoke<FileContent | null>("save_text_file", { content, defaultName, path }),
   saveImageFile: (dataBase64: string, defaultName: string, extension: "svg" | "png") =>
     invoke<FileContent | null>("save_image_file", { dataBase64, defaultName, extension }),
+  getScriptsDir: () => invoke<string | null>("get_scripts_dir"),
+  chooseScriptsDir: () => invoke<string | null>("choose_scripts_dir"),
+  listScripts: () => invoke<ScriptInfo[]>("list_scripts"),
+  readScript: (name: string) => invoke<string>("read_script", { name }),
+  writeScript: (name: string, content: string, overwrite: boolean) => invoke<string>("write_script", { name, content, overwrite }),
+  deleteScript: (name: string) => invoke<void>("delete_script", { name }),
   listProfiles: () => invoke<ConnectionProfile[]>("list_profiles"),
   saveProfile: (profile: ConnectionProfile) => invoke<void>("save_profile", { profile }),
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),

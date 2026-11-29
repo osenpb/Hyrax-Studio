@@ -11,6 +11,7 @@ use crate::models::*;
 use crate::mongo;
 use crate::edit::{self, ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
+use crate::scripts;
 use crate::{db, dropping, export, import, profiles, schema, secrets};
 
 #[derive(Default)]
@@ -988,6 +989,52 @@ pub async fn save_image_file(
     extension: String,
 ) -> Result<Option<FileContent>, String> {
     files::save_image(&app, &approved, &data_base64, &default_name, &extension).await
+}
+
+/// Carpeta de scripts que el usuario eligió (si todavía existe).
+fn scripts_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    scripts::saved_dir(&config_dir(app)?).ok_or_else(|| "Todavía no hay una carpeta de scripts. Elige una.".to_string())
+}
+
+#[tauri::command]
+pub async fn get_scripts_dir(app: AppHandle) -> Result<Option<String>, String> {
+    Ok(scripts::saved_dir(&config_dir(&app)?).map(|d| d.to_string_lossy().into_owned()))
+}
+
+/// Abre el diálogo nativo para elegir la carpeta de scripts y la recuerda.
+#[tauri::command]
+pub async fn choose_scripts_dir(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let handle = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || handle.dialog().file().blocking_pick_folder())
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let dir = picked.into_path().map_err(|e| e.to_string())?;
+    scripts::set_dir(&config_dir(&app)?, &dir)?;
+    Ok(Some(dir.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub async fn list_scripts(app: AppHandle) -> Result<Vec<scripts::ScriptInfo>, String> {
+    scripts::list(&scripts_dir(&app)?).await
+}
+
+#[tauri::command]
+pub async fn read_script(app: AppHandle, name: String) -> Result<String, String> {
+    scripts::read(&scripts_dir(&app)?, &name).await
+}
+
+#[tauri::command]
+pub async fn write_script(app: AppHandle, name: String, content: String, overwrite: bool) -> Result<String, String> {
+    scripts::write(&scripts_dir(&app)?, &name, &content, overwrite).await
+}
+
+#[tauri::command]
+pub async fn delete_script(app: AppHandle, name: String) -> Result<(), String> {
+    scripts::delete(&scripts_dir(&app)?, &name).await
 }
 
 #[tauri::command]

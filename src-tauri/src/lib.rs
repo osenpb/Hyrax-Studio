@@ -14,6 +14,7 @@ mod profiles;
 mod review;
 mod schema;
 mod schema_diff;
+mod scripts;
 mod secrets;
 mod sqlscan;
 mod tunnel;
@@ -68,6 +69,12 @@ pub fn run() {
             commands::open_text_file,
             commands::save_text_file,
             commands::save_image_file,
+            commands::get_scripts_dir,
+            commands::choose_scripts_dir,
+            commands::list_scripts,
+            commands::read_script,
+            commands::write_script,
+            commands::delete_script,
             commands::mongo_connect,
             commands::mongo_disconnect,
             commands::mongo_list_databases,

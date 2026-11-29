@@ -36,6 +36,15 @@ const RULES: [string, string][] = [
   ["Formato de imagen no válido.", "Invalid image format."],
   ["La imagen no es válida.", "The image is not valid."],
   ["La imagen es demasiado grande para guardarla.", "The image is too large to save."],
+  // --- carpeta de scripts ---
+  ["El nombre del script no es válido.", "The script name is not valid."],
+  ["Ya existe un script con ese nombre.", "A script with that name already exists."],
+  ["El script no existe.", "The script does not exist."],
+  ["El script pesa {} MB y el máximo es {} MB.", "The script weighs {1} MB and the maximum is {2} MB."],
+  ["Todavía no hay una carpeta de scripts. Elige una.", "There is no scripts folder yet. Choose one."],
+  ["No se pudo guardar la carpeta de scripts: {}", "Could not save the scripts folder: {1}"],
+  ["No se pudo leer la carpeta de scripts: {}", "Could not read the scripts folder: {1}"],
+  ["No se pudo borrar el script: {}", "Could not delete the script: {1}"],
   // --- almacén de credenciales ---
   ["No se pudo acceder al almacén de credenciales del sistema: {}", "Could not access the system credential store: {1}"],
   ["No se pudo guardar la contraseña en el almacén del sistema: {}", "Could not save the password in the system store: {1}"],
