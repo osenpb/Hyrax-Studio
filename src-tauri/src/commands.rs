@@ -546,17 +546,16 @@ pub async fn set_read_only(
     enabled: bool,
     confirm: Option<String>,
 ) -> Result<bool, String> {
-    let session = session(&state, &id).await?;
+    let engine = relational(&state, &id).await?;
     if !enabled {
-        db::check_write_unlock(session.production, &session.database, confirm.as_deref())?;
+        db::check_write_unlock(engine.is_production(), engine.database_name(), confirm.as_deref())?;
     }
-    db::apply_mode(&session, enabled).await
+    engine.set_read_only(enabled).await
 }
 
 #[tauri::command]
 pub async fn cancel_query(state: State<'_, Sessions>, id: String) -> Result<(), String> {
-    let session = session(&state, &id).await?;
-    db::cancel(&session).await
+    relational(&state, &id).await?.cancel().await
 }
 
 #[tauri::command]

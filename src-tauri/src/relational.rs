@@ -62,6 +62,16 @@ pub trait RelationalEngine: Send + Sync {
     fn dialect(&self) -> &dyn Dialect;
     /// Para recuperar el tipo concreto: las comparaciones solo valen entre sesiones del mismo motor.
     fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
+    /// ¿Es una conexión marcada como producción? La confirmación escrita vive en la capa común, no en el motor.
+    fn is_production(&self) -> bool;
+    /// Nombre de la base abierta; en producción es lo que hay que escribir para confirmar.
+    fn database_name(&self) -> &str;
+    /// Cancela la consulta en curso de esta sesión.
+    async fn cancel(&self) -> Result<(), String>;
+    /// Cambia entre solo lectura y escritura según el mecanismo del motor (en PostgreSQL, la transacción de la
+    /// sesión; en otros, un guardarraíl de la aplicación) y devuelve el modo que quedó. Quien llama ya validó la
+    /// confirmación de producción.
+    async fn set_read_only(&self, enabled: bool) -> Result<bool, String>;
     /// Bases de datos del servidor.
     async fn list_databases(&self) -> Result<Vec<String>, String>;
     /// Esquemas de la base abierta (en motores sin esquemas, uno solo).

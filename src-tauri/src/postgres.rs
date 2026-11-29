@@ -52,6 +52,22 @@ impl RelationalEngine for Session {
         self
     }
 
+    fn is_production(&self) -> bool {
+        self.production
+    }
+
+    fn database_name(&self) -> &str {
+        &self.database
+    }
+
+    async fn cancel(&self) -> Result<(), String> {
+        db::cancel(self).await
+    }
+
+    async fn set_read_only(&self, enabled: bool) -> Result<bool, String> {
+        db::apply_mode(self, enabled).await
+    }
+
     async fn list_databases(&self) -> Result<Vec<String>, String> {
         let _gate = self.gate.read().await;
         db::list_databases(&self.client).await
