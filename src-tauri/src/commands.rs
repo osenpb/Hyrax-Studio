@@ -9,7 +9,7 @@ use crate::models::*;
 use crate::mongo;
 use crate::edit::{ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
-use crate::relational::{RelationalEngine, TableRef};
+use crate::relational::{Operations, RelationalEngine, TableRef};
 use crate::scripts;
 use crate::sessions::Sessions;
 use crate::tablecmp;
@@ -78,6 +78,12 @@ async fn session(state: &State<'_, Sessions>, id: &str) -> Result<Arc<Session>, 
 /// La sesión de una base vista como motor relacional: las pantallas relacionales no necesitan saber cuál es.
 async fn relational(state: &State<'_, Sessions>, id: &str) -> Result<Arc<dyn RelationalEngine>, String> {
     let session: Arc<dyn RelationalEngine> = session(state, id).await?;
+    Ok(session)
+}
+
+/// La sesión de una base vista con la capacidad de operaciones del servidor.
+async fn operations(state: &State<'_, Sessions>, id: &str) -> Result<Arc<dyn Operations>, String> {
+    let session: Arc<dyn Operations> = session(state, id).await?;
     Ok(session)
 }
 
@@ -750,9 +756,7 @@ pub async fn er_graph(
 /// Vista de operaciones (sesiones, bloqueos, estadísticas, roles…). Son consultas fijas de solo lectura.
 #[tauri::command]
 pub async fn ops_view(state: State<'_, Sessions>, id: String, view: String) -> Result<ResultSet, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    crate::ops::view(&session, &view).await
+    operations(&state, &id).await?.ops_view(&view).await
 }
 
 /// Cancela la consulta de una sesión del servidor (`terminate = false`) o la termina (`true`).
@@ -764,9 +768,7 @@ pub async fn ops_signal(
     terminate: bool,
     confirm: String,
 ) -> Result<(), String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    crate::ops::signal(&session, pid, terminate, &confirm).await
+    operations(&state, &id).await?.ops_signal(pid, terminate, &confirm).await
 }
 
 #[tauri::command]

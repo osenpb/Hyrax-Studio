@@ -14,7 +14,7 @@ use crate::edit::{ApplyResult, ChangeSet};
 use crate::er::ErGraph;
 use crate::models::{
     ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ImportResult, ObjectRef, QueryOutput, RelationInfo,
-    SchemaInfo, SortKey, TablePage, TableStructure,
+    ResultSet, SchemaInfo, SortKey, TablePage, TableStructure,
 };
 use crate::review::Finding;
 use crate::schema_diff::Comparison;
@@ -156,6 +156,17 @@ pub trait RelationalEngine: Send + Sync {
         cascade: bool,
         confirm: &str,
     ) -> Result<String, String>;
+}
+
+/// Capacidad `operations`: monitor del servidor (sesiones, bloqueos, estadísticas, roles). Es un trait aparte porque
+/// no todos los motores relacionales lo tienen (SQLite no tiene servidor): un motor sin esta capacidad no lo implementa
+/// en vez de devolver «no soportado» desde `RelationalEngine`.
+#[async_trait]
+pub trait Operations: Send + Sync {
+    /// Una vista fija de solo lectura (`sessions`, `blocking`, `locks`, `tables`, `indexes`, `databases`, `roles`…).
+    async fn ops_view(&self, view: &str) -> Result<ResultSet, String>;
+    /// Cancela la consulta de una sesión del servidor o la termina; en producción pide el nombre de la base.
+    async fn ops_signal(&self, pid: i32, terminate: bool, confirm: &str) -> Result<(), String>;
 }
 
 #[cfg(test)]

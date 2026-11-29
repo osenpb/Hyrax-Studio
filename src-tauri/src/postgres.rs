@@ -13,13 +13,26 @@ use crate::edit::{ApplyResult, ChangeSet};
 use crate::er::ErGraph;
 use crate::models::{
     ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ImportResult, ObjectRef, QueryOutput, RelationInfo,
-    SchemaInfo, SortKey, TablePage, TableStructure,
+    ResultSet, SchemaInfo, SortKey, TablePage, TableStructure,
 };
 use crate::review::Finding;
 use crate::schema_diff::Comparison;
 use crate::tablecmp::{self, TableDiff};
-use crate::relational::{Dialect, RelationalEngine, TableRef, POSTGRES};
-use crate::{dropping, edit, er, export, import, review, schema, schema_diff};
+use crate::relational::{Dialect, Operations, RelationalEngine, TableRef, POSTGRES};
+use crate::{dropping, edit, er, export, import, ops, review, schema, schema_diff};
+
+#[async_trait]
+impl Operations for Session {
+    async fn ops_view(&self, view: &str) -> Result<ResultSet, String> {
+        let _gate = self.gate.read().await;
+        ops::view(self, view).await
+    }
+
+    async fn ops_signal(&self, pid: i32, terminate: bool, confirm: &str) -> Result<(), String> {
+        let _gate = self.gate.read().await;
+        ops::signal(self, pid, terminate, confirm).await
+    }
+}
 
 /// La otra sesión de una comparación, si es de PostgreSQL.
 fn same_engine(other: Arc<dyn RelationalEngine>) -> Result<Arc<Session>, String> {
