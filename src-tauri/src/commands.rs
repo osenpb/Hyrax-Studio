@@ -618,7 +618,7 @@ pub async fn list_columns(
 ) -> Result<Vec<ColumnInfo>, String> {
     let session = session(&state, &id).await?;
     let _gate = session.gate.read().await;
-    db::list_columns(&session.client, &schema, &table).await
+    edit::columns_with_view_keys(&session.client, &schema, &table).await
 }
 
 #[tauri::command]

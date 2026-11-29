@@ -293,10 +293,31 @@ pub async fn load_editable_columns(session: &Session, schema: &str, table: &str)
         .first()
         .map(|r| r.get(0))
         .ok_or_else(|| "La tabla no existe.".to_string())?;
-    if kind != "r" && kind != "p" {
-        return Err("Solo se pueden editar tablas, no vistas ni tablas foráneas.".to_string());
+    if kind != "r" && kind != "p" && kind != "v" {
+        return Err("Solo se pueden editar tablas y vistas actualizables, no tablas foráneas ni otros objetos.".to_string());
     }
-    db::list_columns(&session.client, schema, table).await
+    let columns = columns_with_view_keys(&session.client, schema, table).await?;
+    if kind == "v" && !columns.iter().any(|c| c.is_primary_key) {
+        return Err(
+            "La vista no se puede editar: debe ser actualizable de forma automática (una sola tabla, sin agrupar) y mostrar la clave primaria de su tabla base."
+                .to_string(),
+        );
+    }
+    Ok(columns)
+}
+
+/// Columnas de una tabla o vista. En una vista actualizable, las columnas que forman la clave primaria de su tabla
+/// base se marcan como clave: así se puede editar por ellas como en una tabla.
+pub async fn columns_with_view_keys(client: &tokio_postgres::Client, schema: &str, table: &str) -> Result<Vec<ColumnInfo>, String> {
+    let mut columns = db::list_columns(client, schema, table).await?;
+    if !columns.iter().any(|c| c.is_primary_key) {
+        if let Some(keys) = crate::viewkeys::resolve(client, schema, table).await? {
+            for column in columns.iter_mut().filter(|c| keys.contains(&c.name)) {
+                column.is_primary_key = true;
+            }
+        }
+    }
+    Ok(columns)
 }
 
 pub async fn preview_changes(
@@ -717,7 +738,7 @@ mod write_tests {
              CREATE TABLE hyrax_edit_pairs (a int, b text, note text, PRIMARY KEY (a, b)); \
              INSERT INTO hyrax_edit_pairs VALUES (1,'x','one'), (1,'y','two'); \
              CREATE TABLE hyrax_edit_nopk (x int); INSERT INTO hyrax_edit_nopk VALUES (1),(1); \
-             CREATE VIEW hyrax_edit_view AS SELECT * FROM hyrax_edit_pairs",
+             CREATE VIEW hyrax_edit_view AS SELECT a, count(*) AS n FROM hyrax_edit_pairs GROUP BY a",
         )
         .await;
 
@@ -747,12 +768,79 @@ mod write_tests {
             ..ChangeSet::default()
         };
         let error = apply_changes(&session, "public", "hyrax_edit_view", &on_view).await.unwrap_err();
-        assert!(error.contains("Solo se pueden editar tablas"), "{error}");
+        assert!(error.contains("La vista no se puede editar"), "{error}");
 
         let on_system = apply_changes(&session, "pg_catalog", "pg_class", &on_view).await.unwrap_err();
         assert!(on_system.contains("sistema"), "{on_system}");
 
         run(&session, "DROP VIEW hyrax_edit_view; DROP TABLE hyrax_edit_pairs; DROP TABLE hyrax_edit_nopk").await;
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn edits_through_updatable_views_by_the_base_table_key() {
+        let session = db::connect(&profile(false)).await.unwrap();
+        run(
+            &session,
+            "DROP SCHEMA IF EXISTS hyrax_vw CASCADE; CREATE SCHEMA hyrax_vw;              CREATE TABLE hyrax_vw.t (tenant int, id int, name text NOT NULL DEFAULT 'sin nombre', price numeric(10,2), active boolean DEFAULT true, PRIMARY KEY (tenant, id));              INSERT INTO hyrax_vw.t VALUES (1, 1, 'a', 1.50, true), (1, 2, 'b', 2.50, true), (2, 1, 'c', 3.50, false);              CREATE VIEW hyrax_vw.v_alias AS SELECT t.id AS ident, t.tenant AS org, t.name AS title, (t.price * 2) AS double_price, t.price FROM hyrax_vw.t WHERE t.active;              CREATE VIEW hyrax_vw.v_nokey AS SELECT name, price FROM hyrax_vw.t;              CREATE VIEW hyrax_vw.v_partial AS SELECT id, name FROM hyrax_vw.t;              CREATE TABLE hyrax_vw.u (id int PRIMARY KEY, t_id int);              CREATE VIEW hyrax_vw.v_join AS SELECT t.id, t.tenant, u.t_id FROM hyrax_vw.t JOIN hyrax_vw.u ON u.t_id = t.id;              CREATE VIEW hyrax_vw.v_agg AS SELECT tenant, id, count(*) AS n FROM hyrax_vw.t GROUP BY tenant, id;              CREATE VIEW hyrax_vw.v_nested AS SELECT * FROM hyrax_vw.v_alias;              CREATE MATERIALIZED VIEW hyrax_vw.m AS SELECT * FROM hyrax_vw.t",
+        )
+        .await;
+
+        // la clave de la tabla base sale marcada, con los nombres que tiene en la vista
+        let columns = columns_with_view_keys(&session.client, "hyrax_vw", "v_alias").await.unwrap();
+        let keys: Vec<&str> = columns.iter().filter(|c| c.is_primary_key).map(|c| c.name.as_str()).collect();
+        assert_eq!(keys, ["ident", "org"]);
+        for refused in ["v_nokey", "v_partial", "v_join", "v_agg", "m"] {
+            let columns = columns_with_view_keys(&session.client, "hyrax_vw", refused).await.unwrap();
+            assert!(columns.iter().all(|c| !c.is_primary_key), "{refused} no debería tener clave");
+        }
+
+        let changes = ChangeSet {
+            updates: vec![RowUpdate {
+                pk: pk(&[("ident", "2"), ("org", "1")]),
+                original: set(&[("title", Some("b"))]),
+                set: set(&[("title", Some("B editado"))]),
+            }],
+            inserts: vec![RowInsert {
+                values: [
+                    ("ident".to_string(), InsertValue::Value { value: "9".into() }),
+                    ("org".to_string(), InsertValue::Value { value: "1".into() }),
+                    ("price".to_string(), InsertValue::Value { value: "7.00".into() }),
+                ]
+                .into_iter()
+                .collect(),
+            }],
+            deletes: vec![RowDelete { pk: pk(&[("ident", "1"), ("org", "1")]) }],
+        };
+        let sql = preview_changes(&session, "hyrax_vw", "v_alias", &changes).await.unwrap();
+        assert!(sql[0].starts_with("UPDATE \"hyrax_vw\".\"v_alias\" SET"), "{sql:?}");
+        let result = apply_changes(&session, "hyrax_vw", "v_alias", &changes).await.unwrap();
+        assert_eq!((result.updated, result.inserted, result.deleted), (1, 1, 1));
+        assert_eq!(
+            value(&session, "SELECT string_agg(tenant || ':' || id || ':' || name || ':' || coalesce(price::text, '-'), ',' ORDER BY tenant, id) FROM hyrax_vw.t")
+                .await
+                .as_deref(),
+            Some("1:2:B editado:2.50,1:9:sin nombre:7.00,2:1:c:3.50")
+        );
+
+        // una columna calculada no se puede cambiar: PostgreSQL lo rechaza y no se aplica nada
+        let computed = ChangeSet {
+            updates: vec![RowUpdate {
+                pk: pk(&[("ident", "9"), ("org", "1")]),
+                original: set(&[("double_price", Some("14.00"))]),
+                set: set(&[("double_price", Some("1"))]),
+            }],
+            ..ChangeSet::default()
+        };
+        let error = apply_changes(&session, "hyrax_vw", "v_alias", &computed).await.unwrap_err();
+        assert!(error.contains("No se aplicó ningún cambio"), "{error}");
+
+        // las vistas sin clave expuesta, con join, agrupadas, materializadas o sobre otra vista no se editan
+        for refused in ["v_nokey", "v_partial", "v_join", "v_agg", "v_nested", "m"] {
+            let error = apply_changes(&session, "hyrax_vw", refused, &changes).await.unwrap_err();
+            assert!(error.contains("no se puede editar") || error.contains("Solo se pueden editar"), "{refused}: {error}");
+        }
+        run(&session, "DROP SCHEMA hyrax_vw CASCADE").await;
     }
 
     #[tokio::test]

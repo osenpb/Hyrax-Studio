@@ -121,7 +121,11 @@ const RULES: [string, string][] = [
   ["La fila ya no existe. Actualiza la tabla.", "The row no longer exists. Refresh the table."],
   ["Las tablas del sistema no se pueden editar.", "System tables cannot be edited."],
   ["La tabla no existe.", "The table does not exist."],
-  ["Solo se pueden editar tablas, no vistas ni tablas foráneas.", "Only tables can be edited, not views or foreign tables."],
+  ["Solo se pueden editar tablas y vistas actualizables, no tablas foráneas ni otros objetos.", "Only tables and updatable views can be edited, not foreign tables or other objects."],
+  [
+    "La vista no se puede editar: debe ser actualizable de forma automática (una sola tabla, sin agrupar) y mostrar la clave primaria de su tabla base.",
+    "The view cannot be edited: it must be automatically updatable (a single table, no grouping) and show the primary key of its base table.",
+  ],
   ["La sesión está en modo solo lectura. Habilita la escritura para aplicar cambios.", "The session is read-only. Enable writing to apply changes."],
   ["Cambio {} de {}: {} No se aplicó ningún cambio.", "Change {1} of {2}: {3} No change was applied."],
   ["Cambio {} de {}: {}\nNo se aplicó ningún cambio.", "Change {1} of {2}: {3}\nNo change was applied."],

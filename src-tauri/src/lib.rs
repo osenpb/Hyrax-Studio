@@ -19,6 +19,7 @@ mod tablecmp;
 mod secrets;
 mod sqlscan;
 mod tunnel;
+mod viewkeys;
 #[cfg(test)]
 mod testing;
 
