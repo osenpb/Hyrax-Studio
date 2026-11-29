@@ -1,6 +1,6 @@
 # Plan: MongoDB support
 
-Status: **phases M0 and M1 done** (2026-11-11): MongoDB connections can be created, tested and explored read-only; query and analysis (M2) is next. This document fixes the scope, the technical decisions, the phases and the risks.
+Status: **phases M0 to M3 done** (M3 on 2026-11-28); M4 is partly done. MongoDB connections can be created, tested, explored, queried and, with the write mode on, edited. This document fixes the scope, the technical decisions, the phases and the risks.
 
 Goal: Hyrax Studio can connect to MongoDB and cover the everyday essentials (browse, query, review and fix documents) with the same safety rules it already has for PostgreSQL: read-only by default, production marked with confirmation, credentials in the system store, and the operation shown before it is applied.
 
@@ -133,14 +133,19 @@ Each phase ends with something usable, automated tests and a check in the real a
 - ✅ Export of every document matching the applied query to JSON, NDJSON and CSV, streamed with a cap of 1,000,000; **Copy as mongosh**; shell templates.
 - M2 is complete.
 
-**M3 — Safe writing (L)**
-- Insert, edit and delete documents with preview and concurrency control.
-- Import NDJSON/JSON/CSV with a dry run (count).
-- Drop a collection or database with confirmation; create an index.
+**M3 — Safe writing (L) — ✅ done (2026-11-28)**
+- ✅ **Write mode**: a chip in the collection tab (same as PostgreSQL's). Writing is off by default and enabling it lasts **10 minutes**, then the session goes back to read-only by itself (the backend enforces the window as well as the interface). On a production connection, enabling it needs the database name typed, and **every write operation repeats that confirmation**, validated in the backend.
+- ✅ **Insert** a document (extended JSON, so BSON types are kept; without `_id` MongoDB creates one) and **duplicate** one. **Edit** replaces the whole document and uses the original document as the filter (`replaceOne`), so if someone else changed it since it was loaded nothing is applied. The `_id` cannot be changed. **Delete** one document works the same way (`deleteOne` with the original as the filter).
+- ✅ **Bulk changes** on the filter in use: *Update filtered…* (operator documents only: `$set`, `$inc`, `$unset`…, no pipelines or replacements) and *Delete filtered…*. A **preview** counts the matching documents and shows a sample first; the operation carries that count and is refused if the number changed meanwhile. Without a filter the collection name must be typed.
+- ✅ **Import** NDJSON, JSON (object or array) or CSV (header row; optional detection of numbers, booleans and empty values). A **dry run** counts what would be inserted and how many documents repeat an `_id` (already in the collection or inside the file); those are skipped and the rest is inserted unordered in batches of 1,000. There is no transaction (a standalone server has none), so the dry run is the guard. Up to 1,000,000 documents and 64 MB per file.
+- ✅ **Indexes**: create (keys, name, unique, sparse, TTL, partial filter) and drop from the Indexes section (the `_id` index cannot be dropped).
+- ✅ **Drop** a collection (its name typed; in production also the database) or a database (its name typed; `admin`, `local` and `config` are refused) from the tree.
+- Same validation as reads: `$where`, `$function`, `$accumulator`, `$out` and `$merge` are rejected anywhere in a written document, filter or update. Tested with unit tests and an ignored integration test (`writes_against_a_real_server`) against a disposable `mongod` 8.0.
 
-**M4 — Advanced connection and wrap-up (M)**
-- SSH tunnel to Mongo, X.509/AWS authentication if needed.
-- Mongo-specific security review, `cargo audit`, up-to-date documentation and README, installer test.
+**M4 — Advanced connection and wrap-up (M) — partly done**
+- ✅ Mongo-specific security review (see `SECURITY-REVIEW.md`, update of 2026-11-28), `cargo audit`, documentation updated.
+- ⬜ SSH tunnel to Mongo (needs the tunnel to forward to each replica-set host) and X.509/AWS authentication: not needed so far, left out on purpose (also tied to stage 14).
+- ⬜ Installer test on a clean machine.
 
 Recommended order: M0 → M1 → M2 → M3 → M4, releasing each one. M1 already lets you look at a real database safely.
 
