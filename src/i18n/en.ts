@@ -438,6 +438,8 @@ export const en: Record<string, string> = {
   "Plan de ejecución": "Execution plan",
   "Ctrl+Enter ejecuta la sentencia del cursor · Ctrl+Mayús+Enter ejecuta todo": "Ctrl+Enter runs the statement at the cursor · Ctrl+Shift+Enter runs everything",
   "Arrastra para cambiar la altura del editor": "Drag to resize the editor",
+  "Cambiar el ancho de {name}": "Resize column {name}",
+  "Arrastra para cambiar el ancho · doble clic: ajustar al contenido": "Drag to resize · double-click: fit to content",
   "Ejecutar todo": "Run all",
   "Explicar": "Explain",
   "Analizar": "Analyze",

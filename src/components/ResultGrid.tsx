@@ -39,7 +39,26 @@ interface Props {
   onFollow?: (rowIndex: number, column: string) => void;
 }
 
-const NUMERIC = /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
+export const MIN_COL_WIDTH = 50;
+export const MAX_COL_WIDTH = 1600;
+const FIT_MAX = 700;
+
+export function clampWidth(w: number): number {
+  return Math.min(MAX_COL_WIDTH, Math.max(MIN_COL_WIDTH, Math.round(w)));
+}
+
+/** Ancho que cabe al contenido de una columna (cabecera y valores, con un tope de caracteres). */
+export function fitWidth(result: ResultSet, col: number, cap: number): number {
+  let longest = (result.columns[col]?.length ?? 0) + 4;
+  for (const row of result.rows) {
+    const v = row[col];
+    const length = v === null ? 4 : Math.min(v.length, 60);
+    if (length > longest) longest = length;
+  }
+  return Math.min(cap, Math.max(70, Math.round(longest * 7.4) + 28));
+}
+
+const NUMERIC =/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
 
 function cellClass(value: string | null, selected: boolean, dirty: boolean): string {
   const classes: string[] = [];
@@ -196,6 +215,7 @@ export default function ResultGrid({
   const [copied, setCopied] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ row: number; col: number } | null>(null);
   const [formRow, setFormRow] = useState<number | null>(null);
+  const [sizes, setSizes] = useState<number[] | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -228,18 +248,52 @@ export default function ResultGrid({
 
   const widths = useMemo(() => {
     if (!virtual) return null;
-    return result.columns.map((name, c) => {
-      let longest = name.length + 4;
-      for (const row of result.rows) {
-        const v = row[c];
-        const length = v === null ? 4 : Math.min(v.length, 60);
-        if (length > longest) longest = length;
-      }
-      return Math.min(440, Math.max(70, Math.round(longest * 7.4) + 28));
-    });
+    return result.columns.map((_, c) => fitWidth(result, c, 440));
   }, [result, virtual]);
 
   useEffect(() => () => clearTimeout(timer.current), []);
+
+  // Anchos elegidos con el tirador; se reinician al cambiar de resultado.
+  useEffect(() => setSizes(null), [result]);
+  const headRow = useRef<HTMLTableRowElement>(null);
+  const effective = sizes ?? widths;
+
+  const currentWidths = (): number[] => {
+    if (effective) return [...effective];
+    const ths = headRow.current ? Array.from(headRow.current.querySelectorAll("th")).slice(1) : [];
+    return result.columns.map((_, i) => Math.round(ths[i]?.getBoundingClientRect().width || 120));
+  };
+
+  const startColumnResize = (index: number, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const base = currentWidths();
+    const startX = e.clientX;
+    const startWidth = base[index];
+    setSizes(base);
+    const move = (ev: MouseEvent) =>
+      setSizes((prev) => {
+        const next = [...(prev ?? base)];
+        next[index] = clampWidth(startWidth + ev.clientX - startX);
+        return next;
+      });
+    const stop = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", stop);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", stop);
+  };
+
+  const fitColumn = (index: number, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const next = currentWidths();
+    next[index] = fitWidth(result, index, FIT_MAX);
+    setSizes(next);
+  };
 
   const cell = selected ? result.rows[selected.row]?.[selected.col] : undefined;
   const column = selected ? result.columns[selected.col] : undefined;
@@ -348,23 +402,23 @@ export default function ResultGrid({
       )}
       <div className="grid-scroll" ref={scroller} onScroll={virtual ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}>
         <table
-          className={"grid" + (virtual ? " virtual" : "")}
+          className={"grid" + (virtual ? " virtual" : "") + (sizes ? " sized" : "")}
           style={
-            widths
-              ? { tableLayout: "fixed", width: ROWNUM_WIDTH + widths.reduce((a, b) => a + b, 0) }
+            effective
+              ? { tableLayout: "fixed", width: ROWNUM_WIDTH + effective.reduce((a, b) => a + b, 0) }
               : undefined
           }
         >
-          {widths && (
+          {effective && (
             <colgroup>
               <col style={{ width: ROWNUM_WIDTH }} />
-              {widths.map((w, i) => (
+              {effective.map((w, i) => (
                 <col key={i} style={{ width: w }} />
               ))}
             </colgroup>
           )}
           <thead>
-            <tr>
+            <tr ref={headRow}>
               <th className="rownum">#</th>
               {result.columns.map((name, i) => {
                 const position = sorts?.findIndex((s) => s.column === name) ?? -1;
@@ -384,6 +438,15 @@ export default function ResultGrid({
                         {sorts!.length > 1 && <sup>{position + 1}</sup>}
                       </span>
                     )}
+                    <span
+                      className="col-resizer"
+                      role="separator"
+                      aria-label={t("Cambiar el ancho de {name}", { name })}
+                      title={t("Arrastra para cambiar el ancho · doble clic: ajustar al contenido")}
+                      onMouseDown={(e) => startColumnResize(i, e)}
+                      onDoubleClick={(e) => fitColumn(i, e)}
+                      onClick={(e) => e.stopPropagation()}
+                    />
                   </th>
                 );
               })}

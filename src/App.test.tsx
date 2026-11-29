@@ -1607,6 +1607,42 @@ describe("etapa 11: datos avanzados", () => {
     expect(document.querySelectorAll("tbody tr").length).toBe(50);
     expect(document.querySelector(".spacer-row")).toBeNull();
   });
+
+  it("el tirador de la cabecera estira la columna y el doble clic la ajusta al contenido", async () => {
+    const { default: ResultGrid } = await import("./components/ResultGrid");
+    const make = (v: string) => ({
+      columns: ["id", "texto"],
+      rows: [["1", v]],
+      totalRows: 1,
+      truncated: false,
+      totalIsLowerBound: false,
+      affected: null,
+    });
+    const { rerender } = render(<ResultGrid result={make("corto")} />);
+    const handles = () => document.querySelectorAll<HTMLElement>(".col-resizer");
+    const widthOf = (i: number) => document.querySelectorAll<HTMLElement>("colgroup col")[i + 1].style.width;
+    expect(document.querySelector("colgroup")).toBeNull();
+
+    fireEvent.mouseDown(handles()[1], { clientX: 100 });
+    fireEvent.mouseMove(window, { clientX: 300 });
+    fireEvent.mouseUp(window);
+    expect(widthOf(1)).toBe("320px");
+    expect(document.querySelector(".grid.sized")).not.toBeNull();
+
+    fireEvent.doubleClick(handles()[1]);
+    expect(widthOf(1)).toBe("95px");
+
+    // Otro resultado reinicia los anchos.
+    rerender(<ResultGrid result={make("otro")} />);
+    expect(document.querySelector("colgroup")).toBeNull();
+  });
+
+  it("el ancho de una columna nunca baja del mínimo", async () => {
+    const { clampWidth, MIN_COL_WIDTH, MAX_COL_WIDTH } = await import("./components/ResultGrid");
+    expect(clampWidth(-20)).toBe(MIN_COL_WIDTH);
+    expect(clampWidth(99999)).toBe(MAX_COL_WIDTH);
+    expect(clampWidth(200.4)).toBe(200);
+  });
 });
 
 describe("menú contextual y eliminar", () => {
