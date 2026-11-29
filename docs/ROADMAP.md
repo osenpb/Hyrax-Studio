@@ -66,7 +66,8 @@ Scope to cover:
 Design and the nine steps are in [MULTI-ENGINE.md](MULTI-ENGINE.md).
 
 - ✅ **Step 1 (2026-11-29):** engine categories and capabilities (Rust is the single source, sent to the interface through `engine_catalog`), an interface registry, a category step in the new-connection dialog and a sidebar grouped by category and then by engine. No behaviour change in the backend.
-- ⬜ Steps 2 to 9: one session map, the relational contract, SQLite, the document contract, Redis, MySQL/MariaDB, SQL Server and cloud connection methods.
+- ✅ **Step 2 (2026-11-29):** one session map (`sessions.rs`) instead of one per engine; no change in commands or keys.
+- ⬜ Steps 3 to 9: the relational contract, SQLite, the document contract, Redis, MySQL/MariaDB, SQL Server and cloud connection methods.
 
 ## Interface language
 
