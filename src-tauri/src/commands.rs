@@ -247,7 +247,7 @@ pub async fn mongo_connect(
 
 #[tauri::command]
 pub async fn mongo_disconnect(state: State<'_, Sessions>, id: String) -> Result<(), String> {
-    state.remove(&id);
+    state.remove_typed::<mongo::MongoSession>(&id);
     Ok(())
 }
 

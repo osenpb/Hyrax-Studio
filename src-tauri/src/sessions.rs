@@ -73,6 +73,15 @@ impl Sessions {
         drop(old);
     }
 
+    /// Cierra la sesión de `id` solo si es del tipo pedido: un comando de un motor no debe cerrar la de otro.
+    pub fn remove_typed<T: Engine>(&self, id: &str) {
+        let mut map = self.map.lock().unwrap();
+        let same = map.get(id).cloned().is_some_and(|e| e.into_any().downcast::<T>().is_ok());
+        let old = if same { map.remove(id) } else { None };
+        drop(map);
+        drop(old);
+    }
+
     pub fn clear(&self) {
         let old = std::mem::take(&mut *self.map.lock().unwrap());
         drop(old);
@@ -185,6 +194,23 @@ mod tests {
         assert!(sessions.get::<Fake>("b").is_some());
         sessions.clear();
         assert!(sessions.get::<Fake>("b").is_none());
+    }
+
+    #[test]
+    fn closing_by_type_never_closes_another_engine() {
+        struct Other;
+        impl Engine for Other {
+            fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+                self
+            }
+        }
+        let sessions = Sessions::default();
+        sessions.insert("x", Arc::new(Fake));
+        sessions.remove_typed::<Other>("x");
+        assert!(sessions.get::<Fake>("x").is_some());
+        sessions.remove_typed::<Fake>("x");
+        assert!(sessions.get::<Fake>("x").is_none());
+        sessions.remove_typed::<Fake>("x");
     }
 
     #[test]
