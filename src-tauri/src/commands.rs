@@ -9,7 +9,7 @@ use crate::models::*;
 use crate::mongo;
 use crate::edit::{ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
-use crate::relational::RelationalEngine;
+use crate::relational::{RelationalEngine, TableRef};
 use crate::scripts;
 use crate::sessions::Sessions;
 use crate::tablecmp;
@@ -720,15 +720,9 @@ pub async fn schema_compare(
     target_id: String,
     target_schema: String,
 ) -> Result<crate::schema_diff::Comparison, String> {
-    let source = session(&state, &source_id).await?;
-    if source_id == target_id {
-        let _gate = source.gate.read().await;
-        return crate::schema_diff::compare(&source.client, &source_schema, &source.client, &target_schema, true).await;
-    }
-    let target = session(&state, &target_id).await?;
-    let _g1 = source.gate.read().await;
-    let _g2 = target.gate.read().await;
-    crate::schema_diff::compare(&source.client, &source_schema, &target.client, &target_schema, false).await
+    let source = relational(&state, &source_id).await?;
+    let target = relational(&state, &target_id).await?;
+    source.compare_schema(&source_schema, target, &target_schema).await
 }
 
 /// Revisión de diseño: malas prácticas en un esquema (o en todos los de usuario con `schema = None`).
@@ -974,16 +968,12 @@ pub async fn compare_tables(
     key_columns: Vec<String>,
     max_rows: u32,
 ) -> Result<tablecmp::TableDiff, String> {
-    let a = session(&state, &source_id).await?;
-    let b = session(&state, &target_id).await?;
-    // las puertas se toman siempre en el mismo orden para que dos comparaciones a la vez no se bloqueen entre sí
-    let same = Arc::ptr_eq(&a, &b);
-    let (first, second) = if Arc::as_ptr(&a) <= Arc::as_ptr(&b) { (&a, &b) } else { (&b, &a) };
-    let _g1 = first.gate.write().await;
-    let _g2 = if same { None } else { Some(second.gate.write().await) };
-    tablecmp::compare(
-        tablecmp::Target { session: &a, schema: &source_schema, table: &source_table },
-        tablecmp::Target { session: &b, schema: &target_schema, table: &target_table },
+    let a = relational(&state, &source_id).await?;
+    let b = relational(&state, &target_id).await?;
+    a.compare_tables(
+        TableRef { schema: &source_schema, table: &source_table },
+        b,
+        TableRef { schema: &target_schema, table: &target_table },
         &key_columns,
         max_rows as usize,
     )

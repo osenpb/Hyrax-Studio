@@ -5,6 +5,9 @@
 //! implementa en su adaptador (`postgres.rs`); lo que solo existe en un motor se queda en el adaptador.
 //! Regla del paso: **mover, no reescribir**; el contrato es la forma y SQLite (paso 4) puede cambiarla.
 
+use std::any::Any;
+use std::sync::Arc;
+
 use async_trait::async_trait;
 
 use crate::edit::{ApplyResult, ChangeSet};
@@ -14,6 +17,8 @@ use crate::models::{
     SchemaInfo, SortKey, TablePage, TableStructure,
 };
 use crate::review::Finding;
+use crate::schema_diff::Comparison;
+use crate::tablecmp::TableDiff;
 
 /// Diferencias pequeñas de sintaxis entre motores relacionales (Strategy dentro del adaptador).
 pub trait Dialect: Send + Sync {
@@ -42,12 +47,21 @@ impl Dialect for PostgresDialect {
 
 pub static POSTGRES: PostgresDialect = PostgresDialect;
 
+/// Una tabla dentro de un esquema.
+#[derive(Clone, Copy, Debug)]
+pub struct TableRef<'a> {
+    pub schema: &'a str,
+    pub table: &'a str,
+}
+
 /// Lo que cualquier motor relacional responde sobre su catálogo: qué bases, esquemas, relaciones y columnas hay.
 /// Cada método toma por dentro lo que su motor necesite para no intercalar operaciones (en PostgreSQL, el cerrojo
 /// de la sesión).
 #[async_trait]
 pub trait RelationalEngine: Send + Sync {
     fn dialect(&self) -> &dyn Dialect;
+    /// Para recuperar el tipo concreto: las comparaciones solo valen entre sesiones del mismo motor.
+    fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
     /// Bases de datos del servidor.
     async fn list_databases(&self) -> Result<Vec<String>, String>;
     /// Esquemas de la base abierta (en motores sin esquemas, uno solo).
@@ -69,6 +83,25 @@ pub trait RelationalEngine: Send + Sync {
     async fn er_graph(&self, schema: &str, table: Option<&str>, depth: u8) -> Result<ErGraph, String>;
     /// Revisión de diseño: malas prácticas de un esquema, o de todos los de usuario con `None`.
     async fn design_review(&self, schema: Option<&str>) -> Result<Vec<Finding>, String>;
+
+    /// Cambios que hay que aplicar al esquema de `other` para que quede como `schema` de esta sesión. Solo lee.
+    /// Solo vale entre dos sesiones del mismo motor (el DDL de cada motor es distinto).
+    async fn compare_schema(
+        self: Arc<Self>,
+        schema: &str,
+        other: Arc<dyn RelationalEngine>,
+        other_schema: &str,
+    ) -> Result<Comparison, String>;
+    /// Compara dos tablas completas emparejando las filas por `key_columns`. Solo lee, también entre dos sesiones
+    /// del mismo motor.
+    async fn compare_tables(
+        self: Arc<Self>,
+        table: TableRef<'_>,
+        other: Arc<dyn RelationalEngine>,
+        other_table: TableRef<'_>,
+        key_columns: &[String],
+        max_rows: usize,
+    ) -> Result<TableDiff, String>;
 
     /// Una página de una tabla, con filtros y orden; incluye la estimación de filas si no hay filtros.
     async fn table_page(

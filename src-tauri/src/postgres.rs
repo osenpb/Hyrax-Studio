@@ -3,6 +3,9 @@
 //! Los métodos solo toman el cerrojo de la sesión y llaman al código que ya existía (`db`, `schema`, `edit`);
 //! no reescriben nada (paso 3 de `docs/MULTI-ENGINE.md`).
 
+use std::any::Any;
+use std::sync::Arc;
+
 use async_trait::async_trait;
 
 use crate::db::{self, Session};
@@ -13,13 +16,27 @@ use crate::models::{
     SchemaInfo, SortKey, TablePage, TableStructure,
 };
 use crate::review::Finding;
-use crate::relational::{Dialect, RelationalEngine, POSTGRES};
-use crate::{dropping, edit, er, export, import, review, schema};
+use crate::schema_diff::Comparison;
+use crate::tablecmp::{self, TableDiff};
+use crate::relational::{Dialect, RelationalEngine, TableRef, POSTGRES};
+use crate::{dropping, edit, er, export, import, review, schema, schema_diff};
+
+/// La otra sesión de una comparación, si es de PostgreSQL.
+fn same_engine(other: Arc<dyn RelationalEngine>) -> Result<Arc<Session>, String> {
+    other
+        .into_any()
+        .downcast::<Session>()
+        .map_err(|_| "Solo se puede comparar entre conexiones del mismo motor.".to_string())
+}
 
 #[async_trait]
 impl RelationalEngine for Session {
     fn dialect(&self) -> &dyn Dialect {
         &POSTGRES
+    }
+
+    fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+        self
     }
 
     async fn list_databases(&self) -> Result<Vec<String>, String> {
@@ -75,6 +92,45 @@ impl RelationalEngine for Session {
     async fn design_review(&self, schema: Option<&str>) -> Result<Vec<Finding>, String> {
         let _gate = self.gate.read().await;
         review::review(&self.client, schema).await
+    }
+
+    async fn compare_schema(
+        self: Arc<Self>,
+        schema: &str,
+        other: Arc<dyn RelationalEngine>,
+        other_schema: &str,
+    ) -> Result<Comparison, String> {
+        let target = same_engine(other)?;
+        if Arc::ptr_eq(&self, &target) {
+            let _gate = self.gate.read().await;
+            return schema_diff::compare(&self.client, schema, &self.client, other_schema, true).await;
+        }
+        let _g1 = self.gate.read().await;
+        let _g2 = target.gate.read().await;
+        schema_diff::compare(&self.client, schema, &target.client, other_schema, false).await
+    }
+
+    async fn compare_tables(
+        self: Arc<Self>,
+        table: TableRef<'_>,
+        other: Arc<dyn RelationalEngine>,
+        other_table: TableRef<'_>,
+        key_columns: &[String],
+        max_rows: usize,
+    ) -> Result<TableDiff, String> {
+        let b = same_engine(other)?;
+        // las puertas se toman siempre en el mismo orden para que dos comparaciones a la vez no se bloqueen entre sí
+        let same = Arc::ptr_eq(&self, &b);
+        let (first, second) = if Arc::as_ptr(&self) <= Arc::as_ptr(&b) { (&self, &b) } else { (&b, &self) };
+        let _g1 = first.gate.write().await;
+        let _g2 = if same { None } else { Some(second.gate.write().await) };
+        tablecmp::compare(
+            tablecmp::Target { session: &self, schema: table.schema, table: table.table },
+            tablecmp::Target { session: &b, schema: other_table.schema, table: other_table.table },
+            key_columns,
+            max_rows,
+        )
+        .await
     }
 
     async fn table_page(

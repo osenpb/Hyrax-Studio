@@ -10,6 +10,7 @@ const RULES: [string, string][] = [
   // --- sesiones y conexiones ---
   ["La conexión se cerró. Vuelve a conectarte.", "The connection was closed. Connect again."],
   ["La conexión no está abierta.", "The connection is not open."],
+  ["Solo se puede comparar entre conexiones del mismo motor.", "Comparisons only work between connections of the same engine."],
   ["La conexión de MongoDB no está abierta. Vuelve a conectarte.", "The MongoDB connection is not open. Connect again."],
   ["La conexión no es de MongoDB.", "The connection is not a MongoDB one."],
   ["Conexión no encontrada", "Connection not found"],
