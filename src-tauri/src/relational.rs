@@ -1,6 +1,13 @@
 //! Familia relacional (`docs/MULTI-ENGINE.md`, paso 3): lo que comparten los motores relacionales.
 //!
-//! Aquí vive el dialecto: las diferencias pequeñas de sintaxis entre motores. Regla del paso: **mover, no reescribir**.
+//! Aquí viven el dialecto (las diferencias pequeñas de sintaxis) y el contrato `RelationalEngine`: lo que un motor
+//! debe saber contestar para que las pantallas relacionales funcionen sin saber de qué motor son. Cada motor lo
+//! implementa en su adaptador (`postgres.rs`); lo que solo existe en un motor se queda en el adaptador.
+//! Regla del paso: **mover, no reescribir**; el contrato es la forma y SQLite (paso 4) puede cambiarla.
+
+use async_trait::async_trait;
+
+use crate::models::{ColumnInfo, CompletionTable, ObjectRef, RelationInfo, SchemaInfo};
 
 /// Diferencias pequeñas de sintaxis entre motores relacionales (Strategy dentro del adaptador).
 pub trait Dialect: Send + Sync {
@@ -28,6 +35,25 @@ impl Dialect for PostgresDialect {
 }
 
 pub static POSTGRES: PostgresDialect = PostgresDialect;
+
+/// Lo que cualquier motor relacional responde sobre su catálogo: qué bases, esquemas, relaciones y columnas hay.
+/// Cada método toma por dentro lo que su motor necesite para no intercalar operaciones (en PostgreSQL, el cerrojo
+/// de la sesión).
+#[async_trait]
+pub trait RelationalEngine: Send + Sync {
+    fn dialect(&self) -> &dyn Dialect;
+    /// Bases de datos del servidor.
+    async fn list_databases(&self) -> Result<Vec<String>, String>;
+    /// Esquemas de la base abierta (en motores sin esquemas, uno solo).
+    async fn list_schemas(&self) -> Result<Vec<SchemaInfo>, String>;
+    async fn list_relations(&self, schema: &str) -> Result<Vec<RelationInfo>, String>;
+    /// Columnas de una tabla o vista, con las claves que permiten editarla.
+    async fn columns(&self, schema: &str, table: &str) -> Result<Vec<ColumnInfo>, String>;
+    /// Tablas y columnas para el autocompletado.
+    async fn completion_schema(&self) -> Result<Vec<CompletionTable>, String>;
+    /// Objetos de la base para «Ir a objeto».
+    async fn search_objects(&self) -> Result<Vec<ObjectRef>, String>;
+}
 
 #[cfg(test)]
 mod tests {

@@ -9,6 +9,7 @@ use crate::models::*;
 use crate::mongo;
 use crate::edit::{self, ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
+use crate::relational::RelationalEngine;
 use crate::scripts;
 use crate::sessions::Sessions;
 use crate::tablecmp;
@@ -71,6 +72,12 @@ async fn session(state: &State<'_, Sessions>, id: &str) -> Result<Arc<Session>, 
     }
     let session = found.ok_or_else(|| "La conexión no está abierta.".to_string())?;
     db::enforce_write_window(&session).await;
+    Ok(session)
+}
+
+/// La sesión de una base vista como motor relacional: las pantallas relacionales no necesitan saber cuál es.
+async fn relational(state: &State<'_, Sessions>, id: &str) -> Result<Arc<dyn RelationalEngine>, String> {
+    let session: Arc<dyn RelationalEngine> = session(state, id).await?;
     Ok(session)
 }
 
@@ -548,9 +555,7 @@ pub async fn cancel_query(state: State<'_, Sessions>, id: String) -> Result<(), 
 
 #[tauri::command]
 pub async fn list_databases(state: State<'_, Sessions>, id: String) -> Result<Vec<String>, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    db::list_databases(&session.client).await
+    relational(&state, &id).await?.list_databases().await
 }
 
 #[tauri::command]
@@ -558,16 +563,12 @@ pub async fn completion_schema(
     state: State<'_, Sessions>,
     id: String,
 ) -> Result<Vec<CompletionTable>, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    db::completion_schema(&session.client).await
+    relational(&state, &id).await?.completion_schema().await
 }
 
 #[tauri::command]
 pub async fn list_schemas(state: State<'_, Sessions>, id: String) -> Result<Vec<SchemaInfo>, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    db::list_schemas(&session.client).await
+    relational(&state, &id).await?.list_schemas().await
 }
 
 #[tauri::command]
@@ -576,9 +577,7 @@ pub async fn list_relations(
     id: String,
     schema: String,
 ) -> Result<Vec<RelationInfo>, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    db::list_relations(&session.client, &schema).await
+    relational(&state, &id).await?.list_relations(&schema).await
 }
 
 #[tauri::command]
@@ -588,9 +587,7 @@ pub async fn list_columns(
     schema: String,
     table: String,
 ) -> Result<Vec<ColumnInfo>, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    edit::columns_with_view_keys(&session.client, &schema, &table).await
+    relational(&state, &id).await?.columns(&schema, &table).await
 }
 
 #[tauri::command]
@@ -660,7 +657,8 @@ pub async fn export_table(
     let session = session(&state, &id).await?;
     let _gate = session.gate.read().await;
     let sql = db::table_select_sql(&schema, &table, &filters, &order, None)?;
-    let label = format!("{}.{}", db::quote_ident(&schema), db::quote_ident(&table));
+    let dialect = RelationalEngine::dialect(&*session);
+    let label = format!("{}.{}", dialect.quote_ident(&schema), dialect.quote_ident(&table));
     let rows = export::export_query(&session, &sql, format, &path, &label).await?;
     Ok(ExportResult { rows })
 }
@@ -708,9 +706,7 @@ pub async fn apply_changes(
 
 #[tauri::command]
 pub async fn search_objects(state: State<'_, Sessions>, id: String) -> Result<Vec<ObjectRef>, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.read().await;
-    schema::search_objects(&session.client).await
+    relational(&state, &id).await?.search_objects().await
 }
 
 /// Tablas y vistas de una base de la conexión, para buscar entre todas las bases. Si la base ya tiene sesión abierta

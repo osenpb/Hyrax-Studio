@@ -11,6 +11,7 @@ mod import;
 mod models;
 mod mongo;
 mod ops;
+mod postgres;
 mod profiles;
 mod relational;
 mod review;
