@@ -21,6 +21,7 @@ import SqlTab from "./components/SqlTab";
 import DdlView from "./components/DdlView";
 import Palette, { type PaletteItem } from "./components/Palette";
 import CompareDialog, { type Pin } from "./components/CompareDialog";
+import TableCompareDialog, { type TableRef } from "./components/TableCompareDialog";
 import ResetDialog from "./components/ResetDialog";
 import StartScreen from "./components/StartScreen";
 import SettingsDialog from "./components/SettingsDialog";
@@ -140,6 +141,7 @@ export default function App() {
   const [objectsStatus, setObjectsStatus] = useState<string | null>(null);
   const [pins, setPins] = useState<Pin[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [tableCompare, setTableCompare] = useState<TableRef | null>(null);
   const [schemaDiffDialog, setSchemaDiffDialog] = useState<{ id: string; schema: string } | "empty" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const sqlCounter = useRef(0);
@@ -820,6 +822,7 @@ export default function App() {
         onOpenDiagram={openDiagram}
         onOpenReview={openReview}
         onCompareSchema={(connId, schema) => setSchemaDiffDialog({ id: connId, schema })}
+        onCompareTable={(id, schema, table) => setTableCompare({ id, schema, table })}
         onSetReadOnly={changeReadOnly}
         onObjectDropped={(connId, schema, name) =>
           closeTabsWhere(
@@ -1097,6 +1100,13 @@ export default function App() {
             openSchemaCompare(req);
           }}
           onClose={() => setSchemaDiffDialog(null)}
+        />
+      )}
+      {tableCompare && (
+        <TableCompareDialog
+          source={tableCompare}
+          sessions={Object.keys(connected).map((key) => ({ key, label: nameOf(key) }))}
+          onClose={() => setTableCompare(null)}
         />
       )}
       {compareOpen && (

@@ -100,6 +100,7 @@ interface Props {
   onOpenReview: (connId: string, schema: string | null) => void;
   /** Abre el diálogo para comparar este esquema con otro. */
   onCompareSchema: (connId: string, schema: string) => void;
+  onCompareTable: (connId: string, schema: string, table: string) => void;
   onOpenTable: (connId: string, schema: string, table: string) => void;
   onOpenDdl: (connId: string, schema: string, name: string, kind: ObjectKind) => void;
   onSetReadOnly: (key: string, enabled: boolean, confirm?: string) => Promise<void>;
@@ -533,6 +534,9 @@ export default function Sidebar(props: Props) {
               { key: "ddl", label: t("Ver DDL"), icon: <Icon name="code" size={13} />, onClick: () => props.onOpenDdl(id, schema, rel.name, rel.kind) },
               ...(rel.kind === "table"
                 ? [{ key: "er", label: t("Diagrama ER de esta tabla"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema, rel.name) }]
+                : []),
+              ...(rel.kind === "table" || rel.kind === "view" || rel.kind === "matview"
+                ? [{ key: "cmp", label: t("Comparar con otra tabla…"), icon: <Icon name="compare" size={13} />, onClick: () => props.onCompareTable(id, schema, rel.name) }]
                 : []),
               {
                 key: "select",

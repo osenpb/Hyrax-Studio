@@ -274,6 +274,25 @@ export interface ImportResult {
   rolledBack: boolean;
 }
 
+export interface TableDiffRow {
+  kind: "added" | "removed" | "changed";
+  a: (string | null)[] | null;
+  b: (string | null)[] | null;
+  changed: number[];
+}
+
+export interface TableDiff {
+  columns: string[];
+  rows: TableDiffRow[];
+  counts: { added: number; removed: number; changed: number; same: number };
+  onlyInA: string[];
+  onlyInB: string[];
+  duplicateKeys: number;
+  truncated: boolean;
+  scannedA: number;
+  scannedB: number;
+}
+
 export interface ScriptInfo {
   name: string;
   size: number;
@@ -507,6 +526,17 @@ export const api = {
     invoke<FileContent | null>("save_text_file", { content, defaultName, path }),
   saveImageFile: (dataBase64: string, defaultName: string, extension: "svg" | "png") =>
     invoke<FileContent | null>("save_image_file", { dataBase64, defaultName, extension }),
+  compareTables: (
+    sourceId: string,
+    sourceSchema: string,
+    sourceTable: string,
+    targetId: string,
+    targetSchema: string,
+    targetTable: string,
+    keyColumns: string[],
+    maxRows: number,
+  ) =>
+    invoke<TableDiff>("compare_tables", { sourceId, sourceSchema, sourceTable, targetId, targetSchema, targetTable, keyColumns, maxRows }),
   getScriptsDir: () => invoke<string | null>("get_scripts_dir"),
   chooseScriptsDir: () => invoke<string | null>("choose_scripts_dir"),
   listScripts: () => invoke<ScriptInfo[]>("list_scripts"),

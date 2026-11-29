@@ -19,6 +19,7 @@ let dropError: string | null = null;
 let profilesCleared = false;
 let withMongoProfile = false;
 let productionMongo = false;
+let extraTable = false;
 let mongoConnectError = "";
 let mongoFindError = "";
 let mongoSystemDbs = false;
@@ -241,7 +242,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         ];
       case "list_relations":
         return args.id === "p1::erp_db"
-          ? [{ name: "orders", kind: "table" }]
+          ? [{ name: "orders", kind: "table" }, ...(extraTable ? [{ name: "customers", kind: "table" }] : [])]
           : [];
       case "list_columns":
         return [
@@ -297,6 +298,21 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "drop_database":
         if (dropError) throw dropError;
         return `DROP DATABASE "${String(args.database)}"`;
+      case "compare_tables":
+        return {
+          columns: ["id", "total"],
+          rows: [
+            { kind: "changed", a: ["2", "10"], b: ["2", "99"], changed: [1] },
+            { kind: "added", a: null, b: ["5", "1"], changed: [] },
+          ],
+          counts: { added: 1, removed: 0, changed: 1, same: 7 },
+          onlyInA: ["meta"],
+          onlyInB: [],
+          duplicateKeys: 0,
+          truncated: false,
+          scannedA: 8,
+          scannedB: 9,
+        };
       case "import_rows":
         if (importError) throw importError;
         return { inserted: (args.rows as unknown[]).length, rolledBack: args.dryRun === true };
@@ -321,6 +337,7 @@ beforeEach(() => {
   profilesCleared = false;
   withMongoProfile = false;
   productionMongo = false;
+  extraTable = false;
   mongoConnectError = "";
   mongoFindError = "";
   mongoSystemDbs = false;
@@ -1614,6 +1631,7 @@ describe("menú contextual y eliminar", () => {
       "Abrir datos",
       "Ver DDL",
       "Diagrama ER de esta tabla",
+      "Comparar con otra tabla…",
       "Nueva consulta SELECT",
       "Copiar nombre",
       "Eliminar tabla…",
@@ -1621,6 +1639,30 @@ describe("menú contextual y eliminar", () => {
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("«Comparar con otra tabla…» compara las tablas completas con la clave primaria por defecto", async () => {
+    extraTable = true;
+    const user = userEvent.setup();
+    render(<App />);
+    fireEvent.contextMenu(await showOrders(user));
+    await user.click(await screen.findByRole("menuitem", { name: /Comparar con otra tabla/ }));
+
+    const cmp = await screen.findByRole("dialog", { name: "Comparar tablas completas" });
+    // la clave por defecto es la primaria de la tabla de origen
+    const id = await within(cmp).findByRole("checkbox", { name: "id" });
+    await waitFor(() => expect((id as HTMLInputElement).checked).toBe(true));
+    expect((within(cmp).getByRole("checkbox", { name: "total" }) as HTMLInputElement).checked).toBe(false);
+    // origen y destino son la misma tabla hasta que se elija otra
+    expect(within(cmp).getByRole("button", { name: /Comparar$/ })).toHaveProperty("disabled", true);
+    await waitFor(() => expect((within(cmp).getAllByRole("combobox")[2] as HTMLSelectElement).options.length).toBeGreaterThan(1));
+    await user.selectOptions(within(cmp).getAllByRole("combobox")[2], "customers");
+    await user.click(within(cmp).getByRole("button", { name: /Comparar$/ }));
+
+    expect(await within(cmp).findByText(/Filas leídas: 8 en A y 9 en B/)).toBeTruthy();
+    expect(within(cmp).getByText(/meta \(solo A\)/)).toBeTruthy();
+    const call = calls.find((c) => c.cmd === "compare_tables");
+    expect(call?.args).toMatchObject({ sourceSchema: "public", sourceTable: "orders", targetTable: "customers", keyColumns: ["id"] });
   });
 
   it("«Nueva consulta SELECT» abre un editor con la consulta lista", async () => {
@@ -2638,6 +2680,7 @@ describe("interfaz en inglés: PostgreSQL", () => {
       "Open data",
       "View DDL",
       "ER diagram of this table",
+      "Compare with another table…",
       "New SELECT query",
       "Copy name",
       "Drop table…",
