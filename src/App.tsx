@@ -35,6 +35,7 @@ import SchemaCompareTab from "./components/SchemaCompareTab";
 import { markRecent } from "./recent";
 import Icon, { type IconName } from "./components/Icon";
 import { clearHistory } from "./history";
+import { clearPositionsOf } from "./erPositions";
 import { rank } from "./fuzzy";
 
 interface Tab {
@@ -422,6 +423,7 @@ export default function App() {
     const id = toDelete.id;
     await api.deleteProfile(id).catch((e) => setBanner(errorText(e)));
     clearHistory(id);
+    clearPositionsOf(id);
     forgetSessions(id);
     closeTabsOf(id);
     setToDelete(null);
