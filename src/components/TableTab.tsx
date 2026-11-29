@@ -226,7 +226,9 @@ export default function TableTab({
     : !columns
       ? t("Cargando la estructura de la tabla…")
       : pkColumns.length === 0
-        ? t("La tabla no tiene clave primaria: no se puede editar de forma segura")
+        ? structure?.kind === "view"
+          ? t("La vista no es actualizable de forma automática o no muestra la clave primaria de su tabla base: no se puede editar")
+          : t("La tabla no tiene clave primaria: no se puede editar de forma segura")
         : null;
   const canEdit = editBlock === null && pkReady;
   const editing = editMode && canEdit;

@@ -144,6 +144,7 @@ export const en: Record<string, string> = {
   "Refrescar": "Refresh",
   "Ver documento": "View document",
   "Copiado": "Copied",
+  "La vista no es actualizable de forma automática o no muestra la clave primaria de su tabla base: no se puede editar": "The view is not automatically updatable or does not show the primary key of its base table: it cannot be edited",
   "Comparar con otra tabla…": "Compare with another table…",
   "Comparar tablas completas": "Compare full tables",
   "Lee las dos tablas enteras, ordenadas por la clave, y empareja las filas sin cargarlas en memoria: sirve para tablas de millones de filas. Solo se lee; los valores se comparan como texto.": "Reads both tables in full, ordered by the key, and matches the rows without loading them into memory: it works for tables with millions of rows. It only reads; values are compared as text.",
