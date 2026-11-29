@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type ErGraph, type ErRelation, type ErTable } from "../api";
 import { copyText } from "../clipboard";
+import { standaloneSvg, svgToPngBase64, textToBase64 } from "../diagramImage";
+import { loadPositions, positionsKey, savePositions } from "../erPositions";
 import { CORE_GROUP, groupTables, OTHER_GROUP, type Grouping } from "../erGroups";
 import {
   anchorRow,
@@ -99,6 +101,8 @@ export default function DiagramTab({ connId, schema: schema0, table: table0, pro
   const [hovered, setHovered] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [relayout, setRelayout] = useState(0);
+  const [exporting, setExporting] = useState<"svg" | "png" | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const fitted = useRef(false);
   const drag = useRef<
@@ -116,7 +120,6 @@ export default function DiagramTab({ connId, schema: schema0, table: table0, pro
       .then((g) => {
         if (cancelled) return;
         setGraph(g);
-        setMoved({});
         setSelected(null);
         fitted.current = false;
       })
@@ -198,14 +201,21 @@ export default function DiagramTab({ connId, schema: schema0, table: table0, pro
     fitted.current = true;
     fit();
   }, [graph, fit]);
+  // Posiciones movidas a mano: se recuperan las guardadas si el diagrama tiene la misma forma; si no, se parte del orden
+  // automático. Al cambiar la forma (columnas visibles, sentido o dominios) también se vuelve a encajar.
+  const storeKey = positionsKey(connId, schema, table);
+  const shape = { columns: columnMode, vertical, grouping };
+  const shapeSeen = useRef<string | null>(null);
   useEffect(() => {
-    if (graph) {
-      setMoved({});
-      fit();
-    }
-    // solo al cambiar la forma del diagrama: columnas visibles, dirección o dominios
+    if (!graph) return;
+    const id = `${columnMode}|${vertical}|${grouping}`;
+    const changed = shapeSeen.current !== null && shapeSeen.current !== id;
+    shapeSeen.current = id;
+    setMoved(loadPositions(storeKey, shape, new Set(graph.tables.map((tb) => tableKey(tb.schema, tb.name)))));
+    if (changed) fit();
+    // solo al cambiar el diagrama o su forma
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [columnMode, vertical, grouping]);
+  }, [graph, columnMode, vertical, grouping]);
 
   const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
     setView((v) => {
@@ -272,7 +282,9 @@ export default function DiagramTab({ connId, schema: schema0, table: table0, pro
     }
   };
   const endDrag = () => {
+    const d = drag.current;
     drag.current = null;
+    if (d?.kind === "node" && d.moved) setMoved((m) => (savePositions(storeKey, shape, m), m));
   };
 
   const relations = graph?.relations ?? [];
@@ -288,13 +300,37 @@ export default function DiagramTab({ connId, schema: schema0, table: table0, pro
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const exportImage = async (format: "svg" | "png") => {
+    const svg = host.current?.querySelector<SVGSVGElement>("svg.er-svg");
+    const world = svg?.querySelector<SVGGElement>(":scope > g.er-world");
+    if (!svg || !world || !graph) return;
+    setError(null);
+    setSaved(null);
+    // se dibuja con todo el detalle aunque el zoom actual lo simplifique
+    setExporting(format);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    try {
+      const bb = world.getBBox();
+      const bg = getComputedStyle(host.current!).backgroundColor;
+      const image = standaloneSvg(world, { x: bb.x, y: bb.y, w: bb.width, h: bb.height }, bg && bg !== "rgba(0, 0, 0, 0)" ? bg : "#ffffff");
+      const data = format === "svg" ? textToBase64(image.svg) : await svgToPngBase64(image);
+      const name = `er-${(table ?? schema).replace(/[^\w.-]+/g, "_")}`;
+      const file = await api.saveImageFile(data, name, format);
+      if (file) setSaved(file.name);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setExporting(null);
+    }
+  };
+
   const nodeHue = (tbSchema: string, key: string) => {
     const g = domains?.of.get(key);
     const i = g !== undefined ? groupIndex.get(g) : undefined;
     return i !== undefined && g !== OTHER_GROUP ? groupHue(i) : schemaHue(tbSchema, schema);
   };
   const focus = selected ?? hovered;
-  const lod = view.k < 0.5;
+  const lod = view.k < 0.5 && !exporting;
 
   // minimapa: el mundo entero y el trozo que se ve
   const boxes = [...layout.nodes.keys()].map((k) => place(k)!).filter(Boolean);
@@ -382,6 +418,7 @@ export default function DiagramTab({ connId, schema: schema0, table: table0, pro
         <button
           onClick={() => {
             setMoved({});
+            savePositions(storeKey, shape, {});
             setRelayout((n) => n + 1);
           }}
           title={t("Vuelve a la disposición automática y encaja el diagrama")}
@@ -400,6 +437,13 @@ export default function DiagramTab({ connId, schema: schema0, table: table0, pro
         <button onClick={() => void copyMermaid()} disabled={!graph} title={t("Copia el diagrama como texto erDiagram de Mermaid")}>
           <Icon name="copy" size={13} /> {copied ? t("Copiado") : t("Copiar Mermaid")}
         </button>
+        <button onClick={() => void exportImage("svg")} disabled={!graph || exporting !== null} title={t("Guarda el diagrama como imagen vectorial")}>
+          <Icon name="download" size={13} /> SVG
+        </button>
+        <button onClick={() => void exportImage("png")} disabled={!graph || exporting !== null} title={t("Guarda el diagrama como imagen PNG")}>
+          <Icon name="download" size={13} /> PNG
+        </button>
+        {saved && <span className="chip chip-plain">{t("Guardado")}: {saved}</span>}
         <button onClick={() => setReload((r) => r + 1)} disabled={loading}>
           <Icon name="refresh" size={13} /> {t("Refrescar")}
         </button>
@@ -435,7 +479,7 @@ export default function DiagramTab({ connId, schema: schema0, table: table0, pro
           role="img"
           aria-label={t("Diagrama entidad-relación")}
         >
-          <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+          <g className="er-world" transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
             {layout.boxes.map((g, i) => (
               <g
                 key={g.id}
