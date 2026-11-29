@@ -13,7 +13,7 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { PostgreSQL, sql } from "@codemirror/lang-sql";
+import { keywordCompletionSource, PostgreSQL, schemaCompletionSource, type SQLNamespace } from "@codemirror/lang-sql";
 import {
   autocompletion,
   closeBrackets,
@@ -23,13 +23,14 @@ import {
   type CompletionSource,
 } from "@codemirror/autocomplete";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, LanguageSupport, bracketMatching, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 import type { ForeignKey, ObjectRef } from "../api";
 import { joinSuggestions } from "../joins";
 import { snippets } from "../snippets";
 import { getLang, useLang } from "../i18n";
 import { splitStatements, statementAt } from "../statements";
+import { clauseAt, keywordsFor } from "../sqlContext";
 
 export interface EditorExtras {
   functions: ObjectRef[];
@@ -177,6 +178,34 @@ const wordBefore = (ctx: Parameters<CompletionSource>[0]) => {
   return word;
 };
 
+/**
+ * Palabras clave del dialecto PostgreSQL con prioridad según la cláusula en la que está el cursor: tras `FROM` suben
+ * `JOIN` y `WHERE`, en un `WHERE` suben `AND`, `IN`, `LIKE`… Las que no encajan bajan, y solo aparecen al escribir
+ * al menos dos letras (o con Ctrl+Espacio), para que no estorben.
+ */
+const baseKeywords = keywordCompletionSource(PostgreSQL);
+const keywordSource: CompletionSource = (ctx) => {
+  const result = baseKeywords(ctx) as ReturnType<typeof baseKeywords> & { options: Completion[]; from: number };
+  if (!result || !("options" in result)) return result;
+  const doc = ctx.state.doc.toString();
+  const start = statementAt(doc, ctx.pos)?.from ?? 0;
+  const wanted = keywordsFor(clauseAt(doc.slice(start, result.from)));
+  if (wanted.size === 0) return result;
+  const typed = ctx.pos - result.from;
+  const options = result.options
+    .filter((o) => wanted.has(o.label.toLowerCase()) || typed >= 2 || ctx.explicit)
+    .map((o) => ({ ...o, boost: wanted.has(o.label.toLowerCase()) ? 20 : -10 }));
+  return { ...result, options };
+};
+
+/** El lenguaje SQL del editor: dialecto PostgreSQL, nombres del esquema y palabras clave según el contexto. */
+function sqlSupport(schema?: SQLNamespace): LanguageSupport {
+  return new LanguageSupport(PostgreSQL.language, [
+    PostgreSQL.language.data.of({ autocomplete: schemaCompletionSource({ dialect: PostgreSQL, schema, defaultSchema: "public" }) }),
+    PostgreSQL.language.data.of({ autocomplete: keywordSource }),
+  ]);
+}
+
 const snippetSource: CompletionSource = (ctx) => {
   const word = wordBefore(ctx);
   if (!word || (word.from === word.to && !ctx.explicit)) return null;
@@ -308,7 +337,7 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
           search({ top: true }),
           highlightSelectionMatches(),
           autocompletion({ activateOnTyping: true }),
-          language.current.of(sql({ dialect: PostgreSQL, defaultSchema: "public" })),
+          language.current.of(sqlSupport()),
           extras.current.of(sources(snippetSource)),
           readOnly ? [] : currentStatement,
           syntaxHighlighting(highlight),
@@ -369,7 +398,7 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
     },
     setSchema: (schema) => {
       view.current?.dispatch({
-        effects: language.current.reconfigure(sql({ dialect: PostgreSQL, schema, defaultSchema: "public" })),
+        effects: language.current.reconfigure(sqlSupport(schema)),
       });
     },
     setExtras: ({ functions, fks }) => {
