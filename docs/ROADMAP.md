@@ -67,7 +67,7 @@ Design and the nine steps are in [MULTI-ENGINE.md](MULTI-ENGINE.md).
 
 - ✅ **Step 1 (2026-11-29):** engine categories and capabilities (Rust is the single source, sent to the interface through `engine_catalog`), an interface registry, a category step in the new-connection dialog and a sidebar grouped by category and then by engine. No behaviour change in the backend.
 - ✅ **Step 2 (2026-11-29):** one session map (`sessions.rs`) instead of one per engine; no change in commands or keys.
-- 🟡 **Step 3 (started 2026-11-29):** the relational contract (`relational.rs`, `postgres.rs`) covers catalog reads, table data, SQL, export and row editing; import, comparisons, ER, review, operations and DDL still use PostgreSQL code directly.
+- ✅ **Step 3 (2026-11-29):** the relational contract (`relational.rs`, `postgres.rs`) covers every session command of PostgreSQL: catalog, data, SQL, export, editing, import, comparisons, ER, review, structure and DDL, cancel and read-only mode; operations are a capability trait. Creating and dropping databases still work from the saved profile.
 - ⬜ Steps 4 to 9: SQLite, the document contract, Redis, MySQL/MariaDB, SQL Server and cloud connection methods.
 
 ## Interface language
