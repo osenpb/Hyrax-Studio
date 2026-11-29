@@ -28,6 +28,7 @@ import ParamsDialog from "./ParamsDialog";
 import PlanTree from "./PlanTree";
 import SqlEditor, { type SqlEditorHandle } from "./SqlEditor";
 import Icon from "./Icon";
+import ScriptsDialog from "./ScriptsDialog";
 import { t } from "../i18n";
 
 interface Props {
@@ -84,6 +85,7 @@ export default function SqlTab({
   const [notice, setNotice] = useState<string | null>(null);
   const [file, setFile] = useState<{ path: string; name: string } | null>(null);
   const [paramAsk, setParamAsk] = useState<ParamAsk | null>(null);
+  const [scriptsOpen, setScriptsOpen] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory(profileId));
   const lastParams = useRef<Record<string, string | null>>({});
   const runner = useRef<(all: boolean) => void>(() => undefined);
@@ -348,6 +350,9 @@ export default function SqlTab({
         <button onClick={() => void openFile()} title={t("Abrir un script .sql")}>
           <Icon name="folder" size={12} /> {t("Abrir…")}
         </button>
+        <button onClick={() => setScriptsOpen(true)} title={t("Carpeta de scripts guardados y plantillas propias")}>
+          <Icon name="code" size={12} /> {t("Scripts")}
+        </button>
         <button
           onClick={() => void saveFile(false)}
           title={file ? t("Guardar en {path} (Ctrl+S)", { path: file.path }) : t("Guardar el script en un archivo .sql (Ctrl+S)")}
@@ -398,6 +403,22 @@ export default function SqlTab({
           <Icon name="database" size={13} /> {connName}
         </span>
       </div>
+
+      {scriptsOpen && (
+        <ScriptsDialog
+          currentText={editor.current?.getAll() ?? ""}
+          suggestedName={file?.name ?? ""}
+          onOpen={(name, content) => {
+            editor.current?.setText(content);
+            // un script de la carpeta no es un archivo "abierto" con ruta: Guardar vuelve a pedir destino
+            setFile(null);
+            onTitle(name);
+            setNotice(t("Cargado {name}. Ctrl+Z recupera lo que había antes en el editor.", { name }));
+            editor.current?.focus();
+          }}
+          onClose={() => setScriptsOpen(false)}
+        />
+      )}
 
       {paramAsk && (
         <ParamsDialog

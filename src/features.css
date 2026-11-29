@@ -1608,3 +1608,46 @@ select.small {
   top: auto;
   bottom: calc(100% + 2px);
 }
+
+/* Scripts guardados y plantillas propias */
+.modal.scripts-dialog {
+  width: 620px;
+}
+.scripts-dialog .segmented {
+  align-self: flex-start;
+}
+.scripts-dialog textarea {
+  font-family: var(--mono);
+  font-size: 12px;
+  resize: vertical;
+}
+.scripts-list {
+  max-height: 260px;
+  min-height: 80px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.script-row {
+  padding: 3px 8px 3px 12px;
+}
+.script-row:hover {
+  background: var(--accent-soft);
+}
+button.link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  text-align: left;
+  overflow: hidden;
+}
+button.link code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
