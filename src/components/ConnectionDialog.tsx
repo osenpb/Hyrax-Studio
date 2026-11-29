@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, errorText, noMongo, noSsh, type ConnectionProfile, type Engine } from "../api";
 import { detectEngine, parseConnectionString, parseMongoUri } from "../connstring";
+import { CATEGORIES, categoryOf, engineCan, enginesOf, engineSpec, type EngineCategory } from "../engines";
 import { t } from "../i18n";
 
 interface Props {
@@ -12,14 +13,14 @@ interface Props {
 }
 
 function blank(engine: Engine = "postgres"): ConnectionProfile {
-  const mongo = engine === "mongodb";
+  const spec = engineSpec(engine);
   return {
     id: crypto.randomUUID(),
     name: "",
     host: "localhost",
-    port: mongo ? 27017 : 5432,
-    database: mongo ? "" : "postgres",
-    user: mongo ? "" : "postgres",
+    port: spec.defaultPort,
+    database: spec.defaultDatabase,
+    user: spec.defaultUser,
     password: "",
     sslMode: "disable",
     readOnly: true,
@@ -57,12 +58,24 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
     if (initial || engine === p.engine) return;
     setMessage(null);
     setUnknownKey(null);
-    setP((prev) =>
-      engine === "mongodb"
-        ? { ...prev, engine, port: 27017, database: "", user: "", sslMode: "disable", ssh: noSsh(), mongo: noMongo() }
-        : { ...prev, engine, port: 5432, database: "postgres", user: "postgres", sslMode: "disable", mongo: noMongo() },
-    );
+    const spec = engineSpec(engine);
+    setP((prev) => ({
+      ...prev,
+      engine,
+      port: spec.defaultPort,
+      database: spec.defaultDatabase,
+      user: spec.defaultUser,
+      sslMode: "disable",
+      ssh: engineCan(engine, "ssh_tunnel") ? prev.ssh : noSsh(),
+      mongo: noMongo(),
+    }));
   };
+
+  const category = categoryOf(p.engine);
+  const chooseCategory = (next: EngineCategory) => {
+    if (next !== category) chooseEngine(enginesOf(next)[0].id);
+  };
+  const sshAllowed = engineCan(p.engine, "ssh_tunnel");
 
   const [raw, setRaw] = useState("");
   const applyString = (text: string) => {
@@ -71,7 +84,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
     try {
       const engine = detectEngine(text);
       if (engine && initial && engine !== p.engine) {
-        throw new Error(t("Esta conexión es de {engine}; la cadena es de otro motor.", { engine: p.engine === "mongodb" ? "MongoDB" : "PostgreSQL" }));
+        throw new Error(t("Esta conexión es de {engine}; la cadena es de otro motor.", { engine: engineSpec(p.engine).label }));
       }
       const done = (hasPassword: boolean, notes: string[]) =>
         setMessage({
@@ -110,7 +123,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
       portOk(p.port) &&
       (!p.ssh.enabled || (p.ssh.host.trim() && p.ssh.user.trim() && portOk(p.ssh.port)));
   // Para guardar hace falta haber confiado en la huella del servidor SSH (se obtiene con «Probar»).
-  const canSave = valid && (mongo || !p.ssh.enabled || !!p.ssh.fingerprint);
+  const canSave = valid && (!sshAllowed || !p.ssh.enabled || !!p.ssh.fingerprint);
   const finalName =
     p.name.trim() || (mongo ? `${p.user ? p.user + "@" : ""}${p.host}` : `${p.user}@${p.host}/${p.database}`);
   const setMongo = <K extends keyof ConnectionProfile["mongo"]>(key: K, value: ConnectionProfile["mongo"][K]) =>
@@ -259,31 +272,43 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
         <h2>{initial ? t("Editar conexión") : t("Nueva conexión")}</h2>
         {!initial && (
-          <div className="engine-pick" role="radiogroup" aria-label={t("Motor")}>
-            {(["postgres", "mongodb"] as const).map((e) => (
-              <button
-                key={e}
-                type="button"
-                role="radio"
-                aria-checked={p.engine === e}
-                className={p.engine === e ? "active" : ""}
-                onClick={() => chooseEngine(e)}
-              >
-                {e === "postgres" ? "PostgreSQL" : "MongoDB"}
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="engine-pick" role="radiogroup" aria-label={t("Categoría")}>
+              {CATEGORIES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={category === c.id}
+                  className={category === c.id ? "active" : ""}
+                  onClick={() => chooseCategory(c.id)}
+                >
+                  {t(c.label)}
+                </button>
+              ))}
+            </div>
+            <div className="engine-pick" role="radiogroup" aria-label={t("Motor")}>
+              {enginesOf(category).map((e) => (
+                <button
+                  key={e.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={p.engine === e.id}
+                  className={p.engine === e.id ? "active" : ""}
+                  onClick={() => chooseEngine(e.id)}
+                >
+                  {e.label}
+                </button>
+              ))}
+            </div>
+          </>
         )}
         <label>
           {t("Cadena de conexión (opcional)")}
           <input
             autoComplete="off"
             spellCheck={false}
-            placeholder={
-              mongo
-                ? "mongodb://usuario:clave@host:27017/base"
-                : "postgresql://usuario:clave@host:5432/base?sslmode=verify-full"
-            }
+            placeholder={engineSpec(p.engine).uriExample}
             value={raw}
             onChange={(e) => setRaw(e.target.value)}
             onPaste={(e) => {
@@ -395,7 +420,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
             </span>
           </label>
         )}
-        {!mongo && sshBlock}
+        {sshAllowed && sshBlock}
         <label className="check">
           <input type="checkbox" checked={p.readOnly} onChange={(e) => set("readOnly", e.target.checked)} />
           <span>

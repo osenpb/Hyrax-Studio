@@ -1,4 +1,5 @@
 import type { ConnectionProfile, Engine } from "../api";
+import { ENGINES, engineSpec } from "../engines";
 import { t } from "../i18n";
 import { recentIds, sortByRecent } from "../recent";
 import Icon from "./Icon";
@@ -9,8 +10,6 @@ interface Props {
   onOpen: (profile: ConnectionProfile) => void;
   logo: string;
 }
-
-const ENGINE_LABEL: Record<Engine, string> = { postgres: "PostgreSQL", mongodb: "MongoDB" };
 
 /** Pantalla de inicio: una lista simple y rápida, sin tarjetas pesadas ni imágenes por conexión. */
 export default function StartScreen({ profiles, onNew, onOpen, logo }: Props) {
@@ -26,12 +25,11 @@ export default function StartScreen({ profiles, onNew, onOpen, logo }: Props) {
       </div>
 
       <div className="start-new">
-        <button className="primary" onClick={() => onNew("postgres")}>
-          <Icon name="plus" size={13} /> {t("Nueva conexión PostgreSQL")}
-        </button>
-        <button onClick={() => onNew("mongodb")}>
-          <Icon name="plus" size={13} /> {t("Nueva conexión MongoDB")}
-        </button>
+        {ENGINES.map((e, i) => (
+          <button key={e.id} className={i === 0 ? "primary" : undefined} onClick={() => onNew(e.id)}>
+            <Icon name="plus" size={13} /> {t("Nueva conexión {engine}", { engine: e.label })}
+          </button>
+        ))}
       </div>
 
       <h2 className="start-title">{t("Conexiones")}</h2>
@@ -51,7 +49,7 @@ export default function StartScreen({ profiles, onNew, onOpen, logo }: Props) {
                 title={t("Conectar con {name}", { name: p.name })}
               >
                 <span className={"engine-badge engine-" + (p.engine ?? "postgres")}>
-                  {ENGINE_LABEL[p.engine ?? "postgres"]}
+                  {engineSpec(p.engine).label}
                 </span>
                 <span className="start-name">{p.name}</span>
                 <span className="start-detail">

@@ -1904,16 +1904,21 @@ describe("conexión por motor", () => {
     return await screen.findByRole("radiogroup", { name: "Motor" });
   };
 
-  it("al crear se elige el motor; PostgreSQL es el predeterminado y MongoDB cambia los campos", async () => {
+  it("al crear se elige la categoría y el motor; PostgreSQL es el predeterminado y MongoDB cambia los campos", async () => {
     const user = userEvent.setup();
     const picker = await openNew(user);
-    const pg = within(picker).getByRole("radio", { name: "PostgreSQL" });
-    const mongo = within(picker).getByRole("radio", { name: "MongoDB" });
-    expect(pg.getAttribute("aria-checked")).toBe("true");
+    const categories = screen.getByRole("radiogroup", { name: "Categoría" });
+    expect(within(categories).getByRole("radio", { name: "Relacional" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(picker).getByRole("radio", { name: "PostgreSQL" }).getAttribute("aria-checked")).toBe("true");
+    // Dentro de una categoría solo se ofrecen sus motores.
+    expect(within(picker).queryByRole("radio", { name: "MongoDB" })).toBeNull();
     expect(screen.getByText("Conectar por un túnel SSH")).toBeTruthy();
 
-    await user.click(mongo);
-    expect(mongo.getAttribute("aria-checked")).toBe("true");
+    await user.click(within(categories).getByRole("radio", { name: "Documentos" }));
+    expect(within(categories).getByRole("radio", { name: "Documentos" }).getAttribute("aria-checked")).toBe("true");
+    const documents = screen.getByRole("radiogroup", { name: "Motor" });
+    expect(within(documents).queryByRole("radio", { name: "PostgreSQL" })).toBeNull();
+    expect(within(documents).getByRole("radio", { name: "MongoDB" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("Base de autenticación")).toBeTruthy();
     expect(screen.getByText("Base de datos (opcional)")).toBeTruthy();
     expect(screen.queryByText("Conectar por un túnel SSH")).toBeNull();
