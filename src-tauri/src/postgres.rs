@@ -8,11 +8,11 @@ use async_trait::async_trait;
 use crate::db::{self, Session};
 use crate::edit::{ApplyResult, ChangeSet};
 use crate::models::{
-    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ObjectRef, QueryOutput, RelationInfo, SchemaInfo,
-    SortKey, TablePage, TableStructure,
+    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ImportResult, ObjectRef, QueryOutput, RelationInfo,
+    SchemaInfo, SortKey, TablePage, TableStructure,
 };
 use crate::relational::{Dialect, RelationalEngine, POSTGRES};
-use crate::{edit, export, schema};
+use crate::{dropping, edit, export, import, schema};
 
 #[async_trait]
 impl RelationalEngine for Session {
@@ -126,5 +126,29 @@ impl RelationalEngine for Session {
     async fn apply_changes(&self, schema: &str, table: &str, changes: &ChangeSet) -> Result<ApplyResult, String> {
         let _gate = self.gate.write().await;
         edit::apply_changes(self, schema, table, changes).await
+    }
+
+    async fn import_rows(
+        &self,
+        schema: &str,
+        table: &str,
+        columns: &[String],
+        rows: &[Vec<Option<String>>],
+        dry_run: bool,
+    ) -> Result<ImportResult, String> {
+        let _gate = self.gate.write().await;
+        import::import_rows(self, schema, table, columns, rows, dry_run).await
+    }
+
+    async fn drop_object(
+        &self,
+        schema: &str,
+        name: &str,
+        kind: &str,
+        cascade: bool,
+        confirm: &str,
+    ) -> Result<String, String> {
+        let _gate = self.gate.write().await;
+        dropping::drop_object(self, schema, name, kind, cascade, confirm).await
     }
 }

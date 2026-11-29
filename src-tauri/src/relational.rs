@@ -9,8 +9,8 @@ use async_trait::async_trait;
 
 use crate::edit::{ApplyResult, ChangeSet};
 use crate::models::{
-    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ObjectRef, QueryOutput, RelationInfo, SchemaInfo,
-    SortKey, TablePage, TableStructure,
+    ColumnFilter, ColumnInfo, CompletionTable, ExportFormat, ForeignKey, ImportResult, ObjectRef, QueryOutput, RelationInfo,
+    SchemaInfo, SortKey, TablePage, TableStructure,
 };
 
 /// Diferencias pequeñas de sintaxis entre motores relacionales (Strategy dentro del adaptador).
@@ -98,6 +98,25 @@ pub trait RelationalEngine: Send + Sync {
     async fn preview_changes(&self, schema: &str, table: &str, changes: &ChangeSet) -> Result<Vec<String>, String>;
     /// Aplica los cambios de filas en una sola transacción, con control de concurrencia por fila.
     async fn apply_changes(&self, schema: &str, table: &str, changes: &ChangeSet) -> Result<ApplyResult, String>;
+
+    /// Inserta filas importadas en una sola transacción; con `dry_run` la revierte al final.
+    async fn import_rows(
+        &self,
+        schema: &str,
+        table: &str,
+        columns: &[String],
+        rows: &[Vec<Option<String>>],
+        dry_run: bool,
+    ) -> Result<ImportResult, String>;
+    /// Elimina una tabla, vista u otro objeto; exige el nombre escrito como confirmación y devuelve el SQL ejecutado.
+    async fn drop_object(
+        &self,
+        schema: &str,
+        name: &str,
+        kind: &str,
+        cascade: bool,
+        confirm: &str,
+    ) -> Result<String, String>;
 }
 
 #[cfg(test)]

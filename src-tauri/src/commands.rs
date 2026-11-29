@@ -13,7 +13,7 @@ use crate::relational::RelationalEngine;
 use crate::scripts;
 use crate::sessions::Sessions;
 use crate::tablecmp;
-use crate::{db, dropping, import, profiles, schema, secrets};
+use crate::{db, dropping, profiles, schema, secrets};
 
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -816,9 +816,7 @@ pub async fn import_rows(
     rows: Vec<Vec<Option<String>>>,
     dry_run: bool,
 ) -> Result<ImportResult, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.write().await;
-    import::import_rows(&session, &schema, &table, &columns, &rows, dry_run).await
+    relational(&state, &id).await?.import_rows(&schema, &table, &columns, &rows, dry_run).await
 }
 
 #[tauri::command]
@@ -831,9 +829,7 @@ pub async fn drop_object(
     cascade: bool,
     confirm: String,
 ) -> Result<String, String> {
-    let session = session(&state, &id).await?;
-    let _gate = session.gate.write().await;
-    dropping::drop_object(&session, &schema, &name, &kind, cascade, &confirm).await
+    relational(&state, &id).await?.drop_object(&schema, &name, &kind, cascade, &confirm).await
 }
 
 #[tauri::command]
