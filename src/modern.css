@@ -1,6 +1,6 @@
 /*
  * Tema moderno, solo modo oscuro (`data-mode="dark"`, que pone App.tsx según el tema efectivo, también en «auto»).
- * Referencia: lienzo casi negro, paneles grises con borde fino y esquinas redondeadas, un único acento violeta y
+ * Referencia: lienzo casi negro, paneles grises con borde fino y esquinas redondeadas, un único acento celeste (#76afba) y
  * mucho gris. El modo claro no se toca. Se carga al final: solo redefine variables y añade reglas de estructura.
  */
 
@@ -15,10 +15,10 @@
   --text: #ededf0;
   --text-soft: #c4c4ca;
   --muted: #86868e;
-  --accent: #9d8cff;
-  --accent-strong: #9d8cff;
-  --accent-soft: rgba(157, 140, 255, 0.15);
-  --on-accent: #120f2b;
+  --accent: #76afba;
+  --accent-strong: #76afba;
+  --accent-soft: rgba(118, 175, 186, 0.15);
+  --on-accent: #0b181b;
   --ok: #5ad08a;
   --ok-soft: rgba(90, 208, 138, 0.14);
   --warn: #f0c466;
@@ -49,8 +49,8 @@
   font-weight: 600;
 }
 :where(:root[data-mode="dark"]) button.primary:hover:not(:disabled) {
-  background: #b3a7ff;
-  border-color: #b3a7ff;
+  background: #92c3cd;
+  border-color: #92c3cd;
 }
 :where(:root[data-mode="dark"]) button.ghost {
   background: transparent;
