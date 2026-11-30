@@ -50,7 +50,7 @@ impl From<&ConnectionProfile> for Stored {
             read_only: p.read_only,
             production: p.production,
             ca_cert_path: p.ca_cert_path.clone(),
-            ssh: SshSettings { secret: String::new(), has_secret: false, clear_secret: false, ..p.ssh.clone() },
+            ssh: p.ssh.without_secrets(),
             engine: p.engine,
             mongo: p.mongo.clone(),
         }

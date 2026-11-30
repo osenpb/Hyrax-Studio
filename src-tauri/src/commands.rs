@@ -14,7 +14,7 @@ use crate::relational::{Operations, RelationalEngine, TableRef};
 use crate::scripts;
 use crate::sessions::Sessions;
 use crate::tablecmp;
-use crate::{db, dropping, profiles, schema, secrets};
+use crate::{db, dropping, profiles, schema, secrets, tunnel};
 
 fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -54,13 +54,36 @@ fn ssh_secret_key(id: &str) -> String {
     format!("ssh:{id}")
 }
 
+/// Secreto de un salto SSH (el índice es su posición en la cadena, desde 0).
+fn ssh_jump_secret_key(id: &str, index: usize) -> String {
+    format!("ssh:{id}:jump{index}")
+}
+
+/// Todas las entradas SSH posibles de una conexión: el servidor final y cada salto.
+fn all_ssh_secret_keys(id: &str) -> Vec<String> {
+    std::iter::once(ssh_secret_key(id))
+        .chain((0..tunnel::MAX_JUMPS).map(|i| ssh_jump_secret_key(id, i)))
+        .collect()
+}
+
+fn load_hop_secret(hop: &mut SshSettings, key: &str) -> Result<(), String> {
+    if !hop.use_agent && hop.secret.is_empty() && !hop.clear_secret {
+        hop.secret = secrets::get(key)?.unwrap_or_default();
+    }
+    Ok(())
+}
+
 /// Completa con lo guardado en el almacén del sistema lo que la interfaz dejó vacío.
 fn load_secrets(profile: &mut ConnectionProfile) -> Result<(), String> {
     if profile.password.is_empty() {
         profile.password = secrets::get(&profile.id)?.unwrap_or_default();
     }
-    if profile.ssh.enabled && !profile.ssh.use_agent && profile.ssh.secret.is_empty() && !profile.ssh.clear_secret {
-        profile.ssh.secret = secrets::get(&ssh_secret_key(&profile.id))?.unwrap_or_default();
+    if profile.ssh.enabled {
+        let id = profile.id.clone();
+        load_hop_secret(&mut profile.ssh, &ssh_secret_key(&id))?;
+        for (i, hop) in profile.ssh.jumps.iter_mut().enumerate() {
+            load_hop_secret(hop, &ssh_jump_secret_key(&id, i))?;
+        }
     }
     Ok(())
 }
@@ -110,9 +133,14 @@ pub fn list_profiles(app: AppHandle) -> Result<Vec<ConnectionProfile>, String> {
         }
         profile.has_password = secrets::get(&profile.id).ok().flatten().is_some();
         profile.password.clear();
-        profile.ssh.has_secret = profile.ssh.enabled
-            && secrets::get(&ssh_secret_key(&profile.id)).ok().flatten().is_some();
+        let id = profile.id.clone();
+        let stored = |key: String| secrets::get(&key).ok().flatten().is_some();
+        profile.ssh.has_secret = profile.ssh.enabled && stored(ssh_secret_key(&id));
         profile.ssh.secret.clear();
+        for (i, hop) in profile.ssh.jumps.iter_mut().enumerate() {
+            hop.has_secret = profile.ssh.enabled && !hop.use_agent && stored(ssh_jump_secret_key(&id, i));
+            hop.secret.clear();
+        }
     }
     if migrated {
         profiles::store(&dir, &list)?;
@@ -132,6 +160,39 @@ fn apply_agent_rules(ssh: &mut SshSettings) {
     }
 }
 
+/// Guarda en el almacén del sistema los secretos SSH (del servidor final y de cada salto) y deja el perfil sin
+/// ninguno, listo para escribirse en disco. Un secreto solo se conserva si el túnel está activo; si se desactiva
+/// o se pide olvidarlo, se borra, y también los de saltos que ya no existen.
+fn store_ssh_secrets(id: &str, ssh: &mut SshSettings) -> Result<(), String> {
+    if ssh.jumps.len() > tunnel::MAX_JUMPS {
+        return Err(format!("Se admiten como máximo {} saltos SSH.", tunnel::MAX_JUMPS));
+    }
+    let enabled = ssh.enabled;
+    let write = |key: String, hop: &mut SshSettings| -> Result<(), String> {
+        apply_agent_rules(hop);
+        if !enabled || hop.clear_secret {
+            secrets::delete(&key)?;
+        }
+        if enabled && !hop.secret.is_empty() {
+            secrets::set(&key, &hop.secret)?;
+        }
+        hop.secret.clear();
+        hop.has_secret = false;
+        hop.clear_secret = false;
+        Ok(())
+    };
+    write(ssh_secret_key(id), ssh)?;
+    let count = ssh.jumps.len();
+    for (i, hop) in ssh.jumps.iter_mut().enumerate() {
+        hop.jumps.clear();
+        write(ssh_jump_secret_key(id, i), hop)?;
+    }
+    for i in count..tunnel::MAX_JUMPS {
+        secrets::delete(&ssh_jump_secret_key(id, i))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn save_profile(app: AppHandle, profile: ConnectionProfile) -> Result<(), String> {
     let mut profile = profile;
@@ -140,17 +201,7 @@ pub fn save_profile(app: AppHandle, profile: ConnectionProfile) -> Result<(), St
     }
     profile.password.clear();
     profile.has_password = false;
-    apply_agent_rules(&mut profile.ssh);
-    // El secreto SSH solo se guarda si el túnel está activo; si se desactiva o se pide olvidarlo, se borra.
-    if !profile.ssh.enabled || profile.ssh.clear_secret {
-        secrets::delete(&ssh_secret_key(&profile.id))?;
-    }
-    if profile.ssh.enabled && !profile.ssh.secret.is_empty() {
-        secrets::set(&ssh_secret_key(&profile.id), &profile.ssh.secret)?;
-    }
-    profile.ssh.secret.clear();
-    profile.ssh.has_secret = false;
-    profile.ssh.clear_secret = false;
+    store_ssh_secrets(&profile.id, &mut profile.ssh)?;
     profiles::save(&config_dir(&app)?, profile)
 }
 
@@ -162,7 +213,9 @@ pub async fn delete_profile(
 ) -> Result<(), String> {
     drop_profile_sessions(&state, &id).await;
     secrets::delete(&id)?;
-    secrets::delete(&ssh_secret_key(&id))?;
+    for key in all_ssh_secret_keys(&id) {
+        secrets::delete(&key)?;
+    }
     profiles::delete(&config_dir(&app)?, &id)
 }
 
@@ -205,11 +258,10 @@ fn reset_in(dir: &std::path::Path) -> Result<usize, String> {
 
     let mut failures = Vec::new();
     for profile in &list {
-        for result in [
-            secrets::delete(&profile.id),
-            secrets::delete(&ssh_secret_key(&profile.id)),
-            secrets::delete_legacy(&profile.id),
-        ] {
+        let results = std::iter::once(secrets::delete(&profile.id))
+            .chain(all_ssh_secret_keys(&profile.id).into_iter().map(|key| secrets::delete(&key)))
+            .chain(std::iter::once(secrets::delete_legacy(&profile.id)));
+        for result in results {
             if let Err(e) = result {
                 failures.push(e);
             }
@@ -1250,6 +1302,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn jump_secrets_are_stored_apart_cleared_from_the_profile_and_stale_ones_removed() {
+        let id = format!("hyrax-jump-test-{}", std::process::id());
+        let hop = |secret: &str| SshSettings { host: "j".into(), user: "u".into(), secret: secret.into(), ..Default::default() };
+        let mut ssh = SshSettings { enabled: true, jumps: vec![hop("S0"), hop("S1")], ..hop("FINAL") };
+        store_ssh_secrets(&id, &mut ssh).unwrap();
+        assert_eq!(secrets::get(&ssh_secret_key(&id)).unwrap().as_deref(), Some("FINAL"));
+        assert_eq!(secrets::get(&ssh_jump_secret_key(&id, 0)).unwrap().as_deref(), Some("S0"));
+        assert_eq!(secrets::get(&ssh_jump_secret_key(&id, 1)).unwrap().as_deref(), Some("S1"));
+        let json = serde_json::to_string(&ssh).unwrap();
+        assert!(!json.contains("S0") && !json.contains("S1") && !json.contains("FINAL"), "{json}");
+
+        // Quitar el último salto borra su secreto; pasar el primero a agente borra el suyo.
+        ssh.jumps.truncate(1);
+        ssh.jumps[0].use_agent = true;
+        store_ssh_secrets(&id, &mut ssh).unwrap();
+        assert_eq!(secrets::get(&ssh_jump_secret_key(&id, 1)).unwrap(), None);
+        assert_eq!(secrets::get(&ssh_jump_secret_key(&id, 0)).unwrap(), None);
+        assert_eq!(secrets::get(&ssh_secret_key(&id)).unwrap().as_deref(), Some("FINAL"), "vacío = conservar");
+
+        // Desactivar el túnel borra todo; y más saltos que el límite se rechazan.
+        ssh.enabled = false;
+        store_ssh_secrets(&id, &mut ssh).unwrap();
+        assert_eq!(secrets::get(&ssh_secret_key(&id)).unwrap(), None);
+        ssh.jumps = vec![hop("x"); tunnel::MAX_JUMPS + 1];
+        assert!(store_ssh_secrets(&id, &mut ssh).unwrap_err().contains("como máximo"));
+        for key in all_ssh_secret_keys(&id) {
+            secrets::delete(&key).unwrap();
+        }
     }
 
     #[test]

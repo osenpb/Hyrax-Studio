@@ -20,6 +20,8 @@ pub const UNKNOWN_KEY: &str = "HYRAX_SSH_UNKNOWN_KEY";
 pub const CHANGED_KEY: &str = "HYRAX_SSH_CHANGED_KEY";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const PROBE_WINDOW: Duration = Duration::from_millis(500);
+/// Saltos intermedios como máximo (cada uno es una sesión SSH más abierta y autenticada).
+pub const MAX_JUMPS: usize = 3;
 const AGENT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// Cuántas identidades del agente se ofrecen como máximo: los servidores cuentan cada intento fallido
 /// (`MaxAuthTries`, 6 por omisión) y ofrecer todas las claves además revela cuáles tiene el usuario.
@@ -218,18 +220,31 @@ fn validate(ssh: &SshSettings) -> Result<(), String> {
     Ok(())
 }
 
+/// Etiqueta un error con el salto donde ocurrió. Los errores de huella llevan `@<salto>` (0 = primer salto) para
+/// que la interfaz sepa a qué servidor se refiere; sin sufijo es el servidor final.
+fn tag_hop(index: Option<usize>, err: String) -> String {
+    let Some(i) = index else { return err };
+    if err.starts_with(UNKNOWN_KEY) || err.starts_with(CHANGED_KEY) {
+        format!("{err}@{i}")
+    } else {
+        format!("Salto SSH {}: {err}", i + 1)
+    }
+}
+
 pub async fn open(ssh: &SshSettings, target_host: &str, target_port: u16) -> Result<Tunnel, String> {
     open_with(ssh, target_host, target_port, None).await
 }
 
-/// `agent` solo lo usan las pruebas, para no tocar el agente real del usuario.
-async fn open_with(
+/// Conecta y autentica un servidor SSH de la cadena. Si hay `via`, se llega a él a través de esa conexión
+/// previa (el salto anterior reenvía hacia este host); si no, directamente por TCP. Cada servidor lleva su
+/// propia huella fijada y sus propias credenciales: nada se reutiliza entre saltos.
+async fn connect_hop(
     ssh: &SshSettings,
-    target_host: &str,
-    target_port: u16,
+    via: Option<&client::Handle<Verifier>>,
     agent: Option<DynAgent>,
-) -> Result<Tunnel, String> {
+) -> Result<client::Handle<Verifier>, String> {
     validate(ssh)?;
+    let host = ssh.host.trim().to_string();
     let port = if ssh.port == 0 { 22 } else { ssh.port };
     let expected = ssh.fingerprint.clone().filter(|f| !f.trim().is_empty());
     let seen = Arc::new(Mutex::new(None));
@@ -240,13 +255,27 @@ async fn open_with(
         ..Default::default()
     });
     let verifier = Verifier { expected: expected.clone(), seen: seen.clone() };
-    let connecting = client::connect(config, (ssh.host.trim(), port), verifier);
-    let mut handle = match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
-        Err(_) => return Err(format!("Tiempo agotado al conectar con el servidor SSH {}:{port}.", ssh.host.trim())),
+    let connecting = match via {
+        None => tokio::time::timeout(CONNECT_TIMEOUT, client::connect(config, (host.as_str(), port), verifier)).await,
+        Some(previous) => {
+            let channel = tokio::time::timeout(
+                CONNECT_TIMEOUT,
+                previous.channel_open_direct_tcpip(host.clone(), port as u32, "127.0.0.1", 0),
+            )
+            .await
+            .map_err(|_| format!("Tiempo agotado al pedir al servidor SSH anterior el reenvío hacia {host}:{port}."))?
+            .map_err(|e| {
+                format!("El servidor SSH anterior no pudo reenviar hacia {host}:{port}: {e}. Revisa el host y el puerto, y que AllowTcpForwarding esté permitido.")
+            })?;
+            tokio::time::timeout(CONNECT_TIMEOUT, client::connect_stream(config, channel.into_stream(), verifier)).await
+        }
+    };
+    let mut handle = match connecting {
+        Err(_) => return Err(format!("Tiempo agotado al conectar con el servidor SSH {host}:{port}.")),
         Ok(Err(e)) => {
             let seen = seen.lock().unwrap().clone();
             return Err(host_key_error(&expected, &seen)
-                .unwrap_or_else(|| format!("No se pudo conectar con el servidor SSH {}:{port}: {e}", ssh.host.trim())));
+                .unwrap_or_else(|| format!("No se pudo conectar con el servidor SSH {host}:{port}: {e}")));
         }
         Ok(Ok(handle)) => handle,
     };
@@ -285,6 +314,28 @@ async fn open_with(
     if !result.success() {
         return Err("El servidor SSH rechazó las credenciales.".to_string());
     }
+    Ok(handle)
+}
+
+/// `agent` solo lo usan las pruebas (para el servidor final), para no tocar el agente real del usuario.
+async fn open_with(
+    ssh: &SshSettings,
+    target_host: &str,
+    target_port: u16,
+    agent: Option<DynAgent>,
+) -> Result<Tunnel, String> {
+    if ssh.jumps.len() > MAX_JUMPS {
+        return Err(format!("Se admiten como máximo {MAX_JUMPS} saltos SSH."));
+    }
+    // Cadena de saltos: cada conexión se abre dentro de la anterior y todas deben seguir vivas mientras
+    // dure el túnel.
+    let mut chain: Vec<client::Handle<Verifier>> = Vec::new();
+    for (i, hop) in ssh.jumps.iter().enumerate() {
+        let handle = connect_hop(hop, chain.last(), None).await.map_err(|e| tag_hop(Some(i), e))?;
+        chain.push(handle);
+    }
+    let via = if ssh.jumps.is_empty() { None } else { chain.last() };
+    let handle = connect_hop(ssh, via, agent).await.map_err(|e| tag_hop(None, e))?;
 
     // Se comprueba ya que el servidor permite el reenvío hacia Postgres, para dar el motivo real
     // (reenvío deshabilitado, destino inalcanzable…) en vez de un "conexión cerrada" genérico.
@@ -318,6 +369,8 @@ async fn open_with(
     let handle = Arc::new(handle);
     let target_host = target_host.to_string();
     let task = tokio::spawn(async move {
+        // Los saltos anteriores se quedan vivos mientras exista el túnel.
+        let _chain = chain;
         let mut forwards = JoinSet::new();
         loop {
             let Ok((mut socket, peer)) = listener.accept().await else { break };
@@ -428,6 +481,25 @@ mod tests {
     }
 
     #[test]
+    fn errors_name_the_hop_they_came_from() {
+        // Huellas: sufijo con el salto (0 = primero) para que la interfaz sepa a qué servidor se refiere.
+        assert_eq!(tag_hop(Some(1), format!("{UNKNOWN_KEY}:SHA256:x")), "HYRAX_SSH_UNKNOWN_KEY:SHA256:x@1");
+        assert_eq!(tag_hop(Some(0), format!("{CHANGED_KEY}:SHA256:y")), "HYRAX_SSH_CHANGED_KEY:SHA256:y@0");
+        // Otros errores: prefijo legible, contando desde 1.
+        assert_eq!(tag_hop(Some(2), "El servidor SSH rechazó las credenciales.".into()), "Salto SSH 3: El servidor SSH rechazó las credenciales.");
+        // El servidor final no se etiqueta.
+        assert_eq!(tag_hop(None, format!("{UNKNOWN_KEY}:SHA256:z")), "HYRAX_SSH_UNKNOWN_KEY:SHA256:z");
+    }
+
+    #[tokio::test]
+    async fn more_jumps_than_the_limit_are_refused_before_any_connection() {
+        let hop = SshSettings { host: "h".into(), user: "u".into(), ..Default::default() };
+        let ssh = SshSettings { enabled: true, jumps: vec![hop.clone(); MAX_JUMPS + 1], ..hop };
+        let err = open(&ssh, "127.0.0.1", 1).await.err().expect("debía fallar");
+        assert!(err.contains("como máximo") && err.contains(&MAX_JUMPS.to_string()), "{err}");
+    }
+
+    #[test]
     fn host_and_user_are_required() {
         let mut ssh = SshSettings::default();
         assert!(validate(&ssh).unwrap_err().contains("host"));
@@ -502,6 +574,71 @@ mod tests {
         changed.fingerprint = Some("SHA256:otra".into());
         let err = open(changed, agent).await.unwrap_err();
         assert!(err.starts_with(CHANGED_KEY), "{err}");
+    }
+
+    /// Cadena de saltos contra un solo sshd desechable que hace de salto y de destino: el servidor final se alcanza
+    /// *a través* del salto (reenvío hacia sí mismo). Mismas variables que la prueba del agente.
+    #[tokio::test]
+    #[ignore = "necesita un sshd desechable"]
+    async fn jump_chain_pins_every_host_key_and_names_the_failing_hop() {
+        let var = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("falta {n}"));
+        let port: u16 = var("HYRAX_SSH_TEST_PORT").parse().unwrap();
+        let hop = |key: &str, fingerprint: Option<String>| SshSettings {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port,
+            user: var("HYRAX_SSH_TEST_USER"),
+            key_path: Some(var(key)),
+            fingerprint,
+            ..Default::default()
+        };
+        let fp = Some(var("HYRAX_SSH_TEST_FP"));
+        let chain = |jump: SshSettings, last: SshSettings| SshSettings { jumps: vec![jump], ..last };
+
+        // 1. Todo correcto: el servidor final se alcanza por el salto y el puerto local reenvía.
+        let ssh = chain(hop("HYRAX_SSH_TEST_KEY", fp.clone()), hop("HYRAX_SSH_TEST_KEY", fp.clone()));
+        let tunnel = open(&ssh, "127.0.0.1", port).await.expect("la cadena debía abrirse");
+        let mut banner = [0u8; 4];
+        let mut socket = tokio::net::TcpStream::connect(("127.0.0.1", tunnel.local_port)).await.unwrap();
+        tokio::io::AsyncReadExt::read_exact(&mut socket, &mut banner).await.unwrap();
+        assert_eq!(&banner, b"SSH-", "por el túnel llega el banner del destino");
+        let local = tunnel.local_port;
+        drop(socket);
+        drop(tunnel);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(tokio::net::TcpStream::connect(("127.0.0.1", local)).await.is_err(), "se cierra el puerto local");
+
+        // 2. El salto sin huella fijada: se niega y la huella lleva el índice del salto.
+        let ssh = chain(hop("HYRAX_SSH_TEST_KEY", None), hop("HYRAX_SSH_TEST_KEY", fp.clone()));
+        let err = open(&ssh, "127.0.0.1", port).await.err().expect("debía fallar");
+        assert_eq!(err, format!("{UNKNOWN_KEY}:{}@0", var("HYRAX_SSH_TEST_FP")));
+
+        // 3. El salto con otra huella: clave cambiada en el salto 0, aunque el final esté bien.
+        let ssh = chain(hop("HYRAX_SSH_TEST_KEY", Some("SHA256:otra".into())), hop("HYRAX_SSH_TEST_KEY", fp.clone()));
+        let err = open(&ssh, "127.0.0.1", port).await.err().expect("debía fallar");
+        assert!(err.starts_with(CHANGED_KEY) && err.ends_with("@0"), "{err}");
+
+        // 4. El servidor final sin huella (el salto bien): la huella no lleva índice.
+        let ssh = chain(hop("HYRAX_SSH_TEST_KEY", fp.clone()), hop("HYRAX_SSH_TEST_KEY", None));
+        let err = open(&ssh, "127.0.0.1", port).await.err().expect("debía fallar");
+        assert_eq!(err, format!("{UNKNOWN_KEY}:{}", var("HYRAX_SSH_TEST_FP")));
+
+        // 5. Credenciales del salto rechazadas: el error dice qué salto fue.
+        let ssh = chain(hop("HYRAX_SSH_TEST_WRONG_KEY", fp.clone()), hop("HYRAX_SSH_TEST_KEY", fp.clone()));
+        let err = open(&ssh, "127.0.0.1", port).await.err().expect("debía fallar");
+        assert!(err.starts_with("Salto SSH 1:") && err.contains("rechazó"), "{err}");
+
+        // 6. Las credenciales no se reutilizan: el final con clave equivocada falla aunque el salto entró.
+        let ssh = chain(hop("HYRAX_SSH_TEST_KEY", fp.clone()), hop("HYRAX_SSH_TEST_WRONG_KEY", fp.clone()));
+        let err = open(&ssh, "127.0.0.1", port).await.err().expect("debía fallar");
+        assert!(!err.starts_with("Salto") && err.contains("rechazó"), "{err}");
+
+        // 7. Un salto que no alcanza al siguiente: el error nombra al servidor que no pudo reenviar.
+        let mut unreachable = hop("HYRAX_SSH_TEST_KEY", fp.clone());
+        unreachable.port = 1;
+        let ssh = chain(hop("HYRAX_SSH_TEST_KEY", fp.clone()), unreachable);
+        let err = open(&ssh, "127.0.0.1", port).await.err().expect("debía fallar");
+        assert!(err.contains("anterior") && err.contains("127.0.0.1:1"), "{err}");
     }
 
     /// Necesita un sshd y un Postgres desechables: `HYRAX_SSH_TEST_{PORT,USER,KEY,WRONG_KEY,FP}` y `HYRAX_WRITE_TEST_*`.

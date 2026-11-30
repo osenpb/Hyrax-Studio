@@ -67,6 +67,23 @@ pub struct SshSettings {
     /// La interfaz lo activa para pedir que se olvide el secreto guardado (sin él, vacío = conservar).
     #[serde(default)]
     pub clear_secret: bool,
+    /// Servidores SSH intermedios (ProxyJump), en orden: el primero es al que se llega por TCP y cada uno abre
+    /// la conexión al siguiente. Cada salto lleva su propia huella y credenciales, y no tiene saltos propios.
+    #[serde(default)]
+    pub jumps: Vec<SshSettings>,
+}
+
+impl SshSettings {
+    /// Copia sin ningún secreto (ni el de este servidor ni los de los saltos): lo que se puede guardar en disco.
+    pub fn without_secrets(&self) -> SshSettings {
+        SshSettings {
+            secret: String::new(),
+            has_secret: false,
+            clear_secret: false,
+            jumps: self.jumps.iter().map(SshSettings::without_secrets).collect(),
+            ..self.clone()
+        }
+    }
 }
 
 fn default_ssh_port() -> u16 {
@@ -87,6 +104,7 @@ impl Default for SshSettings {
             secret: String::new(),
             has_secret: false,
             clear_secret: false,
+            jumps: Vec::new(),
         }
     }
 }
@@ -365,4 +383,32 @@ pub struct FileContent {
     pub path: String,
     pub name: String,
     pub content: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_secrets_clears_the_secret_of_the_server_and_of_every_jump() {
+        let hop = |secret: &str| SshSettings {
+            host: "h".into(),
+            secret: secret.into(),
+            has_secret: true,
+            clear_secret: true,
+            ..Default::default()
+        };
+        let ssh = SshSettings { jumps: vec![hop("UNO"), hop("DOS")], ..hop("FINAL") };
+        let json = serde_json::to_string(&ssh.without_secrets()).unwrap();
+        for leaked in ["FINAL", "UNO", "DOS"] {
+            assert!(!json.contains(leaked), "{json}");
+        }
+        assert!(ssh.without_secrets().jumps.iter().all(|j| !j.has_secret && !j.clear_secret && j.host == "h"));
+    }
+
+    #[test]
+    fn profiles_saved_without_jumps_still_load() {
+        let ssh: SshSettings = serde_json::from_str(r#"{"enabled":true,"host":"h","user":"u"}"#).unwrap();
+        assert!(ssh.jumps.is_empty() && !ssh.use_agent);
+    }
 }
