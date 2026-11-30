@@ -41,10 +41,15 @@ export const noSsh = (): SshSettings => ({
   jumps: [],
 });
 
-export type Engine = "postgres" | "mongodb" | "sqlite";
+export type Engine = "postgres" | "mongodb" | "sqlite" | "redis";
 
 export interface SqliteSettings {
   path: string;
+}
+
+export interface RedisSettings {
+  /** Base numerada que se abre al conectar. */
+  db: number;
 }
 
 export interface MongoSettings {
@@ -81,6 +86,8 @@ export interface ConnectionProfile {
   mongo: MongoSettings;
   /** Solo SQLite: la conexión es un archivo y el resto de campos del perfil no se usan. */
   sqlite: SqliteSettings;
+  /** Solo Redis: la base numerada inicial. */
+  redis: RedisSettings;
 }
 
 /** Conexión leída de DBeaver o pgAdmin. Nunca trae contraseñas; el `id` lo pone quien la guarda. */
@@ -489,8 +496,98 @@ export interface MongoConnectInfo {
   readOnly: boolean;
 }
 
+// --- Redis (familia clave-valor) ---
+
+export interface KvConnectInfo {
+  version: string;
+  readOnly: boolean;
+}
+
+export interface KvDbInfo {
+  index: number;
+  keys: number;
+}
+
+export type KvKind = "string" | "list" | "set" | "zset" | "hash" | "stream";
+export const KV_KINDS: KvKind[] = ["string", "hash", "list", "set", "zset", "stream"];
+
+export interface KvKeyItem {
+  key: string;
+  /** La clave no es UTF-8: se muestra con sustituciones y no se puede editar. */
+  lossy: boolean;
+  kind: string;
+  ttlMs: number | null;
+}
+
+export interface KvScanPage {
+  /** "0" cuando se terminó. Es texto porque un cursor puede pasar de 2^53. */
+  cursor: string;
+  keys: KvKeyItem[];
+}
+
+export interface KvKeyInfo {
+  key: string;
+  kind: string;
+  ttlMs: number | null;
+  length: number | null;
+  memory: number | null;
+  encoding: string | null;
+}
+
+export interface KvPair {
+  field: string;
+  value: string;
+}
+
+export type KvValue =
+  | { type: "string"; text: string; bytes: number; binary: boolean; truncated: boolean; hex: string | null }
+  | { type: "hash"; fields: KvPair[]; cursor: string; total: number }
+  | { type: "list"; items: string[]; start: number; total: number }
+  | { type: "set"; members: string[]; cursor: string; total: number }
+  | { type: "zset"; members: { member: string; score: number }[]; start: number; total: number }
+  | { type: "stream"; entries: { id: string; fields: KvPair[] }[]; total: number; nextBefore: string | null }
+  | { type: "other"; kind: string };
+
+/** Cambio que se aplica a una clave; debe coincidir con `Mutation` de `src-tauri/src/kv/write.rs`. */
+export type KvMutation =
+  | { op: "setString"; value: string; keepTtl: boolean }
+  | { op: "delete" }
+  | { op: "setTtl"; seconds: number | null }
+  | { op: "hashSet"; field: string; value: string }
+  | { op: "hashDelete"; field: string }
+  | { op: "listPush"; value: string; front: boolean }
+  | { op: "listSet"; index: number; value: string }
+  | { op: "listRemove"; value: string }
+  | { op: "setAdd"; member: string }
+  | { op: "setRemove"; member: string }
+  | { op: "zsetAdd"; member: string; score: number }
+  | { op: "zsetRemove"; member: string }
+  | { op: "streamAdd"; fields: [string, string][] }
+  | { op: "streamDelete"; id: string };
+
+export interface KvConsoleOutput {
+  text: string;
+  isError: boolean;
+  elapsedMs: number;
+}
+
 export const api = {
   engineCatalog: () => invoke<import("./engines").EngineInfo[]>("engine_catalog"),
+  kvConnect: (id: string) => invoke<KvConnectInfo>("kv_connect", { id }),
+  kvDisconnect: (id: string) => invoke<void>("kv_disconnect", { id }),
+  kvDatabases: (id: string) => invoke<KvDbInfo[]>("kv_databases", { id }),
+  kvScan: (id: string, db: number, cursor: string, pattern: string, count: number, kind: KvKind | null) =>
+    invoke<KvScanPage>("kv_scan", { id, db, cursor, pattern, count, kind }),
+  kvKeyInfo: (id: string, db: number, key: string) => invoke<KvKeyInfo>("kv_key_info", { id, db, key }),
+  kvValue: (id: string, db: number, key: string, position: string, count: number) =>
+    invoke<KvValue>("kv_value", { id, db, key, position, count }),
+  /** `enabled` es «solo lectura activado»; devuelve el modo que quedó. */
+  kvSetReadOnly: (id: string, enabled: boolean, confirm?: string) =>
+    invoke<boolean>("kv_set_read_only", { id, enabled, confirm: confirm ?? null }),
+  kvReadOnly: (id: string) => invoke<boolean>("kv_read_only", { id }),
+  kvApply: (id: string, db: number, key: string, mutation: KvMutation) =>
+    invoke<{ affected: number; id: string | null }>("kv_apply", { id, db, key, mutation }),
+  kvCommand: (id: string, db: number, line: string) => invoke<KvConsoleOutput>("kv_command", { id, db, line }),
   mongoConnect: (id: string) => invoke<MongoConnectInfo>("mongo_connect", { id }),
   mongoDisconnect: (id: string) => invoke<void>("mongo_disconnect", { id }),
   mongoListDatabases: (id: string) => invoke<MongoDatabase[]>("mongo_list_databases", { id }),

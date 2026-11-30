@@ -14,7 +14,7 @@ pub mod console;
 pub mod write;
 
 #[cfg(test)]
-mod live;
+mod live_tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

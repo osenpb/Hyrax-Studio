@@ -10,6 +10,7 @@ import {
   type ImportPreview,
   type Engine,
   type MongoConnectInfo,
+  type KvConnectInfo,
   type ObjectKind,
   type ObjectRef,
   type ResultSet,
@@ -31,6 +32,8 @@ import SettingsDialog from "./components/SettingsDialog";
 import { t as tr, useLang } from "./i18n";
 import MongoCollectionTab from "./components/MongoCollectionTab";
 import MongoShellTab from "./components/MongoShellTab";
+import RedisConsoleTab from "./components/RedisConsoleTab";
+import RedisKeyTab from "./components/RedisKeyTab";
 import DiagramTab from "./components/DiagramTab";
 import OpsTab from "./components/OpsTab";
 import ReviewTab from "./components/ReviewTab";
@@ -44,7 +47,7 @@ import { rank } from "./fuzzy";
 
 interface Tab {
   id: string;
-  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram" | "review" | "schemadiff";
+  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram" | "review" | "schemadiff" | "kvkey" | "kvconsole";
   connId: string;
   title: string;
   schema?: string;
@@ -59,6 +62,9 @@ interface Tab {
   shellInput?: string;
   /** Comparación de esquemas: origen y destino. */
   cmp?: CompareRequest;
+  /** Pestañas de Redis: base numerada y clave. */
+  kvDb?: number;
+  kvKey?: string;
 }
 
 const MAX_PINS = 8;
@@ -126,6 +132,9 @@ export default function App() {
   const [dialog, setDialog] = useState<{ profile: ConnectionProfile | null; engine?: Engine } | null>(null);
   const mongoTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const [mongoConnected, setMongoConnected] = useState<Record<string, MongoConnectInfo>>({});
+  const kvTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const [kvConnected, setKvConnected] = useState<Record<string, KvConnectInfo>>({});
+  const kvCounter = useRef(0);
   const [openRequest, setOpenRequest] = useState<{ id: string; n: number } | null>(null);
   const [toDelete, setToDelete] = useState<ConnectionProfile | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
@@ -218,6 +227,7 @@ export default function App() {
   const reconnect = async (profileId: string) => {
     const profile = profiles.find((p) => p.id === profileId);
     if (categoryOf(profile?.engine) === "document") return connectMongo(profileId);
+    if (categoryOf(profile?.engine) === "keyvalue") return connectKv(profileId);
     setBanner(null);
     try {
       const result = await api.reconnectProfile(profileId);
@@ -262,6 +272,50 @@ export default function App() {
     setActiveTab(id);
   };
 
+  const connectKv = async (profileId: string) => {
+    setBanner(null);
+    try {
+      const info = await api.kvConnect(profileId);
+      setKvConnected((prev) => ({ ...prev, [profileId]: info }));
+      markRecent(profileId);
+      return true;
+    } catch (e) {
+      setBanner(tr("No se pudo conectar: {error}", { error: errorText(e) }));
+      return false;
+    }
+  };
+
+  const openKey = (profileId: string, db: number, key: string) => {
+    const id = `k:${profileId}:${db}:${key}`;
+    setTabs((prev) =>
+      prev.some((t) => t.id === id)
+        ? prev
+        : [...prev, { id, kind: "kvkey", connId: profileId, kvDb: db, kvKey: key, title: key.length > 40 ? key.slice(0, 39) + "…" : key }],
+    );
+    setActiveTab(id);
+  };
+
+  const openKvConsole = (profileId: string, db?: number) => {
+    const profile = profiles.find((p) => p.id === profileId);
+    const index = db ?? profile?.redis?.db ?? 0;
+    kvCounter.current += 1;
+    const id = `kc:${profileId}:${kvCounter.current}`;
+    setTabs((prev) => [...prev, { id, kind: "kvconsole", connId: profileId, kvDb: index, title: `${tr("Consola")} · db${index}` }]);
+    setActiveTab(id);
+  };
+
+  /** Lo que hay que escribir para habilitar la escritura en producción: `host:puerto`. */
+  const serverLabelOf = (profileId: string) => {
+    const profile = profiles.find((p) => p.id === profileId);
+    return profile ? `${profile.host.trim()}:${profile.port}` : "";
+  };
+
+  /** Modo de escritura de una conexión de Redis (vuelve solo a lectura tras 10 minutos). */
+  const changeKvReadOnly = async (profileId: string, enabled: boolean, confirm?: string) => {
+    const readOnly = await api.kvSetReadOnly(profileId, enabled, confirm);
+    setKvConnected((prev) => (profileId in prev ? { ...prev, [profileId]: { ...prev[profileId], readOnly } } : prev));
+  };
+
   /** Abre un shell de MongoDB (subconjunto de solo lectura de mongosh) en la base indicada. */
   const openShell = (profileId: string, database?: string, input?: string) => {
     const profile = profiles.find((p) => p.id === profileId);
@@ -304,6 +358,30 @@ export default function App() {
       }
     }
   }, [mongoConnected]);
+
+  useEffect(() => {
+    const timers = kvTimers.current;
+    for (const key of Object.keys(timers)) {
+      if (!(key in kvConnected) || kvConnected[key].readOnly) {
+        clearTimeout(timers[key]);
+        delete timers[key];
+      }
+    }
+    for (const [key, info] of Object.entries(kvConnected)) {
+      if (!info.readOnly && !(key in timers)) {
+        timers[key] = setTimeout(() => {
+          delete timers[key];
+          api
+            .kvSetReadOnly(key, true)
+            .then((readOnly) => {
+              setKvConnected((prev) => (key in prev ? { ...prev, [key]: { ...prev[key], readOnly } } : prev));
+              setBanner(tr("La escritura se desactivó sola tras 10 minutos en {name}. La sesión volvió a solo lectura.", { name: nameOf(key) }));
+            })
+            .catch(() => undefined);
+        }, WRITE_WINDOW_MS);
+      }
+    }
+  }, [kvConnected]);
 
   const changeReadOnly = async (key: string, enabled: boolean, confirm?: string) => {
     const readOnly = await api.setReadOnly(key, enabled, confirm);
@@ -355,6 +433,7 @@ export default function App() {
       Object.fromEntries(Object.entries(prev).filter(([key]) => profileOfSession(key) !== profileId)),
     );
     setMongoConnected((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== profileId)));
+    setKvConnected((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== profileId)));
   };
 
   const disconnect = async (profileId: string) => {
@@ -526,6 +605,18 @@ export default function App() {
       : selectedConn && selectedConn in mongoConnected
         ? selectedConn
         : (mongoIds[0] ?? null);
+
+  // Conexión de Redis para la consola: la de la pestaña activa, la seleccionada o la primera abierta.
+  const kvIds = Object.keys(kvConnected);
+  const activeKv = tabs.find((t) => t.id === activeTab && (t.kind === "kvkey" || t.kind === "kvconsole"));
+  const kvTarget =
+    activeKv && activeKv.connId in kvConnected
+      ? activeKv.connId
+      : selectedConn && selectedConn in kvConnected
+        ? selectedConn
+        : (kvIds[0] ?? null);
+  // En una pestaña de Redis (o con solo Redis conectado) el botón de la barra abre una consola.
+  const onKvSide = !!activeKv || (!sqlTarget && !mongoTarget && !!kvTarget);
 
   // En una pestaña de MongoDB (o con solo MongoDB conectado) el botón de la barra abre un shell, no un editor SQL.
   const onMongoSide = !!activeMongo || (!sqlTarget && !!mongoTarget);
@@ -790,6 +881,14 @@ export default function App() {
         run: () => sqlTarget && openOps(sqlTarget),
       },
       {
+        key: "kv-console",
+        label: tr("Abrir consola de Redis"),
+        detail: kvTarget ? (profiles.find((p) => p.id === kvTarget)?.name ?? "") : tr("conéctate a Redis primero"),
+        icon: <Icon name="terminal" size={14} />,
+        disabled: !kvTarget,
+        run: () => kvTarget && openKvConsole(kvTarget, activeKv?.kvDb),
+      },
+      {
         key: "mongo-shell",
         label: tr("Abrir shell de MongoDB"),
         detail: mongoTarget
@@ -869,7 +968,7 @@ export default function App() {
       const session = c.key === "er-table" ? (activeTabInfo?.kind === "table" ? activeTabInfo.connId : null) : sqlTarget;
       return !capability || !session || engineCan(engineOfSession(session), capability);
     });
-  }, [sqlTarget, mongoTarget, pins.length, activeTabInfo, profiles, tabs, lang]);
+  }, [sqlTarget, mongoTarget, kvTarget, pins.length, activeTabInfo, profiles, tabs, lang]);
 
   const searchCommands = useCallback(
     (query: string): PaletteItem[] => rank(commands, query, (c) => [c.label], 30),
@@ -893,6 +992,10 @@ export default function App() {
         openRequest={openRequest}
         mongoConnected={Object.fromEntries(Object.keys(mongoConnected).map((k) => [k, true]))}
         onMongoConnect={connectMongo}
+        kvConnected={Object.fromEntries(Object.keys(kvConnected).map((k) => [k, true]))}
+        onKvConnect={connectKv}
+        onOpenKey={openKey}
+        onOpenKvConsole={openKvConsole}
         onOpenCollection={openCollection}
         onOpenShell={openShell}
         onEdit={(profile) => setDialog({ profile })}
@@ -952,16 +1055,20 @@ export default function App() {
               title={
                 t.kind === "collection"
                   ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · ${t.database}.${t.collection}`
-                  : t.kind === "table"
+                  : t.kind === "kvkey"
+                    ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · db${t.kvDb} · ${t.kvKey}`
+                    : t.kind === "table"
                     ? `${nameOf(t.connId)} · ${t.schema}.${t.table}`
                     : nameOf(t.connId)
               }
             >
               <Icon
                 name={
-                  t.kind === "sql" || t.kind === "shell"
+                  t.kind === "sql" || t.kind === "shell" || t.kind === "kvconsole"
                     ? "terminal"
-                    : t.kind === "ops"
+                    : t.kind === "kvkey"
+                      ? "key"
+                      : t.kind === "ops"
                       ? "settings"
                       : t.kind === "schemadiff"
                         ? "compare"
@@ -973,7 +1080,7 @@ export default function App() {
                           ? "code"
                           : "table"
                 }
-                className={t.kind === "sql" || t.kind === "shell" ? "ic-sql" : t.kind === "ddl" ? "ic-ddl" : "ic-table"}
+                className={t.kind === "sql" || t.kind === "shell" || t.kind === "kvconsole" ? "ic-sql" : t.kind === "ddl" ? "ic-ddl" : "ic-table"}
               />
               <span className="tab-title">{t.title}</span>
               <button
@@ -994,7 +1101,16 @@ export default function App() {
               <Icon name="compare" size={13} /> {tr("Comparar")} ({pins.length})
             </button>
           )}
-          {onMongoSide ? (
+          {onKvSide ? (
+            <button
+              className="new-sql"
+              disabled={!kvTarget}
+              onClick={() => kvTarget && openKvConsole(kvTarget, activeKv?.kvDb)}
+              title={tr("Nueva consola de Redis")}
+            >
+              <Icon name="plus" size={13} /> {tr("Consola")}
+            </button>
+          ) : onMongoSide ? (
             // la pestaña de una colección ya tiene su propio botón «Shell», que lleva la consulta actual
             activeMongo?.kind === "collection" ? null : (
             <button
@@ -1066,6 +1182,27 @@ export default function App() {
                   production={isProduction(t.connId)}
                   initialInput={t.shellInput}
                   onDatabase={(db) => renameTab(t.id, `Shell · ${db}`)}
+                />
+              ) : t.kind === "kvkey" ? (
+                <RedisKeyTab
+                  profileId={t.connId}
+                  db={t.kvDb!}
+                  keyName={t.kvKey!}
+                  production={isProduction(t.connId)}
+                  serverLabel={serverLabelOf(t.connId)}
+                  readOnly={kvConnected[t.connId]?.readOnly ?? true}
+                  onSetReadOnly={(enabled, confirm) => changeKvReadOnly(t.connId, enabled, confirm)}
+                  onDeleted={() => closeTab(t.id)}
+                />
+              ) : t.kind === "kvconsole" ? (
+                <RedisConsoleTab
+                  profileId={t.connId}
+                  db={t.kvDb ?? 0}
+                  production={isProduction(t.connId)}
+                  serverLabel={serverLabelOf(t.connId)}
+                  readOnly={kvConnected[t.connId]?.readOnly ?? true}
+                  onSetReadOnly={(enabled, confirm) => changeKvReadOnly(t.connId, enabled, confirm)}
+                  onDatabase={(db) => renameTab(t.id, `${tr("Consola")} · db${db}`)}
                 />
               ) : t.kind === "collection" ? (
                 <MongoCollectionTab

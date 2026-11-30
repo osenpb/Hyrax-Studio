@@ -1689,3 +1689,235 @@ button.link code {
   padding: 0 14px;
   white-space: nowrap;
 }
+
+/* ---- Redis (familia clave-valor) ------------------------------------------------------------- */
+
+.kv-filter {
+  display: flex;
+  gap: 6px;
+  margin: 2px 10px 4px 44px;
+}
+.kv-filter input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.kv-filter select {
+  width: 96px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.ic-kv {
+  color: var(--muted);
+}
+.ic-kv-string {
+  color: #93b4f5;
+}
+.ic-kv-hash {
+  color: #7fd3c0;
+}
+.ic-kv-list {
+  color: #e6b673;
+}
+.ic-kv-set {
+  color: #c9a6f0;
+}
+.ic-kv-zset {
+  color: #f0a3b8;
+}
+.ic-kv-stream {
+  color: #9bd47a;
+}
+
+.kv-key {
+  max-width: 46%;
+  overflow: hidden;
+}
+.kv-key code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+}
+.kv-kind {
+  text-transform: uppercase;
+  font-size: 10.5px;
+  letter-spacing: 0.4px;
+  font-weight: 600;
+}
+.kv-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 6px 14px;
+  color: var(--muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.kv-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px;
+}
+.kv-text {
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 60vh;
+  overflow: auto;
+}
+.kv-string {
+  display: flex;
+  flex-direction: column;
+}
+.kv-table-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kv-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12.5px;
+}
+.kv-table th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-strong);
+}
+.kv-table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.kv-table td code {
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.kv-table tbody tr:hover td {
+  background: var(--surface-hover);
+}
+.kv-actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+.kv-footer {
+  display: flex;
+  gap: 8px;
+}
+.kv-more {
+  padding: 8px 14px 12px;
+  border-top: 1px solid var(--border);
+}
+.kv-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kv-entry {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 8px 12px;
+}
+.kv-entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.kv-entry dl {
+  margin: 6px 0 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 14px;
+}
+.kv-entry dl > div {
+  display: contents;
+}
+.kv-entry dt {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.kv-entry dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.kv-db-input {
+  width: 70px;
+  padding: 2px 6px;
+}
+.kv-console-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 14px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.kv-console-hint {
+  font-family: var(--font);
+  line-height: 1.5;
+  max-width: 70ch;
+}
+.kv-console-entry {
+  margin-bottom: 10px;
+}
+.kv-console-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.kv-console-line .icon-btn {
+  opacity: 0;
+}
+.kv-console-entry:hover .kv-console-line .icon-btn {
+  opacity: 1;
+}
+.kv-console-ms {
+  margin-left: auto;
+  font-size: 11px;
+}
+.kv-console-out {
+  margin: 2px 0 0;
+  padding-left: 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-soft);
+  font-family: var(--mono);
+}
+.kv-console-out.is-error {
+  color: var(--danger);
+}
+.kv-console-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--mono);
+}
+.kv-console-input input {
+  flex: 1;
+  font-family: var(--mono);
+}

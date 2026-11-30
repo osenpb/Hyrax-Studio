@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, errorText, MAX_SSH_JUMPS, noMongo, noSsh, type ConnectionProfile, type Engine, type SshSettings } from "../api";
-import { detectEngine, parseConnectionString, parseMongoUri } from "../connstring";
+import { detectEngine, parseConnectionString, parseMongoUri, parseRedisUri } from "../connstring";
 import { CATEGORIES, categoryOf, engineCan, enginesOf, engineSpec, type EngineCategory } from "../engines";
 import { t } from "../i18n";
 import SshHopFields from "./SshHopFields";
@@ -38,6 +38,7 @@ function blank(engine: Engine = "postgres"): ConnectionProfile {
     engine,
     mongo: noMongo(),
     sqlite: { path: "" },
+    redis: { db: 0 },
   };
 }
 
@@ -54,6 +55,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
           engine: initial.engine ?? "postgres",
           mongo: initial.mongo ?? noMongo(),
           sqlite: initial.sqlite ?? { path: "" },
+          redis: initial.redis ?? { db: 0 },
         }
       : blank(initialEngine),
   );
@@ -67,6 +69,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
 
   const mongo = p.engine === "mongodb";
   const fileBased = !!engineSpec(p.engine).fileBased;
+  const redis = p.engine === "redis";
 
   const chooseEngine = (engine: Engine) => {
     if (initial || engine === p.engine) return;
@@ -83,6 +86,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
       ssh: engineCan(engine, "ssh_tunnel") ? prev.ssh : noSsh(),
       mongo: noMongo(),
       sqlite: { path: "" },
+      redis: { db: 0 },
     }));
   };
 
@@ -119,6 +123,10 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
           port: fields.port ?? prev.port,
         }));
         done(!!fields.password, notes);
+      } else if (engine === "redis") {
+        const { fields, db, notes } = parseRedisUri(text);
+        setP((prev) => ({ ...prev, ...fields, engine: "redis", ssh: noSsh(), database: "", redis: { db: db ?? 0 } }));
+        done(!!fields.password, notes);
       } else {
         const { fields, notes } = parseConnectionString(text);
         setP((prev) => ({ ...prev, ...fields, engine: "postgres" }));
@@ -130,8 +138,11 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
   };
 
   const portOk = (n: number) => Number.isInteger(n) && n >= 1 && n <= 65535;
+  const dbOk = Number.isInteger(p.redis.db) && p.redis.db >= 0 && p.redis.db < 1000;
   const valid = fileBased
     ? !!p.sqlite.path.trim()
+    : redis
+    ? !!p.host.trim() && portOk(p.port) && dbOk
     : mongo
     ? !!p.host.trim() && portOk(p.port)
     : p.host.trim() &&
@@ -142,7 +153,12 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
   // Para guardar hace falta haber confiado en la huella de cada servidor SSH, saltos incluidos (se obtienen con «Probar»).
   const canSave = valid && (!sshAllowed || !p.ssh.enabled || [p.ssh, ...p.ssh.jumps].every((h) => !!h.fingerprint));
   const finalName =
-    p.name.trim() || (fileBased ? baseName(p.sqlite.path) : mongo ? `${p.user ? p.user + "@" : ""}${p.host}` : `${p.user}@${p.host}/${p.database}`);
+    p.name.trim() ||
+    (fileBased
+      ? baseName(p.sqlite.path)
+      : redis
+      ? `${p.user ? p.user + "@" : ""}${p.host}:${p.port}/${p.redis.db}`
+      : mongo ? `${p.user ? p.user + "@" : ""}${p.host}` : `${p.user}@${p.host}/${p.database}`);
   const setSqlite = (path: string) => {
     setMessage(null);
     setP((prev) => ({ ...prev, sqlite: { ...prev.sqlite, path } }));
@@ -401,14 +417,30 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
             />
           </label>
         )}
-        <label>
-          {mongo ? t("Base de datos (opcional)") : t("Base de datos")}
-          <input value={p.database} onChange={(e) => set("database", e.target.value)} />
-        </label>
+        {redis ? (
+          <label>
+            {t("Base numerada (0 por omisión)")}
+            <input
+              type="number"
+              min={0}
+              value={p.redis.db}
+              onChange={(e) => setP((prev) => ({ ...prev, redis: { db: Number(e.target.value) } }))}
+            />
+          </label>
+        ) : (
+          <label>
+            {mongo ? t("Base de datos (opcional)") : t("Base de datos")}
+            <input value={p.database} onChange={(e) => set("database", e.target.value)} />
+          </label>
+        )}
         <div className="row">
           <label className="grow">
-            {t("Usuario")}
-            <input value={p.user} onChange={(e) => set("user", e.target.value)} />
+            {redis ? t("Usuario (opcional)") : t("Usuario")}
+            <input
+              value={p.user}
+              placeholder={redis ? t("Vacío = el usuario por omisión del servidor") : ""}
+              onChange={(e) => set("user", e.target.value)}
+            />
           </label>
           <label className="grow">
             {t("Contraseña")}
@@ -488,6 +520,8 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
             <small>
               {mongo
                 ? t("Hyrax no lanzará operaciones de escritura. Es un guardarraíl: MongoDB no tiene solo lectura por sesión, así que la protección real es usar un usuario con el rol read.")
+                : redis
+                ? t("Hyrax no enviará órdenes de escritura. Es un guardarraíl: Redis no tiene solo lectura por sesión, así que la protección real es un usuario ACL con +@read.")
                 : fileBased
                 ? t("SQLite rechaza INSERT, UPDATE, DELETE y DDL en la sesión (lo aplica el propio motor). Puedes habilitar escritura después desde el editor SQL.")
                 : t("Postgres rechaza INSERT, UPDATE, DELETE y DDL en la sesión. Puedes habilitar escritura después desde el editor SQL.")}
@@ -499,7 +533,9 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
           <span>
             <strong>{t("Marcar como producción")}</strong>
             <small>
-              {t("Resalta la conexión en rojo en toda la interfaz y exige escribir el nombre de la base para habilitar la escritura.")}
+              {redis
+                ? t("Resalta la conexión en rojo en toda la interfaz y exige escribir la dirección del servidor para habilitar la escritura.")
+                : t("Resalta la conexión en rojo en toda la interfaz y exige escribir el nombre de la base para habilitar la escritura.")}
             </small>
           </span>
         </label>

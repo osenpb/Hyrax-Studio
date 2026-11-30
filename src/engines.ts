@@ -6,7 +6,7 @@ import { api, type Engine } from "./api";
  * consulta con `engineCan`; las pantallas no deben preguntar «¿es PostgreSQL?» sino «¿puede hacer esto?».
  */
 
-export type EngineCategory = "relational" | "document";
+export type EngineCategory = "relational" | "document" | "keyvalue";
 
 /** Debe coincidir con `Capability` de `src-tauri/src/engines.rs` (en snake_case). */
 export type Capability =
@@ -49,6 +49,7 @@ export interface EngineSpec {
 export const CATEGORIES: { id: EngineCategory; label: string }[] = [
   { id: "relational", label: "Relacional" },
   { id: "document", label: "Documentos" },
+  { id: "keyvalue", label: "Clave-valor" },
 ];
 
 export const ENGINES: EngineSpec[] = [
@@ -79,6 +80,16 @@ export const ENGINES: EngineSpec[] = [
     defaultDatabase: "",
     defaultUser: "",
     uriExample: "",
+  },
+  {
+    id: "redis",
+    category: "keyvalue",
+    label: "Redis",
+    defaultPort: 6379,
+    defaultDatabase: "",
+    // Redis usa el usuario «default» si no se indica ninguno.
+    defaultUser: "",
+    uriExample: "redis://usuario:clave@host:6379/0",
   },
 ];
 

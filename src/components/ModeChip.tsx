@@ -6,11 +6,13 @@ interface Props {
   readOnly: boolean;
   production: boolean;
   database: string;
+  /** Qué hay que escribir para confirmar en producción: el nombre de la base (por omisión) o la dirección del servidor. */
+  target?: "database" | "server";
   onSet: (readOnly: boolean, confirm?: string) => Promise<void>;
   onError?: (message: string) => void;
 }
 
-export default function ModeChip({ readOnly, production, database, onSet, onError }: Props) {
+export default function ModeChip({ readOnly, production, database, target = "database", onSet, onError }: Props) {
   const [asking, setAsking] = useState(false);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -59,11 +61,12 @@ export default function ModeChip({ readOnly, production, database, onSet, onErro
                 </div>
                 <label>
                   <span>
-                    {t("Escribe el nombre de la base de datos")} (<strong>{database}</strong>) {t("para confirmar")}
+                    {target === "server" ? t("Escribe la dirección del servidor") : t("Escribe el nombre de la base de datos")} (
+                    <strong>{database}</strong>) {t("para confirmar")}
                   </span>
                   <input
                     autoFocus
-                    aria-label={t("Nombre de la base para confirmar")}
+                    aria-label={target === "server" ? t("Dirección del servidor para confirmar") : t("Nombre de la base para confirmar")}
                     value={typed}
                     onChange={(e) => setTyped(e.target.value)}
                   />

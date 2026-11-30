@@ -66,6 +66,7 @@ export function detectEngine(raw: string): Engine | null {
   const text = raw.trim();
   if (/^postgres(ql)?:\/\//i.test(text)) return "postgres";
   if (/^mongodb(\+srv)?:\/\//i.test(text)) return "mongodb";
+  if (/^rediss?:\/\//i.test(text)) return "redis";
   return null;
 }
 
@@ -168,4 +169,54 @@ export function parseMongoUri(raw: string): ParsedMongo {
   if (params.get("tlscafile")) fields.caCertPath = params.get("tlscafile")!;
 
   return { fields, mongo, notes };
+}
+
+export interface ParsedRedis {
+  fields: Partial<Pick<ConnectionProfile, "host" | "port" | "user" | "password" | "sslMode">>;
+  /** Base numerada de la ruta (`/3`), si la había. */
+  db: number | null;
+  notes: string[];
+}
+
+/** Lee una cadena `redis://usuario:clave@host:6379/0` (`rediss://` activa TLS). Lanza Error con un mensaje legible. */
+export function parseRedisUri(raw: string): ParsedRedis {
+  const text = raw.trim();
+  if (!/^rediss?:\/\//i.test(text)) throw new Error(t("La cadena debe empezar por redis:// o rediss://"));
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new Error(t("La cadena de conexión no es válida."));
+  }
+  const decode = (s: string) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      throw new Error(t("La cadena tiene caracteres mal codificados (usa %40 para @, %3A para :)."));
+    }
+  };
+  const fields: ParsedRedis["fields"] = {};
+  const notes: string[] = [];
+  if (!url.hostname) throw new Error(t("Falta el host."));
+  fields.host = decode(url.hostname.replace(/^\[|\]$/g, ""));
+  fields.port = 6379;
+  if (url.port) {
+    const port = Number(url.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(t("El puerto no es válido."));
+    fields.port = port;
+  }
+  fields.user = url.username ? decode(url.username) : "";
+  if (url.password) fields.password = decode(url.password);
+  let db: number | null = null;
+  const path = decode(url.pathname.replace(/^\//, ""));
+  if (path) {
+    if (!/^\d+$/.test(path)) throw new Error(t("La base de Redis debe ser un número (por ejemplo /0)."));
+    db = Number(path);
+  }
+  if (url.protocol.toLowerCase() === "rediss:") fields.sslMode = "verify";
+  else {
+    fields.sslMode = "disable";
+    notes.push(t("La cadena no activa TLS (rediss://); revisa el cifrado si el servidor lo exige."));
+  }
+  return { fields, db, notes };
 }

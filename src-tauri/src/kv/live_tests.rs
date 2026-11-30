@@ -3,7 +3,7 @@
 //! Variables: `HYRAX_REDIS_TEST_HOST`, `HYRAX_REDIS_TEST_PORT`. Las pruebas que escriben exigen además
 //! `HYRAX_REDIS_WRITE_TEST=1` y solo tocan claves que empiezan por `hyrax-test:` (las borran al terminar); nunca
 //! usan `FLUSHALL` ni `FLUSHDB`. Las de lectura esperan las claves inventadas que siembra quien las lanza.
-//! Se ejecutan con `cargo test --lib kv::live -- --ignored --test-threads=1`.
+//! Se ejecutan con `cargo test --lib kv::live_tests -- --ignored --test-threads=1`.
 
 use super::browse::{self, KeyValue};
 use super::console;

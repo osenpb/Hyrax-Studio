@@ -17,6 +17,7 @@ import Icon, { type IconName } from "./Icon";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import { ActionButton, Row } from "./TreeRow";
 import MongoNode from "./MongoNode";
+import RedisNode from "./RedisNode";
 import DropDialog, { type DropRequest } from "./DropDialog";
 import CreateDatabaseDialog, { type CreateDatabaseRequest } from "./CreateDatabaseDialog";
 import { copyText } from "../clipboard";
@@ -137,6 +138,11 @@ interface Props {
   /** Conexiones de MongoDB con la sesión abierta (por id de conexión). */
   mongoConnected?: Record<string, boolean>;
   onMongoConnect: (profileId: string) => Promise<boolean>;
+  /** Conexiones de Redis con la sesión abierta (por id de conexión). */
+  kvConnected?: Record<string, boolean>;
+  onKvConnect: (profileId: string) => Promise<boolean>;
+  onOpenKey: (profileId: string, db: number, key: string) => void;
+  onOpenKvConsole: (profileId: string, db?: number) => void;
   onOpenCollection: (profileId: string, database: string, collection: string, kind: "collection" | "view" | "timeseries") => void;
   /** Abre un shell de MongoDB (en la base indicada, o en la de la conexión). */
   onOpenShell: (profileId: string, database?: string) => void;
@@ -446,7 +452,7 @@ export default function Sidebar(props: Props) {
     const profile = props.profiles.find((p) => p.id === request.id);
     // Las conexiones de MongoDB atienden la petición en su propio nodo.
     if (profile) revealEngine(profile.engine ?? "postgres");
-    if (profile && categoryOf(profile.engine) !== "document") void clickConnection(profile);
+    if (profile && categoryOf(profile.engine) === "relational") void clickConnection(profile);
     // Solo debe reaccionar a una petición nueva, no a cada cambio de perfiles o sesiones.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequestN]);
@@ -720,6 +726,23 @@ export default function Sidebar(props: Props) {
                 onDelete={props.onDelete}
                 onOpenCollection={props.onOpenCollection}
                 onOpenShell={props.onOpenShell}
+                openRequestN={props.openRequest?.id === profile.id ? props.openRequest.n : undefined}
+              />
+            );
+          }
+          if (categoryOf(profile.engine) === "keyvalue") {
+            return (
+              <RedisNode
+                key={profile.id}
+                profile={profile}
+                connected={!!props.kvConnected?.[profile.id]}
+                onConnect={props.onKvConnect}
+                onDisconnect={props.onDisconnect}
+                onReconnect={props.onReconnect}
+                onEdit={props.onEdit}
+                onDelete={props.onDelete}
+                onOpenKey={props.onOpenKey}
+                onOpenConsole={props.onOpenKvConsole}
                 openRequestN={props.openRequest?.id === profile.id ? props.openRequest.n : undefined}
               />
             );

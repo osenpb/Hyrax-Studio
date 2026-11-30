@@ -143,6 +143,7 @@ vi.mock("@tauri-apps/api/core", () => ({
             production: productionMongo,
             mongo: { extraHosts: "", authSource: null, replicaSet: null, directConnection: false },
             sqlite: { path: "" },
+            redis: { db: 0 },
             hasPassword: true,
             caCertPath: null,
           });
@@ -3219,7 +3220,7 @@ describe("carpetas de conexiones por categoría y motor", () => {
 
     await user.click(inSidebar().getByTitle("Bajar carpeta"));
     expect(folderLabels()).toEqual(["Documentos", "MongoDB", "Relacional", "PostgreSQL"]);
-    expect(stored().categories).toEqual(["document", "relational"]);
+    expect(stored().categories).toEqual(["document", "relational", "keyvalue"]);
 
     await user.click(inSidebar().getByTitle("Subir carpeta"));
     expect(folderLabels()).toEqual(["Relacional", "PostgreSQL", "Documentos", "MongoDB"]);

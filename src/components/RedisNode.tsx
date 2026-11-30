@@ -1,0 +1,299 @@
+import { useEffect, useRef, useState } from "react";
+import { api, errorText, KV_KINDS, type ConnectionProfile, type KvDbInfo, type KvKeyItem, type KvKind } from "../api";
+import { copyText } from "../clipboard";
+import { ActionButton, Row } from "./TreeRow";
+import ContextMenu, { type MenuItem } from "./ContextMenu";
+import Icon from "./Icon";
+import { t } from "../i18n";
+
+interface Props {
+  profile: ConnectionProfile;
+  connected: boolean;
+  /** Abre la sesión; devuelve false si falló (el aviso lo muestra quien llama). */
+  onConnect: (profileId: string) => Promise<boolean>;
+  onDisconnect: (profileId: string) => void;
+  onReconnect: (profileId: string) => Promise<boolean>;
+  onEdit: (profile: ConnectionProfile) => void;
+  onDelete: (profile: ConnectionProfile) => void;
+  onOpenKey: (profileId: string, db: number, key: string) => void;
+  onOpenConsole: (profileId: string, db?: number) => void;
+  /** La pantalla de inicio pide abrir esta conexión (n cambia en cada petición). */
+  openRequestN?: number;
+}
+
+/** Cuántas claves se piden por viaje y cuántas se buscan como mínimo antes de dejar de insistir. */
+const PAGE = 200;
+const WANTED = 50;
+const MAX_ROUNDS = 20;
+
+interface Listing {
+  keys: KvKeyItem[];
+  cursor: string;
+  loading: boolean;
+  error: string | null;
+  pattern: string;
+  kind: KvKind | "";
+}
+
+const empty = (): Listing => ({ keys: [], cursor: "0", loading: false, error: null, pattern: "", kind: "" });
+
+/** Una conexión de Redis en el árbol: servidor → bases numeradas → claves. */
+export default function RedisNode(props: Props) {
+  const { profile, connected } = props;
+  const id = profile.id;
+  const defaultDb = profile.redis?.db ?? 0;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [databases, setDatabases] = useState<KvDbInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [openDbs, setOpenDbs] = useState<Set<number>>(new Set());
+  const [showEmpty, setShowEmpty] = useState(false);
+  const [listings, setListings] = useState<Record<number, Listing>>({});
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+
+  const used = databases?.filter((d) => d.keys > 0 || d.index === defaultDb);
+  const hideEmpty = !showEmpty && !!used && used.length > 0;
+  const visible = hideEmpty ? used : databases;
+  const hiddenCount = databases && used ? databases.length - used.length : 0;
+
+  const loadDatabases = async () => {
+    setError(null);
+    try {
+      setDatabases(await api.kvDatabases(id));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const patch = (db: number, change: Partial<Listing>) =>
+    setListings((prev) => ({ ...prev, [db]: { ...(prev[db] ?? empty()), ...change } }));
+
+  /** Pide páginas hasta reunir unas cuantas claves: un `SCAN` con filtro puede devolver páginas vacías. */
+  const loadKeys = async (db: number, reset: boolean, pattern?: string, kind?: KvKind | "") => {
+    const base = reset ? empty() : (listings[db] ?? empty());
+    const filter = { pattern: pattern ?? base.pattern, kind: kind ?? base.kind };
+    setListings((prev) => ({ ...prev, [db]: { ...base, ...filter, loading: true, error: null } }));
+    let cursor = base.cursor;
+    let keys = base.keys;
+    const seen = new Set(keys.map((k) => k.key));
+    const startLength = keys.length;
+    try {
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const page = await api.kvScan(id, db, cursor, filter.pattern, PAGE, filter.kind || null);
+        const fresh = page.keys.filter((k) => !seen.has(k.key));
+        fresh.forEach((k) => seen.add(k.key));
+        keys = [...keys, ...fresh];
+        cursor = page.cursor;
+        if (cursor === "0" || keys.length - startLength >= WANTED) break;
+      }
+      patch(db, { ...filter, keys, cursor, loading: false });
+    } catch (e) {
+      patch(db, { ...filter, keys, cursor, loading: false, error: errorText(e) });
+    }
+  };
+
+  const clickServer = async () => {
+    if (busy) return;
+    if (connected) {
+      const opening = !open;
+      setOpen(opening);
+      if (opening && !databases) await loadDatabases();
+      return;
+    }
+    setBusy(true);
+    try {
+      if (await props.onConnect(id)) {
+        setOpen(true);
+        await loadDatabases();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clickDatabase = async (index: number) => {
+    const opening = !openDbs.has(index);
+    setOpenDbs((prev) => {
+      const next = new Set(prev);
+      if (opening) next.add(index);
+      else next.delete(index);
+      return next;
+    });
+    if (opening && !listings[index]) await loadKeys(index, true);
+  };
+
+  const keyMenu = (e: React.MouseEvent, db: number, item: KvKeyItem) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { key: "open", label: t("Abrir clave"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenKey(id, db, item.key) },
+        { key: "copy", label: t("Copiar nombre"), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(item.key) },
+      ],
+    });
+  };
+
+  const databaseMenu = (e: React.MouseEvent, db: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { key: "console", label: t("Abrir consola"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenConsole(id, db) },
+        { key: "reload", label: t("Recargar claves"), icon: <Icon name="refresh" size={13} />, onClick: () => void loadKeys(db, true) },
+      ],
+    });
+  };
+
+  // Si la sesión se cierra desde fuera (editar o desconectar), el árbol se vacía.
+  useEffect(() => {
+    if (!connected) {
+      setOpen(false);
+      setDatabases(null);
+      setError(null);
+      setOpenDbs(new Set());
+      setListings({});
+    }
+  }, [connected]);
+
+  // La pantalla de inicio pide abrir la conexión: solo reacciona a una petición nueva.
+  const lastRequest = useRef<number | undefined>(props.openRequestN);
+  useEffect(() => {
+    if (props.openRequestN !== undefined && props.openRequestN !== lastRequest.current) {
+      lastRequest.current = props.openRequestN;
+      void clickServer();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.openRequestN]);
+
+  return (
+    <div>
+      <Row
+        depth={0}
+        label={busy ? t("{name} — conectando…", { name: profile.name }) : profile.name}
+        icon="server"
+        iconClass={connected ? "ic-on" : "ic-off"}
+        tag={profile.production ? { text: "PROD", tone: "danger" } : undefined}
+        expandable={connected}
+        expanded={open}
+        title={`${profile.host}:${profile.port}`}
+        onClick={() => void clickServer()}
+        actions={
+          <>
+            {connected && (
+              <>
+                <ActionButton title={t("Abrir consola")} icon="terminal" onClick={() => props.onOpenConsole(id)} />
+                <ActionButton title={t("Recargar bases de datos")} icon="refresh" onClick={() => void loadDatabases()} />
+                <ActionButton
+                  title={t("Reconectar (usa las credenciales guardadas)")}
+                  icon="plug"
+                  onClick={() => {
+                    if (busy) return;
+                    setBusy(true);
+                    void props
+                      .onReconnect(id)
+                      .then((ok) => (ok ? loadDatabases() : undefined))
+                      .finally(() => setBusy(false));
+                  }}
+                />
+                <ActionButton title={t("Desconectar")} icon="power" onClick={() => props.onDisconnect(id)} />
+              </>
+            )}
+            <ActionButton title={t("Editar")} icon="edit" onClick={() => props.onEdit(profile)} />
+            <ActionButton title={t("Eliminar")} icon="trash" danger onClick={() => props.onDelete(profile)} />
+          </>
+        }
+      />
+      {open && error && <div className="tree-error">{error}</div>}
+      {open && !databases && !error && <Row depth={1} label={t("Cargando…")} muted />}
+      {open &&
+        visible?.map((db) => {
+          const dbOpen = openDbs.has(db.index);
+          const listing = listings[db.index];
+          return (
+            <div key={db.index}>
+              <Row
+                depth={1}
+                label={`db${db.index}`}
+                icon="database"
+                iconClass="ic-db"
+                tag={{ text: String(db.keys), tone: "info" }}
+                expandable
+                expanded={dbOpen}
+                title={t("{n} claves", { n: db.keys })}
+                onClick={() => void clickDatabase(db.index)}
+                onContextMenu={(e) => databaseMenu(e, db.index)}
+                actions={
+                  <>
+                    <ActionButton title={t("Abrir consola")} icon="terminal" onClick={() => props.onOpenConsole(id, db.index)} />
+                    <ActionButton title={t("Recargar claves")} icon="refresh" onClick={() => void loadKeys(db.index, true)} />
+                  </>
+                }
+              />
+              {dbOpen && (
+                <form
+                  className="kv-filter"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const data = new FormData(e.currentTarget);
+                    void loadKeys(db.index, true, String(data.get("pattern") ?? ""), String(data.get("kind") ?? "") as KvKind | "");
+                  }}
+                >
+                  <input
+                    name="pattern"
+                    defaultValue={listing?.pattern ?? ""}
+                    aria-label={t("Patrón de claves")}
+                    placeholder={t("Patrón, por ejemplo user:*")}
+                    spellCheck={false}
+                  />
+                  <select name="kind" defaultValue={listing?.kind ?? ""} aria-label={t("Tipo de clave")} onChange={(e) => e.currentTarget.form?.requestSubmit()}>
+                    <option value="">{t("Todos los tipos")}</option>
+                    {KV_KINDS.map((k) => (
+                      <option key={k} value={k}>
+                        {k}
+                      </option>
+                    ))}
+                  </select>
+                </form>
+              )}
+              {dbOpen && !listing && <Row depth={2} label={t("Cargando…")} muted />}
+              {dbOpen && listing?.error && <div className="tree-error">{listing.error}</div>}
+              {dbOpen && listing && !listing.loading && !listing.error && listing.keys.length === 0 && (
+                <Row depth={2} label={listing.pattern || listing.kind ? t("Ninguna clave coincide") : t("Sin claves")} muted />
+              )}
+              {dbOpen &&
+                listing?.keys.map((item) => (
+                  <Row
+                    key={item.key}
+                    depth={2}
+                    label={item.key}
+                    icon="key"
+                    iconClass={"ic-kv ic-kv-" + item.kind}
+                    tag={{ text: item.kind, tone: "info" }}
+                    title={item.lossy ? t("{key} · el nombre no es texto válido: solo se puede ver", { key: item.key }) : item.key}
+                    onClick={item.lossy ? undefined : () => props.onOpenKey(id, db.index, item.key)}
+                    onContextMenu={item.lossy ? undefined : (e) => keyMenu(e, db.index, item)}
+                  />
+                ))}
+              {dbOpen && listing?.loading && <Row depth={2} label={t("Cargando…")} muted />}
+              {dbOpen && listing && !listing.loading && listing.cursor !== "0" && (
+                <Row depth={2} label={t("Cargar más claves…")} muted onClick={() => void loadKeys(db.index, false)} />
+              )}
+            </div>
+          );
+        })}
+      {open && hiddenCount > 0 && (
+        <Row
+          depth={1}
+          label={showEmpty ? t("Ocultar bases vacías") : t("Mostrar bases vacías ({n})", { n: hiddenCount })}
+          muted
+          onClick={() => setShowEmpty((v) => !v)}
+        />
+      )}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}

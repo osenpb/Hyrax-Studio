@@ -35,6 +35,7 @@ const profile = (name: string, over: Partial<ConnectionProfile> = {}): Connectio
   engine: "postgres",
   mongo: { extraHosts: "", authSource: null, replicaSet: null, directConnection: false },
   sqlite: { path: "" },
+  redis: { db: 0 },
   ...over,
 });
 
