@@ -50,7 +50,7 @@ pub fn check_rows(width: usize, rows: &[Vec<Option<String>>]) -> Result<(), Stri
         }
         if row.iter().flatten().any(|v| v.contains('\0')) {
             return Err(format!(
-                "La fila {} contiene un carácter nulo (NUL), que PostgreSQL no admite.",
+                "La fila {} contiene un carácter nulo (NUL), que la base de datos no admite.",
                 index + 1
             ));
         }

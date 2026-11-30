@@ -5,6 +5,7 @@ use tokio_postgres::types::ToSql;
 
 use crate::db::{self, Session};
 use crate::models::ColumnInfo;
+use crate::relational::{Dialect, POSTGRES};
 
 pub const MAX_CHANGES: usize = 5000;
 
@@ -65,15 +66,17 @@ pub struct Planned {
     pub params: Vec<Option<String>>,
 }
 
-struct Builder {
+struct Builder<'a> {
+    dialect: &'a dyn Dialect,
     sql: String,
     display: String,
     params: Vec<Option<String>>,
 }
 
-impl Builder {
-    fn new() -> Self {
+impl<'a> Builder<'a> {
+    fn new(dialect: &'a dyn Dialect) -> Self {
         Builder {
+            dialect,
             sql: String::new(),
             display: String::new(),
             params: Vec::new(),
@@ -92,27 +95,14 @@ impl Builder {
 
     fn typed(&mut self, value: Option<&str>, ty: &str) {
         let n = self.push_param(value);
-        self.sql.push_str(&format!("${n}::text::{ty}"));
-        match value {
-            Some(v) => self.display.push_str(&format!("{}::{ty}", db::quote_literal(v))),
-            None => self.display.push_str(&format!("NULL::{ty}")),
-        }
+        self.sql.push_str(&self.dialect.bind(n, ty));
+        self.display.push_str(&self.dialect.display_value(value, ty));
     }
 
     fn unchanged(&mut self, column: &str, value: Option<&str>, ty: &str) {
         let n = self.push_param(value);
-        self.sql.push_str(&format!(
-            "ROW({column})::text IS NOT DISTINCT FROM ROW(${n}::text::{ty})::text"
-        ));
-        match value {
-            Some(v) => self.display.push_str(&format!(
-                "{column} IS NOT DISTINCT FROM {}::{ty}",
-                db::quote_literal(v)
-            )),
-            None => self
-                .display
-                .push_str(&format!("{column} IS NOT DISTINCT FROM NULL::{ty}")),
-        }
+        self.sql.push_str(&self.dialect.same_as(column, n, ty));
+        self.display.push_str(&self.dialect.display_same_as(column, value, ty));
     }
 
     fn finish(self, kind: ChangeKind) -> Planned {
@@ -127,7 +117,7 @@ impl Builder {
 
 fn check_value(value: &str) -> Result<(), String> {
     if value.contains('\0') {
-        Err("Un valor contiene un carácter nulo (NUL), que PostgreSQL no admite.".to_string())
+        Err("Un valor contiene un carácter nulo (NUL), que la base de datos no admite.".to_string())
     } else {
         Ok(())
     }
@@ -155,13 +145,19 @@ fn check_pk(pk_columns: &[&ColumnInfo], pk: &BTreeMap<String, String>) -> Result
 fn where_pk(b: &mut Builder, pk_columns: &[&ColumnInfo], pk: &BTreeMap<String, String>) {
     for (i, col) in pk_columns.iter().enumerate() {
         b.text(if i == 0 { " WHERE " } else { " AND " });
-        b.text(&db::quote_ident(&col.name));
+        b.text(&b.dialect.quote_ident(&col.name));
         b.text(" = ");
         b.typed(pk.get(&col.name).map(String::as_str), &col.data_type);
     }
 }
 
-pub fn plan(
+pub fn plan(schema: &str, table: &str, columns: &[ColumnInfo], changes: &ChangeSet) -> Result<Vec<Planned>, String> {
+    plan_for(&POSTGRES, schema, table, columns, changes)
+}
+
+/// Convierte los cambios de filas en sentencias con parámetros, escritas con el dialecto del motor.
+pub fn plan_for(
+    dialect: &dyn Dialect,
     schema: &str,
     table: &str,
     columns: &[ColumnInfo],
@@ -178,7 +174,7 @@ pub fn plan(
     if pk_columns.is_empty() {
         return Err("La tabla no tiene clave primaria: no se puede editar de forma segura.".to_string());
     }
-    let target = format!("{}.{}", db::quote_ident(schema), db::quote_ident(table));
+    let target = format!("{}.{}", dialect.quote_ident(schema), dialect.quote_ident(table));
     let mut plans = Vec::with_capacity(total);
 
     for update in &changes.updates {
@@ -186,7 +182,7 @@ pub fn plan(
         if update.set.is_empty() {
             return Err("Una actualización no cambia ninguna columna.".to_string());
         }
-        let mut b = Builder::new();
+        let mut b = Builder::new(dialect);
         b.text(&format!("UPDATE {target} SET "));
         for (i, (name, value)) in update.set.iter().enumerate() {
             let col = find(columns, name)?;
@@ -199,7 +195,7 @@ pub fn plan(
             if i > 0 {
                 b.text(", ");
             }
-            b.text(&db::quote_ident(name));
+            b.text(&dialect.quote_ident(name));
             b.text(" = ");
             b.typed(value.as_deref(), &col.data_type);
         }
@@ -211,14 +207,14 @@ pub fn plan(
                 .ok_or_else(|| format!("Falta el valor original de \"{name}\" para comprobar cambios concurrentes."))?;
             let col = find(columns, name)?;
             b.text(" AND ");
-            b.unchanged(&db::quote_ident(name), original.as_deref(), &col.data_type);
+            b.unchanged(&dialect.quote_ident(name), original.as_deref(), &col.data_type);
         }
         plans.push(b.finish(ChangeKind::Update));
     }
 
     for delete in &changes.deletes {
         check_pk(&pk_columns, &delete.pk)?;
-        let mut b = Builder::new();
+        let mut b = Builder::new(dialect);
         b.text(&format!("DELETE FROM {target}"));
         where_pk(&mut b, &pk_columns, &delete.pk);
         plans.push(b.finish(ChangeKind::Delete));
@@ -237,7 +233,7 @@ pub fn plan(
                 }
             }
         }
-        let mut b = Builder::new();
+        let mut b = Builder::new(dialect);
         if explicit.is_empty() {
             b.text(&format!("INSERT INTO {target} DEFAULT VALUES"));
         } else {
@@ -246,7 +242,7 @@ pub fn plan(
                 if i > 0 {
                     b.text(", ");
                 }
-                b.text(&db::quote_ident(&col.name));
+                b.text(&dialect.quote_ident(&col.name));
             }
             b.text(") VALUES (");
             for (i, (col, value)) in explicit.iter().enumerate() {

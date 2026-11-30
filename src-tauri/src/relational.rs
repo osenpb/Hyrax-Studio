@@ -26,6 +26,17 @@ pub trait Dialect: Send + Sync {
     fn quote_ident(&self, name: &str) -> String;
     /// Escribe una cadena como literal SQL.
     fn quote_literal(&self, value: &str) -> String;
+    /// Condición «el texto de la columna contiene el patrón», sin distinguir mayúsculas. `pattern` ya es un literal SQL
+    /// y trae los comodines `%` y `_` escapados con la barra invertida.
+    fn text_match(&self, column: &str, pattern: &str) -> String;
+    /// El parámetro `n` (`$n` o `?n`) leído como un valor del tipo declarado de la columna; los valores viajan como texto.
+    fn bind(&self, n: usize, data_type: &str) -> String;
+    /// Lo mismo que `bind`, con el valor escrito en el SQL para mostrarlo en la vista previa.
+    fn display_value(&self, value: Option<&str>, data_type: &str) -> String;
+    /// Igualdad que trata NULL como un valor más, para comprobar que nadie cambió la fila (el parámetro es `n`).
+    fn same_as(&self, column: &str, n: usize, data_type: &str) -> String;
+    /// Lo mismo que `same_as`, para la vista previa.
+    fn display_same_as(&self, column: &str, value: Option<&str>, data_type: &str) -> String;
 }
 
 /// PostgreSQL: identificadores con comillas dobles y literales con `E'…'` si llevan barra invertida.
@@ -42,6 +53,29 @@ impl Dialect for PostgresDialect {
         } else {
             format!("'{}'", value.replace('\'', "''"))
         }
+    }
+
+    fn text_match(&self, column: &str, pattern: &str) -> String {
+        format!("{column}::text ILIKE {pattern}")
+    }
+
+    fn bind(&self, n: usize, data_type: &str) -> String {
+        format!("${n}::text::{data_type}")
+    }
+
+    fn display_value(&self, value: Option<&str>, data_type: &str) -> String {
+        match value {
+            Some(v) => format!("{}::{data_type}", self.quote_literal(v)),
+            None => format!("NULL::{data_type}"),
+        }
+    }
+
+    fn same_as(&self, column: &str, n: usize, data_type: &str) -> String {
+        format!("ROW({column})::text IS NOT DISTINCT FROM ROW(${n}::text::{data_type})::text")
+    }
+
+    fn display_same_as(&self, column: &str, value: Option<&str>, data_type: &str) -> String {
+        format!("{column} IS NOT DISTINCT FROM {}", self.display_value(value, data_type))
     }
 }
 

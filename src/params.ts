@@ -40,7 +40,7 @@ export function uniqueParams(sql: string): string[] {
 
 export function sqlLiteral(value: string | null): string {
   if (value === null) return "NULL";
-  if (value.includes("\0")) throw new Error(t("El valor contiene un carácter nulo (NUL), que PostgreSQL no admite."));
+  if (value.includes("\0")) throw new Error(t("El valor contiene un carácter nulo (NUL), que la base de datos no admite."));
   return value.includes("\\")
     ? `E'${value.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`
     : `'${value.replace(/'/g, "''")}'`;

@@ -87,30 +87,30 @@ fn like_escape(value: &str) -> String {
 }
 
 pub fn build_where(filters: &[ColumnFilter]) -> Result<String, String> {
+    build_where_for(&POSTGRES, filters)
+}
+
+/// La cláusula `WHERE` de los filtros de columna, escrita con el dialecto del motor.
+pub fn build_where_for(dialect: &dyn Dialect, filters: &[ColumnFilter]) -> Result<String, String> {
     let mut parts = Vec::new();
     for filter in filters {
-        let column = quote_ident(&filter.column);
+        let column = dialect.quote_ident(&filter.column);
         let value = filter.value.as_deref().unwrap_or("");
         if value.contains('\0') {
             return Err("El filtro contiene un carácter no válido.".to_string());
         }
+        let literal = |v: &str| dialect.quote_literal(v);
         let part = match filter.op {
             FilterOp::IsNull => format!("{column} IS NULL"),
             FilterOp::NotNull => format!("{column} IS NOT NULL"),
-            FilterOp::Contains => format!(
-                "{column}::text ILIKE {}",
-                quote_literal(&format!("%{}%", like_escape(value)))
-            ),
-            FilterOp::StartsWith => format!(
-                "{column}::text ILIKE {}",
-                quote_literal(&format!("{}%", like_escape(value)))
-            ),
-            FilterOp::Equals => format!("{column} = {}", quote_literal(value)),
-            FilterOp::NotEquals => format!("{column} <> {}", quote_literal(value)),
-            FilterOp::Gt => format!("{column} > {}", quote_literal(value)),
-            FilterOp::Gte => format!("{column} >= {}", quote_literal(value)),
-            FilterOp::Lt => format!("{column} < {}", quote_literal(value)),
-            FilterOp::Lte => format!("{column} <= {}", quote_literal(value)),
+            FilterOp::Contains => dialect.text_match(&column, &literal(&format!("%{}%", like_escape(value)))),
+            FilterOp::StartsWith => dialect.text_match(&column, &literal(&format!("{}%", like_escape(value)))),
+            FilterOp::Equals => format!("{column} = {}", literal(value)),
+            FilterOp::NotEquals => format!("{column} <> {}", literal(value)),
+            FilterOp::Gt => format!("{column} > {}", literal(value)),
+            FilterOp::Gte => format!("{column} >= {}", literal(value)),
+            FilterOp::Lt => format!("{column} < {}", literal(value)),
+            FilterOp::Lte => format!("{column} <= {}", literal(value)),
         };
         parts.push(part);
     }
@@ -128,12 +128,24 @@ pub fn table_select_sql(
     order: &[SortKey],
     page: Option<(u32, u64)>,
 ) -> Result<String, String> {
-    let mut sql = format!("SELECT * FROM {}.{}", quote_ident(schema), quote_ident(table));
-    sql.push_str(&build_where(filters)?);
+    table_select_sql_for(&POSTGRES, schema, table, filters, order, page)
+}
+
+/// El `SELECT` de una tabla con filtros, orden y página, escrito con el dialecto del motor.
+pub fn table_select_sql_for(
+    dialect: &dyn Dialect,
+    schema: &str,
+    table: &str,
+    filters: &[ColumnFilter],
+    order: &[SortKey],
+    page: Option<(u32, u64)>,
+) -> Result<String, String> {
+    let mut sql = format!("SELECT * FROM {}.{}", dialect.quote_ident(schema), dialect.quote_ident(table));
+    sql.push_str(&build_where_for(dialect, filters)?);
     if !order.is_empty() {
         let keys: Vec<String> = order
             .iter()
-            .map(|k| format!("{} {}", quote_ident(&k.column), if k.descending { "DESC" } else { "ASC" }))
+            .map(|k| format!("{} {}", dialect.quote_ident(&k.column), if k.descending { "DESC" } else { "ASC" }))
             .collect();
         sql.push_str(&format!(" ORDER BY {}", keys.join(", ")));
     }

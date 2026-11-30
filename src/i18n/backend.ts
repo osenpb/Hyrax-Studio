@@ -176,7 +176,7 @@ const RULES: [string, string][] = [
     "\nHyrax: there are other open connections to that database (from other applications or people). Close them or check “Force” to disconnect them.",
   ],
   // --- edición de datos ---
-  ["Un valor contiene un carácter nulo (NUL), que PostgreSQL no admite.", "A value contains a null character (NUL), which PostgreSQL does not support."],
+  ["Un valor contiene un carácter nulo (NUL), que la base de datos no admite.", "A value contains a null character (NUL), which the database does not support."],
   ['La columna "{}" no existe en la tabla.', 'The column "{1}" does not exist in the table.'],
   ["La clave primaria de la fila no coincide con la de la tabla.", "The row's primary key does not match the table's."],
   ["Demasiados cambios a la vez ({}); el máximo es {}.", "Too many changes at once ({1}); the maximum is {2}."],
@@ -225,7 +225,7 @@ const RULES: [string, string][] = [
     "Too many rows for a single import ({1}); the maximum is {2}. Split the file.",
   ],
   ["La fila {} tiene {} valores y se esperaban {}.", "Row {1} has {2} values and {3} were expected."],
-  ["La fila {} contiene un carácter nulo (NUL), que PostgreSQL no admite.", "Row {1} contains a null character (NUL), which PostgreSQL does not support."],
+  ["La fila {} contiene un carácter nulo (NUL), que la base de datos no admite.", "Row {1} contains a null character (NUL), which the database does not support."],
   ["La sesión está en modo solo lectura. Habilita la escritura para importar.", "The session is read-only. Enable writing to import."],
   [
     "Fila {}: se esperaba insertar 1 fila y se insertaron {}. No se importó nada.",

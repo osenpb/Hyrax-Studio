@@ -691,7 +691,7 @@ export const en: Record<string, string> = {
   "filas eliminadas": "deleted rows",
   "Filas descartadas por el filtro: {n}": "Rows removed by the filter: {n}",
   "Bloques: {hit} en caché, {read} leídos de disco": "Blocks: {hit} cached, {read} read from disk",
-  "El valor contiene un carácter nulo (NUL), que PostgreSQL no admite.": "The value contains a null character (NUL), which PostgreSQL does not support.",
+  "El valor contiene un carácter nulo (NUL), que la base de datos no admite.": "The value contains a null character (NUL), which the database does not support.",
   "Exportar resultado": "Export result",
   "El CSV tiene unas comillas sin cerrar.": "The CSV has an unclosed quote.",
   "El archivo no es un JSON válido (se esperaba un arreglo de objetos o una línea JSON por fila).": "The file is not valid JSON (an array of objects or one JSON line per row was expected).",
