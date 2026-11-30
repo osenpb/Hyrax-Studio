@@ -33,6 +33,32 @@ const RULES: [string, string][] = [
     "Para eliminar una base de datos hay que habilitar antes la escritura en este servidor (botón de modo de cualquiera de sus bases).",
     "To drop a database you must first enable writing on this server (the mode button of any of its databases).",
   ],
+  // --- SQLite ---
+  ["Esta herramienta todavía no está disponible para SQLite.", "This tool is not available for SQLite yet."],
+  ["La sesión está en modo solo lectura. Habilita la escritura para hacer cambios.", "The session is read-only. Enable writing to make changes."],
+  [
+    "SQLite: esta sentencia no está permitida en Hyrax (ATTACH, DETACH o cambiar el modo de solo lectura).",
+    "SQLite: this statement is not allowed in Hyrax (ATTACH, DETACH or changing the read-only mode).",
+  ],
+  ["El archivo no es una base de datos SQLite válida (o está cifrado).", "The file is not a valid SQLite database (or it is encrypted)."],
+  ["Error de SQLite: {}", "SQLite error: {1}"],
+  ["Elige el archivo de la base de datos SQLite.", "Choose the SQLite database file."],
+  ["La ruta contiene un carácter no válido.", "The path contains an invalid character."],
+  ["La ruta del archivo SQLite debe ser absoluta.", "The SQLite file path must be absolute."],
+  ["La ruta es una carpeta, no un archivo SQLite.", "The path is a folder, not a SQLite file."],
+  ["El archivo SQLite no existe. Hyrax no crea bases de datos nuevas.", "The SQLite file does not exist. Hyrax does not create new databases."],
+  ["La tarea de SQLite terminó de forma inesperada: {}", "The SQLite task ended unexpectedly: {1}"],
+  [
+    "El archivo es de solo lectura en el disco: no se puede habilitar la escritura.",
+    "The file is read-only on disk: writing cannot be enabled.",
+  ],
+  ["VACUUM INTO escribe un archivo nuevo y no está permitido en Hyrax. Usa Exportar.", "VACUUM INTO writes a new file and is not allowed in Hyrax. Use Export."],
+  ['SQLite solo tiene el esquema "{}".', 'SQLite only has the "{1}" schema.'],
+  ["Este objeto no tiene definición propia (lo crea SQLite automáticamente).", "This object has no definition of its own (SQLite creates it automatically)."],
+  ["El objeto no existe.", "The object does not exist."],
+  ["No se importó ninguna fila.", "No rows were imported."],
+  ["Solo se pueden editar tablas, no vistas.", "Only tables can be edited, not views."],
+  ['La columna "{}" es BLOB: Hyrax no edita contenido binario.', 'The column "{1}" is a BLOB: Hyrax does not edit binary content.'],
   // --- saltos SSH ---
   ["Se admiten como máximo {} saltos SSH.", "At most {1} SSH jumps are allowed."],
   ["Salto SSH {}: ", "SSH jump {1}: "],
@@ -363,6 +389,8 @@ const RULES: [string, string][] = [
   ["explain() acepta como máximo el nivel de detalle, escrito como texto.", "explain() accepts at most the verbosity level, written as text."],
   // --- genéricas: van al final para no tapar a las específicas ---
   ["No se pudo borrar {}: {}", "Could not delete {1}: {2}"],
+  // Genérica: va al final para que las reglas más largas que también empiezan por «Fila N: » se apliquen antes.
+  ["Fila {}: ", "Row {1}: "],
 ];
 
 // Nombres que el backend antepone a otros mensajes («El filtro no es JSON válido…»).
