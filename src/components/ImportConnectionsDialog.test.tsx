@@ -31,7 +31,7 @@ const profile = (name: string, over: Partial<ConnectionProfile> = {}): Connectio
   production: false,
   caCertPath: null,
   hasPassword: false,
-  ssh: { enabled: false, host: "", port: 22, user: "", keyPath: null, useAgent: false, agentIdentity: null, fingerprint: null, secret: "", hasSecret: false, clearSecret: false },
+  ssh: { enabled: false, host: "", port: 22, user: "", keyPath: null, useAgent: false, agentIdentity: null, fingerprint: null, secret: "", hasSecret: false, clearSecret: false, jumps: [] },
   engine: "postgres",
   mongo: { extraHosts: "", authSource: null, replicaSet: null, directConnection: false },
   ...over,

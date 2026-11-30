@@ -33,6 +33,17 @@ const RULES: [string, string][] = [
     "Para eliminar una base de datos hay que habilitar antes la escritura en este servidor (botón de modo de cualquiera de sus bases).",
     "To drop a database you must first enable writing on this server (the mode button of any of its databases).",
   ],
+  // --- saltos SSH ---
+  ["Se admiten como máximo {} saltos SSH.", "At most {1} SSH jumps are allowed."],
+  ["Salto SSH {}: ", "SSH jump {1}: "],
+  [
+    "El servidor SSH anterior no pudo reenviar hacia {}:{}: {}. Revisa el host y el puerto, y que AllowTcpForwarding esté permitido.",
+    "The previous SSH server could not forward to {1}:{2}: {3}. Check the host and port, and that AllowTcpForwarding is allowed.",
+  ],
+  [
+    "Tiempo agotado al pedir al servidor SSH anterior el reenvío hacia {}:{}.",
+    "Timed out asking the previous SSH server to forward to {1}:{2}.",
+  ],
   // --- agente SSH ---
   [
     "No se encontró un agente SSH en ejecución (ni el servicio ssh-agent de OpenSSH ni Pageant). Inicia uno y carga tu clave con ssh-add.",

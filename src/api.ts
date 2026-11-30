@@ -19,7 +19,12 @@ export interface SshSettings {
   hasSecret: boolean;
   /** Pide olvidar el secreto guardado (vacío sin esto = conservar). */
   clearSecret: boolean;
+  /** Servidores SSH intermedios (ProxyJump), en orden; cada uno con su propia huella y credenciales. Sin saltos propios. */
+  jumps: SshSettings[];
 }
+
+/** Máximo de saltos SSH intermedios (el mismo límite que aplica el backend). */
+export const MAX_SSH_JUMPS = 3;
 
 export const noSsh = (): SshSettings => ({
   enabled: false,
@@ -33,6 +38,7 @@ export const noSsh = (): SshSettings => ({
   secret: "",
   hasSecret: false,
   clearSecret: false,
+  jumps: [],
 });
 
 export type Engine = "postgres" | "mongodb";

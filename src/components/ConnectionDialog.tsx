@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { api, errorText, noMongo, noSsh, type ConnectionProfile, type Engine } from "../api";
+import { api, errorText, MAX_SSH_JUMPS, noMongo, noSsh, type ConnectionProfile, type Engine, type SshSettings } from "../api";
 import { detectEngine, parseConnectionString, parseMongoUri } from "../connstring";
 import { CATEGORIES, categoryOf, engineCan, enginesOf, engineSpec, type EngineCategory } from "../engines";
 import { t } from "../i18n";
+import SshHopFields from "./SshHopFields";
 
 interface Props {
   initial: ConnectionProfile | null;
@@ -10,6 +11,12 @@ interface Props {
   initialEngine?: Engine;
   onSave: (profile: ConnectionProfile) => Promise<void>;
   onClose: () => void;
+}
+
+/** El SSH guardado, sin ningún secreto en memoria (los guardados se quedan en el almacén del sistema). */
+function loadedSsh(ssh: SshSettings | undefined): SshSettings {
+  const base = ssh ?? noSsh();
+  return { ...base, secret: "", jumps: (base.jumps ?? []).map((j) => ({ ...loadedSsh(j), jumps: [] })) };
 }
 
 function blank(engine: Engine = "postgres"): ConnectionProfile {
@@ -39,13 +46,14 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
       ? {
           ...initial,
           password: "",
-          ssh: { ...(initial.ssh ?? noSsh()), secret: "" },
+          ssh: loadedSsh(initial.ssh),
           engine: initial.engine ?? "postgres",
           mongo: initial.mongo ?? noMongo(),
         }
       : blank(initialEngine),
   );
-  const [unknownKey, setUnknownKey] = useState<string | null>(null);
+  // Huella vista y aún sin confiar: `hop` es el índice del salto (0 = primero) o null para el servidor final.
+  const [unknownKey, setUnknownKey] = useState<{ hop: number | null; fp: string } | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -121,9 +129,9 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
       p.database.trim() &&
       p.user.trim() &&
       portOk(p.port) &&
-      (!p.ssh.enabled || (p.ssh.host.trim() && p.ssh.user.trim() && portOk(p.ssh.port)));
-  // Para guardar hace falta haber confiado en la huella del servidor SSH (se obtiene con «Probar»).
-  const canSave = valid && (!sshAllowed || !p.ssh.enabled || !!p.ssh.fingerprint);
+      (!p.ssh.enabled || [p.ssh, ...p.ssh.jumps].every((h) => h.host.trim() && h.user.trim() && portOk(h.port)));
+  // Para guardar hace falta haber confiado en la huella de cada servidor SSH, saltos incluidos (se obtienen con «Probar»).
+  const canSave = valid && (!sshAllowed || !p.ssh.enabled || [p.ssh, ...p.ssh.jumps].every((h) => !!h.fingerprint));
   const finalName =
     p.name.trim() || (mongo ? `${p.user ? p.user + "@" : ""}${p.host}` : `${p.user}@${p.host}/${p.database}`);
   const setMongo = <K extends keyof ConnectionProfile["mongo"]>(key: K, value: ConnectionProfile["mongo"][K]) =>
@@ -132,37 +140,69 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
       return next;
     });
 
-  const setSsh = <K extends keyof ConnectionProfile["ssh"]>(key: K, value: ConnectionProfile["ssh"][K]) => {
+  /** Aplica un cambio a un servidor SSH: el final (`index` null) o un salto. */
+  const updateHop = <K extends keyof SshSettings>(index: number | null, key: K, value: SshSettings[K]) => {
     const changesServer = key === "host" || key === "port";
     if (changesServer) setUnknownKey(null);
-    setP((prev) => {
-      const ssh = { ...prev.ssh, [key]: value };
+    const apply = (prev: SshSettings): SshSettings => {
+      const hop = { ...prev, [key]: value };
       // Otro servidor SSH no puede heredar la huella de confianza del anterior.
-      if (changesServer) ssh.fingerprint = null;
+      if (changesServer) hop.fingerprint = null;
       // Pasar de clave a contraseña (o al revés) cambia el significado del secreto guardado.
-      if (key === "keyPath" && (prev.ssh.keyPath === null) !== (value === null) && !ssh.secret) ssh.clearSecret = true;
-      if (key === "secret" && value) ssh.clearSecret = false;
+      if (key === "keyPath" && (prev.keyPath === null) !== (value === null) && !hop.secret) hop.clearSecret = true;
+      if (key === "secret" && value) hop.clearSecret = false;
       // Con agente no hay clave ni contraseña propias: se sueltan (el backend también las descarta).
       if (key === "useAgent" && value) {
-        ssh.keyPath = null;
-        ssh.secret = "";
-        if (initial?.ssh?.hasSecret) ssh.clearSecret = true;
+        hop.keyPath = null;
+        hop.secret = "";
+        const saved = index === null ? initial?.ssh : initial?.ssh?.jumps?.[index];
+        if (saved?.hasSecret) hop.clearSecret = true;
       }
-      if (key === "useAgent" && !value) ssh.agentIdentity = null;
-      return { ...prev, ssh };
+      if (key === "useAgent" && !value) hop.agentIdentity = null;
+      return hop;
+    };
+    setP((prev) => {
+      if (index === null) return { ...prev, ssh: { ...apply(prev.ssh), jumps: prev.ssh.jumps } };
+      return { ...prev, ssh: { ...prev.ssh, jumps: prev.ssh.jumps.map((j, i) => (i === index ? apply(j) : j)) } };
     });
   };
+  const setSsh = <K extends keyof SshSettings>(key: K, value: SshSettings[K]) => updateHop(null, key, value);
 
-  // El backend responde HYRAX_SSH_UNKNOWN_KEY:<huella> o HYRAX_SSH_CHANGED_KEY:<huella>.
+  const addJump = () => {
+    setUnknownKey(null);
+    setP((prev) =>
+      prev.ssh.jumps.length >= MAX_SSH_JUMPS ? prev : { ...prev, ssh: { ...prev.ssh, jumps: [...prev.ssh.jumps, noSsh()] } },
+    );
+  };
+  const removeJump = (index: number) => {
+    setUnknownKey(null);
+    // Los secretos guardados de los saltos siguientes cambian de posición: se piden de nuevo en vez de arrastrarlos.
+    setP((prev) => ({
+      ...prev,
+      ssh: {
+        ...prev.ssh,
+        jumps: prev.ssh.jumps
+          .filter((_, i) => i !== index)
+          .map((j, i) => (i >= index ? { ...j, hasSecret: false, secret: "", clearSecret: false } : j)),
+      },
+    }));
+  };
+
+  // El backend responde HYRAX_SSH_UNKNOWN_KEY:<huella> o HYRAX_SSH_CHANGED_KEY:<huella>, con «@<salto>» al final
+  // (0 = primer salto) cuando el servidor es un salto y sin sufijo cuando es el servidor final.
   const explainError = (text: string) => {
-    const unknown = text.match(/HYRAX_SSH_UNKNOWN_KEY:(SHA256:\S+)/);
+    const hopOf = (n: string | undefined) => (n === undefined ? null : Number(n));
+    const unknown = text.match(/HYRAX_SSH_UNKNOWN_KEY:(SHA256:[^\s@]+)(?:@(\d+))?/);
     if (unknown) {
-      setUnknownKey(unknown[1]);
+      setUnknownKey({ hop: hopOf(unknown[2]), fp: unknown[1] });
       return t("El servidor SSH se presenta por primera vez. Comprueba que esta huella es la de tu servidor y confía en ella para continuar.");
     }
-    const changed = text.match(/HYRAX_SSH_CHANGED_KEY:(SHA256:\S+)/);
+    const changed = text.match(/HYRAX_SSH_CHANGED_KEY:(SHA256:[^\s@]+)(?:@(\d+))?/);
     if (changed) {
-      return t("¡La clave del servidor SSH cambió! Esperada: {expected}. Recibida: {received}. Puede ser un ataque de intermediario; si el cambio es legítimo, pulsa «Olvidar» y vuelve a confiar.", { expected: String(p.ssh.fingerprint), received: changed[1] });
+      const hop = hopOf(changed[2]);
+      const expected = hop === null ? p.ssh.fingerprint : p.ssh.jumps[hop]?.fingerprint;
+      const where = hop === null ? "" : t("Salto SSH {n}: ", { n: hop + 1 });
+      return where + t("¡La clave del servidor SSH cambió! Esperada: {expected}. Recibida: {received}. Puede ser un ataque de intermediario; si el cambio es legítimo, pulsa «Olvidar» y vuelve a confiar.", { expected: String(expected), received: changed[1] });
     }
     return text;
   };
@@ -201,96 +241,37 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
       </label>
       {p.ssh.enabled && (
         <>
-          <div className="row">
-            <label className="grow">
-              {t("Host SSH")}
-              <input value={p.ssh.host} onChange={(e) => setSsh("host", e.target.value)} />
-            </label>
-            <label className="port">
-              {t("Puerto")}
-              <input type="number" value={p.ssh.port} onChange={(e) => setSsh("port", Number(e.target.value))} />
-            </label>
-          </div>
-          <div className="row">
-            <label className="grow">
-              {t("Usuario SSH")}
-              <input value={p.ssh.user} onChange={(e) => setSsh("user", e.target.value)} />
-            </label>
-            {!p.ssh.useAgent && (
-            <label className="grow">
-              {p.ssh.keyPath ? t("Frase de la clave") : t("Contraseña SSH")}
-              <input
-                type="password"
-                autoComplete="off"
-                value={p.ssh.secret}
-                placeholder={
-                  p.ssh.clearSecret
-                    ? t("Se olvidará la guardada al guardar")
-                    : initial?.ssh?.hasSecret
-                      ? t("Guardada en el sistema (vacío = conservar)")
-                      : ""
-                }
-                onChange={(e) => setSsh("secret", e.target.value)}
-              />
-              {initial?.ssh?.hasSecret && !p.ssh.clearSecret && !p.ssh.secret && (
-                <button type="button" className="small" onClick={() => setSsh("clearSecret", true)}>
-                  {t("Olvidar la guardada")}
+          {p.ssh.jumps.map((jump, i) => (
+            <fieldset key={i} className="ssh-jump">
+              <legend>
+                {t("Salto SSH {n}", { n: i + 1 })}
+                <button type="button" className="small" onClick={() => removeJump(i)}>
+                  {t("Quitar")}
                 </button>
-              )}
-            </label>
-            )}
-          </div>
-          <label className="check">
-            <input type="checkbox" checked={p.ssh.useAgent} onChange={(e) => setSsh("useAgent", e.target.checked)} />
-            <span>
-              <strong>{t("Usar el agente SSH (ssh-agent de OpenSSH o Pageant)")}</strong>
-              <small>{t("La clave privada se queda en el agente: Hyrax solo le pide firmar. No se guarda ninguna clave ni contraseña SSH, y el agente no se reenvía al servidor.")}</small>
-            </span>
-          </label>
-          {p.ssh.useAgent ? (
-            <label>
-              {t("Identidad del agente (huella o comentario, opcional)")}
-              <input
-                value={p.ssh.agentIdentity ?? ""}
-                placeholder="SHA256:… / work-laptop"
-                spellCheck={false}
-                onChange={(e) => setSsh("agentIdentity", e.target.value.trim() === "" ? null : e.target.value)}
+              </legend>
+              <SshHopFields
+                hop={jump}
+                saved={initial?.ssh?.jumps?.[i]}
+                suffix={` (${t("salto {n}", { n: i + 1 })})`}
+                unknownKey={unknownKey?.hop === i ? unknownKey.fp : null}
+                onChange={(key, value) => updateHop(i, key, value)}
               />
-              <small className="muted">{t("Recomendado: sin esto se ofrecen al servidor hasta 5 claves del agente, y cada intento fallido cuenta contra su límite.")}</small>
-            </label>
-          ) : (
-            <label>
-              {t("Clave privada (archivo, opcional; vacío = contraseña)")}
-              <input
-                value={p.ssh.keyPath ?? ""}
-                placeholder={t("~/.ssh/id_ed25519 o C:\Users\tu\.ssh\id_ed25519")}
-                onChange={(e) => setSsh("keyPath", e.target.value.trim() === "" ? null : e.target.value)}
-              />
-            </label>
+            </fieldset>
+          ))}
+          {p.ssh.jumps.length < MAX_SSH_JUMPS && (
+            <div>
+              <button type="button" className="small" onClick={addJump}>
+                {t("Añadir un salto SSH antes del servidor")}
+              </button>
+            </div>
           )}
-          <div className="ssh-fingerprint">
-            {p.ssh.fingerprint ? (
-              <>
-                <span>
-                  Huella de confianza: <code>{p.ssh.fingerprint}</code>
-                </span>
-                <button type="button" className="small" onClick={() => setSsh("fingerprint", null)}>
-                  {t("Olvidar")}
-                </button>
-              </>
-            ) : unknownKey ? (
-              <>
-                <span>
-                  Huella del servidor: <code>{unknownKey}</code>
-                </span>
-                <button type="button" className="small primary" onClick={() => setSsh("fingerprint", unknownKey)}>
-                  {t("Confiar en esta huella")}
-                </button>
-              </>
-            ) : (
-              <span className="muted">{t("Pulsa «Probar» para ver la huella del servidor y confiar en ella.")}</span>
-            )}
-          </div>
+          {p.ssh.jumps.length > 0 && <p className="muted">{t("Servidor SSH final (el que alcanza la base de datos):")}</p>}
+          <SshHopFields
+            hop={p.ssh}
+            saved={initial?.ssh}
+            unknownKey={unknownKey?.hop === null ? unknownKey.fp : null}
+            onChange={setSsh}
+          />
         </>
       )}
     </>

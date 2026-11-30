@@ -26,6 +26,7 @@ let mongoSystemDbs = false;
 let boolColumn = false;
 let reconnectFails = false;
 let createError: string | null = null;
+let testConnectionError: ((profile: Record<string, unknown>) => string | null) | null = null;
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 
 const structureOf = (table: string) => ({
@@ -292,8 +293,11 @@ vi.mock("@tauri-apps/api/core", () => ({
         return openedFile;
       case "save_text_file":
         return { path: "C:/scripts/consulta.sql", name: "consulta.sql", content: "" };
-      case "test_connection":
+      case "test_connection": {
+        const failure = testConnectionError?.(args.profile as Record<string, unknown>);
+        if (failure) throw failure;
         return args.profile && (args.profile as { engine?: string }).engine === "mongodb" ? "MongoDB 8.0.3" : "PostgreSQL 16";
+      }
       case "reset_app_data":
         if (args.confirm !== "BORRAR") throw "confirmación incorrecta";
         profilesCleared = true;
@@ -353,6 +357,7 @@ beforeEach(() => {
   boolColumn = false;
   reconnectFails = false;
   createError = null;
+  testConnectionError = null;
   localStorage.removeItem("hyrax-recent");
   calls.length = 0;
   failDatabases = false;
@@ -2010,6 +2015,100 @@ describe("túnel SSH con agente", () => {
     await user.click(screen.getByLabelText(/Usar el agente SSH/));
     expect(screen.queryByLabelText(/Identidad del agente/)).toBeNull();
     expect(screen.getByLabelText(/Clave privada/)).toBeTruthy();
+  });
+});
+
+describe("saltos SSH", () => {
+  it("cada servidor de la cadena pide su propia huella, y no se puede guardar hasta confiar en todas", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(screen.getByTitle("Nueva conexión"));
+    await screen.findByRole("radiogroup", { name: "Motor" });
+    await user.type(screen.getByLabelText("Host"), "db.internal");
+    await user.type(screen.getByLabelText("Base de datos"), "app");
+    await user.type(screen.getByLabelText("Usuario"), "ana");
+    await user.click(screen.getByLabelText(/Conectar por un túnel SSH/));
+    await user.type(screen.getByLabelText("Host SSH"), "final.example.com");
+    await user.type(screen.getByLabelText("Usuario SSH"), "deploy");
+
+    await user.click(screen.getByText("Añadir un salto SSH antes del servidor"));
+    const jump = screen.getByRole("group", { name: /Salto SSH 1/ });
+    await user.type(within(jump).getByLabelText("Host SSH (salto 1)"), "bastion.example.com");
+    await user.type(within(jump).getByLabelText("Usuario SSH (salto 1)"), "jump");
+    await user.type(within(jump).getByLabelText("Contraseña SSH (salto 1)"), "CLAVE-DEL-SALTO");
+
+    const save = () => screen.getByText("Guardar") as HTMLButtonElement;
+    expect(save().disabled).toBe(true);
+
+    // El salto se presenta primero: la huella aparece en su recuadro, no en el del servidor final.
+    testConnectionError = (profile) => {
+      const ssh = profile.ssh as { fingerprint: string | null; jumps: { fingerprint: string | null }[] };
+      if (!ssh.jumps[0].fingerprint) return "HYRAX_SSH_UNKNOWN_KEY:SHA256:huellaSalto@0";
+      if (!ssh.fingerprint) return "HYRAX_SSH_UNKNOWN_KEY:SHA256:huellaFinal";
+      return null;
+    };
+    await user.click(screen.getByText("Probar"));
+    await within(jump).findByText("SHA256:huellaSalto");
+    expect(screen.getAllByText(/SHA256:huella/)).toHaveLength(1);
+    await user.click(within(jump).getByText("Confiar en esta huella"));
+    expect(within(jump).getByText("SHA256:huellaSalto")).toBeTruthy();
+    expect(save().disabled).toBe(true);
+
+    await user.click(screen.getByText("Probar"));
+    await screen.findByText("SHA256:huellaFinal");
+    await user.click(screen.getByText("Confiar en esta huella"));
+    await waitFor(() => expect(save().disabled).toBe(false));
+
+    await user.click(screen.getByText("Probar"));
+    expect(await screen.findByText("PostgreSQL 16")).toBeTruthy();
+    await user.click(save());
+    await waitFor(() => expect(calls.some((c) => c.cmd === "save_profile")).toBe(true));
+    const saved = calls.filter((c) => c.cmd === "save_profile").pop()?.args.profile as {
+      ssh: { fingerprint: string; jumps: { host: string; fingerprint: string; secret: string; jumps: unknown[] }[] };
+    };
+    expect(saved.ssh.fingerprint).toBe("SHA256:huellaFinal");
+    expect(saved.ssh.jumps).toHaveLength(1);
+    expect(saved.ssh.jumps[0]).toMatchObject({ host: "bastion.example.com", fingerprint: "SHA256:huellaSalto", secret: "CLAVE-DEL-SALTO", jumps: [] });
+  });
+
+  it("un cambio de clave en un salto nombra el salto y la huella esperada; cambiar el host de un salto olvida su huella; hay un máximo", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(screen.getByTitle("Nueva conexión"));
+    await screen.findByRole("radiogroup", { name: "Motor" });
+    await user.type(screen.getByLabelText("Host"), "db.internal");
+    await user.type(screen.getByLabelText("Base de datos"), "app");
+    await user.type(screen.getByLabelText("Usuario"), "ana");
+    await user.click(screen.getByLabelText(/Conectar por un túnel SSH/));
+    await user.type(screen.getByLabelText("Host SSH"), "final.example.com");
+    await user.type(screen.getByLabelText("Usuario SSH"), "deploy");
+    await user.click(screen.getByText("Añadir un salto SSH antes del servidor"));
+    const jump = screen.getByRole("group", { name: /Salto SSH 1/ });
+    await user.type(within(jump).getByLabelText("Host SSH (salto 1)"), "bastion.example.com");
+    await user.type(within(jump).getByLabelText("Usuario SSH (salto 1)"), "jump");
+
+    testConnectionError = (profile) => {
+      const ssh = profile.ssh as { jumps: { fingerprint: string | null }[] };
+      return ssh.jumps[0].fingerprint ? "HYRAX_SSH_CHANGED_KEY:SHA256:nueva@0" : "HYRAX_SSH_UNKNOWN_KEY:SHA256:vieja@0";
+    };
+    await user.click(screen.getByText("Probar"));
+    await user.click(await within(jump).findByText("Confiar en esta huella"));
+    await user.click(screen.getByText("Probar"));
+    const alert = await screen.findByText(/Salto SSH 1: .*cambió/);
+    expect(alert.textContent).toContain("Esperada: SHA256:vieja");
+    expect(alert.textContent).toContain("Recibida: SHA256:nueva");
+
+    // Cambiar el host del salto invalida la huella en la que se había confiado.
+    await user.type(within(jump).getByLabelText("Host SSH (salto 1)"), "2");
+    expect(within(jump).queryByText("SHA256:vieja")).toBeNull();
+
+    // Máximo de saltos.
+    await user.click(screen.getByText("Añadir un salto SSH antes del servidor"));
+    await user.click(screen.getByText("Añadir un salto SSH antes del servidor"));
+    expect(screen.queryByText("Añadir un salto SSH antes del servidor")).toBeNull();
+    expect(screen.getAllByRole("group", { name: /Salto SSH \d/ })).toHaveLength(3);
   });
 });
 
