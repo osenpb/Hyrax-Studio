@@ -1681,3 +1681,11 @@ button.link code {
 .modal label.check .import-note {
   color: var(--warning, #d9a441);
 }
+
+/* Botón «Elegir…» junto a un campo: a la altura del campo, no de la etiqueta. */
+.modal .row > button.browse {
+  align-self: flex-end;
+  height: 34px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
