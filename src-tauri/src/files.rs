@@ -110,6 +110,36 @@ pub async fn pick_and_read(app: &AppHandle, approved: &ApprovedPaths, kind: Kind
     }))
 }
 
+/// Elige un JSON con el diálogo nativo y lo lee **sin aprobar la ruta para escribir** ni mandar el contenido a la
+/// interfaz: lo usa el importador de conexiones, que solo devuelve el resultado ya filtrado.
+pub async fn pick_json_text(app: &AppHandle, max_bytes: u64) -> Result<Option<String>, String> {
+    let handle = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        handle.dialog().file().add_filter("JSON", &["json"]).blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let length = tokio::fs::metadata(&path)
+        .await
+        .map_err(|e| format!("No se pudo leer el archivo: {e}"))?
+        .len();
+    if length > max_bytes {
+        return Err(format!(
+            "El archivo pesa {:.1} MB y el máximo es {} MB.",
+            length as f64 / 1_048_576.0,
+            max_bytes / 1_048_576
+        ));
+    }
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
+    decode_text(bytes).map(Some)
+}
+
 pub async fn save(
     app: &AppHandle,
     approved: &ApprovedPaths,

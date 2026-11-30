@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, State};
 
+use crate::connimport;
 use crate::creating;
 use crate::db::Session;
 use crate::models::*;
@@ -886,6 +887,17 @@ pub async fn open_text_file(
     kind: String,
 ) -> Result<Option<FileContent>, String> {
     files::pick_and_read(&app, &approved, Kind::parse(&kind)?).await
+}
+
+/// Elige un `data-sources.json` de DBeaver o un `servers.json` de pgAdmin y devuelve lo que se podría importar.
+/// No guarda nada ni lee contraseñas; guardar lo que el usuario marque va por `save_profile`.
+#[tauri::command]
+pub async fn import_connections_preview(app: AppHandle) -> Result<Option<connimport::Preview>, String> {
+    let Some(text) = files::pick_json_text(&app, connimport::MAX_IMPORT_BYTES).await? else {
+        return Ok(None);
+    };
+    let existing = profiles::load(&config_dir(&app)?)?;
+    connimport::parse(&text, &existing).map(Some)
 }
 
 #[tauri::command]
