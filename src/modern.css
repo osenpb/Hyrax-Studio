@@ -1,0 +1,315 @@
+/*
+ * Tema moderno, solo modo oscuro (`data-mode="dark"`, que pone App.tsx según el tema efectivo, también en «auto»).
+ * Referencia: lienzo casi negro, paneles grises con borde fino y esquinas redondeadas, un único acento lima y
+ * mucho gris. El modo claro no se toca. Se carga al final: solo redefine variables y añade reglas de estructura.
+ */
+
+:root[data-mode="dark"] {
+  --bg: #0e0e0f;
+  --surface: #151516;
+  --surface-2: #1a1a1c;
+  --surface-3: #212124;
+  --surface-hover: #29292d;
+  --border: #242427;
+  --border-strong: #38383d;
+  --text: #ededf0;
+  --text-soft: #c4c4ca;
+  --muted: #86868e;
+  --accent: #c9f23a;
+  --accent-strong: #c9f23a;
+  --accent-soft: rgba(201, 242, 58, 0.11);
+  --on-accent: #131708;
+  --ok: #5ad08a;
+  --ok-soft: rgba(90, 208, 138, 0.14);
+  --warn: #f0c466;
+  --warn-soft: rgba(240, 196, 102, 0.14);
+  --danger: #f56a78;
+  --danger-soft: rgba(245, 106, 120, 0.15);
+  --zebra: rgba(255, 255, 255, 0.018);
+  --shadow: 0 18px 54px rgba(0, 0, 0, 0.62);
+  --radius: 8px;
+  --radius-lg: 12px;
+}
+
+/* ---- Controles ------------------------------------------------------------------------------- */
+
+:where(:root[data-mode="dark"]) button {
+  border-radius: var(--radius);
+  background: var(--surface-3);
+  border-color: var(--border);
+}
+:where(:root[data-mode="dark"]) button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+:where(:root[data-mode="dark"]) button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+:where(:root[data-mode="dark"]) button.primary:hover:not(:disabled) {
+  background: #d8f76a;
+  border-color: #d8f76a;
+}
+:where(:root[data-mode="dark"]) button.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+:where(:root[data-mode="dark"]) button.ghost:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+:where(:root[data-mode="dark"]) button.danger {
+  color: #1a0608;
+  font-weight: 600;
+}
+:where(:root[data-mode="dark"]) input,
+:where(:root[data-mode="dark"]) select,
+:where(:root[data-mode="dark"]) textarea {
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  border-color: var(--border);
+}
+:where(:root[data-mode="dark"]) input:focus,
+:where(:root[data-mode="dark"]) select:focus,
+:where(:root[data-mode="dark"]) textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+:where(:root[data-mode="dark"]) button:focus-visible,
+:where(:root[data-mode="dark"]) input:focus-visible,
+:where(:root[data-mode="dark"]) select:focus-visible,
+:where(:root[data-mode="dark"]) textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+:where(:root[data-mode="dark"]) ::-webkit-scrollbar-thumb {
+  background: #333338;
+}
+
+/* ---- Barra lateral --------------------------------------------------------------------------- */
+
+:where(:root[data-mode="dark"]) .resizer {
+  background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat;
+}
+:where(:root[data-mode="dark"]) .resizer:hover {
+  background: linear-gradient(var(--accent), var(--accent)) center / 2px 100% no-repeat;
+}
+:where(:root[data-mode="dark"]) .sidebar {
+  background: var(--surface);
+}
+:where(:root[data-mode="dark"]) .sidebar-head {
+  padding: 14px 12px 10px 16px;
+}
+:where(:root[data-mode="dark"]) .brand {
+  font-weight: 650;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+:where(:root[data-mode="dark"]) .brand-logo {
+  border-radius: 8px;
+}
+:where(:root[data-mode="dark"]) .search {
+  margin: 0 12px 10px;
+  background: var(--surface-2);
+  border-radius: 10px;
+}
+:where(:root[data-mode="dark"]) .search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+:where(:root[data-mode="dark"]) .tree-row {
+  height: 28px;
+  margin: 1px 8px;
+  border-radius: var(--radius);
+}
+:where(:root[data-mode="dark"]) .tree-row:hover {
+  background: var(--surface-2);
+}
+:where(:root[data-mode="dark"]) .tree-row.active {
+  background: var(--surface-3);
+  color: var(--text);
+}
+/* Carpetas de conexiones (categoría y motor): etiquetas de sección discretas, como «General» y «Folders». */
+:where(:root[data-mode="dark"]) .tree-folder > .tree-row {
+  height: 26px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+:where(:root[data-mode="dark"]) .tree-folder > .tree-row:hover {
+  color: var(--text);
+}
+:where(:root[data-mode="dark"]) .tree-folder > .tree-row .tag {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+:where(:root[data-mode="dark"]) .tag {
+  padding: 0 7px;
+}
+
+/* Iconos: casi todo en gris; el color solo cuando significa algo. */
+:where(:root[data-mode="dark"]) .ic-table {
+  color: #93b4f5;
+}
+:where(:root[data-mode="dark"]) .ic-schema {
+  color: var(--muted);
+}
+
+/* ---- Pestañas y contenido -------------------------------------------------------------------- */
+
+:where(:root[data-mode="dark"]) .main {
+  background: var(--bg);
+}
+:where(:root[data-mode="dark"]) .tabbar {
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 12px 8px;
+  gap: 6px;
+  align-items: center;
+  min-height: 52px;
+}
+:where(:root[data-mode="dark"]) .tab {
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--muted);
+}
+:where(:root[data-mode="dark"]) .tab:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+:where(:root[data-mode="dark"]) .tab.active {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: var(--text);
+  margin-bottom: 0;
+  box-shadow: none;
+}
+:where(:root[data-mode="dark"]) .new-sql {
+  margin: 0 4px;
+}
+:where(:root[data-mode="dark"]) .tab-pane {
+  inset: 12px;
+}
+/* El contenido de cada pestaña es una tarjeta: borde fino y esquinas redondeadas. */
+:where(:root[data-mode="dark"]) .tab-body {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+:where(:root[data-mode="dark"]) .toolbar,
+:where(:root[data-mode="dark"]) .statusbar,
+:where(:root[data-mode="dark"]) .subtabs {
+  background: var(--surface);
+}
+:where(:root[data-mode="dark"]) .toolbar {
+  padding: 9px 14px;
+}
+:where(:root[data-mode="dark"]) .statusbar {
+  padding: 7px 14px;
+}
+
+:where(:root[data-mode="dark"]) .chip {
+  border-radius: 999px;
+}
+:where(:root[data-mode="dark"]) .segmented {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 3px;
+}
+:where(:root[data-mode="dark"]) .segmented button {
+  border-radius: 8px;
+}
+:where(:root[data-mode="dark"]) .segmented button.active {
+  background: var(--surface-3);
+  box-shadow: none;
+}
+:where(:root[data-mode="dark"]) .subtabs button.active,
+:where(:root[data-mode="dark"]) button.toggled {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---- Rejilla de datos ------------------------------------------------------------------------ */
+
+:where(:root[data-mode="dark"]) .grid th {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 11.5px;
+  letter-spacing: 0.2px;
+}
+:where(:root[data-mode="dark"]) .grid th,
+:where(:root[data-mode="dark"]) .grid td {
+  border-right-color: transparent;
+  border-bottom-color: var(--border);
+  padding: 5px 14px;
+}
+:where(:root[data-mode="dark"]) .grid .rownum {
+  background: var(--surface);
+}
+:where(:root[data-mode="dark"]) .grid td.num {
+  color: #9db9ee;
+}
+:where(:root[data-mode="dark"]) .grid td.selected {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* ---- Diálogos -------------------------------------------------------------------------------- */
+
+:where(:root[data-mode="dark"]) .modal-backdrop {
+  background: rgba(4, 4, 5, 0.66);
+  backdrop-filter: blur(3px);
+}
+:where(:root[data-mode="dark"]) .modal {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+:where(:root[data-mode="dark"]) .modal h2 {
+  font-weight: 650;
+}
+:where(:root[data-mode="dark"]) .modal label.check {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+:where(:root[data-mode="dark"]) .alert {
+  border-radius: var(--radius-lg);
+}
+
+/* ---- Campos sin marco propio (buscador de la barra lateral y paleta) y paleta de comandos ------- */
+
+:where(:root[data-mode="dark"]) .search input,
+:where(:root[data-mode="dark"]) .palette-input input {
+  box-shadow: none;
+  outline: 0;
+  border: 0;
+  background: none;
+}
+:where(:root[data-mode="dark"]) .palette {
+  border-radius: 16px;
+  background: var(--surface);
+}
+:where(:root[data-mode="dark"]) .palette-input {
+  padding: 14px 16px;
+}
+:where(:root[data-mode="dark"]) .palette-item {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+}
+:where(:root[data-mode="dark"]) .palette-item.active {
+  background: var(--surface-3);
+}
+:where(:root[data-mode="dark"]) .palette-label {
+  font-family: var(--font);
+  font-size: 13px;
+}

@@ -153,6 +153,16 @@ export default function App() {
   const shellCounter = useRef(0);
   const pinCounter = useRef(0);
 
+  // Tema efectivo (claro u oscuro, también con «auto»): las reglas de modern.css solo actúan en el oscuro.
+  useEffect(() => {
+    const root = document.documentElement;
+    const query = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const apply = () => root.setAttribute("data-mode", theme === "dark" || (theme === "auto" && (query?.matches ?? true)) ? "dark" : "light");
+    apply();
+    query?.addEventListener?.("change", apply);
+    return () => query?.removeEventListener?.("change", apply);
+  }, [theme]);
+
   useEffect(() => {
     const root = document.documentElement;
     if (theme === "auto") root.removeAttribute("data-theme");
