@@ -288,7 +288,7 @@ select {
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  image-rendering: auto;
+  image-rendering: pixelated;
 }
 .theme-auto {
   width: 14px;
@@ -525,7 +525,7 @@ select {
   width: 96px;
   height: 96px;
   border-radius: 20px;
-  image-rendering: auto;
+  image-rendering: pixelated;
 }
 .welcome h1 {
   margin: 16px 0 2px;
