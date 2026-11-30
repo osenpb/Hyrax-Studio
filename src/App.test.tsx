@@ -19,6 +19,8 @@ let dropError: string | null = null;
 let profilesCleared = false;
 let withMongoProfile = false;
 let withSqliteProfile = false;
+let withRedisProfile = false;
+let redisProduction = false;
 let productionMongo = false;
 let extraTable = false;
 let mongoConnectError = "";
@@ -125,7 +127,46 @@ vi.mock("@tauri-apps/api/core", () => ({
             category: "relational",
             capabilities: ["sql", "row_editing", "import", "export", "read_only_session", "cancel"],
           },
+          { id: "redis", category: "keyvalue", capabilities: ["shell"] },
         ];
+      case "kv_connect":
+        return { version: "Redis 7.2.4", readOnly: true };
+      case "kv_databases":
+        return [
+          { index: 0, keys: 4 },
+          { index: 1, keys: 0 },
+          { index: 2, keys: 0 },
+        ];
+      case "kv_scan":
+        return {
+          cursor: "0",
+          keys: [
+            { key: "user:1", lossy: false, hex: null, kind: "hash", ttlMs: null },
+            { key: "greeting", lossy: false, hex: null, kind: "string", ttlMs: 60000 },
+            { key: "config", lossy: false, hex: null, kind: "string", ttlMs: null },
+            { key: "bin\uFFFDkey", lossy: true, hex: "62696eff6b6579", kind: "string", ttlMs: null },
+          ],
+        };
+      case "kv_key_info": {
+        const key = typeof args.key === "string" ? args.key : "binario";
+        return { key, hex: typeof args.key === "string" ? null : (args.key as { hex: string }).hex, kind: key === "user:1" ? "hash" : "string", ttlMs: null, length: 4, memory: 96, encoding: "embstr" };
+      }
+      case "kv_value": {
+        if (args.key === "user:1") return { type: "hash", fields: [{ field: "name", value: "Ana" }, { field: "visits", value: "7" }], cursor: "0", total: 2 };
+        if (args.key === "config") return { type: "string", text: '{"a":1,"b":[1,2]}', bytes: 17, binary: false, truncated: false, hex: "7B 22 61 22 3A 31 7D" };
+        return { type: "string", text: "hola", bytes: 4, binary: false, truncated: false, hex: "68 6F 6C 61" };
+      }
+      case "kv_set_read_only":
+        return args.enabled as boolean;
+      case "kv_apply": {
+        const mutation = args.mutation as { op: string; to?: string };
+        return { affected: 1, id: mutation.op === "rename" || mutation.op === "copy" ? (mutation.to ?? null) : null };
+      }
+      case "kv_command": {
+        const line = String(args.line);
+        if (/^flushall/i.test(line)) throw "FLUSHALL no se puede ejecutar desde la consola: borra todas las bases.";
+        return { text: '"hola"', isError: false, elapsedMs: 2 };
+      }
       case "pick_sqlite_file":
         return pickedSqlite;
       case "list_profiles": {
@@ -146,6 +187,23 @@ vi.mock("@tauri-apps/api/core", () => ({
             redis: { db: 0 },
             hasPassword: true,
             caCertPath: null,
+          });
+        }
+        if (withRedisProfile) {
+          list.push({
+            ...profile,
+            id: "r1",
+            name: "redis_demo",
+            host: "127.0.0.1",
+            port: 6379,
+            database: "",
+            user: "",
+            engine: "redis",
+            production: redisProduction,
+            hasPassword: false,
+            caCertPath: null,
+            redis: { db: 0 },
+            sqlite: { path: "" },
           });
         }
         if (withSqliteProfile) {
@@ -380,6 +438,8 @@ beforeEach(() => {
   profilesCleared = false;
   withMongoProfile = false;
   withSqliteProfile = false;
+  withRedisProfile = false;
+  redisProduction = false;
   productionMongo = false;
   extraTable = false;
   mongoConnectError = "";
@@ -2012,6 +2072,217 @@ describe("conexión por motor", () => {
       clipboardData: { getData: () => "mongodb://h/db" },
     });
     expect(await screen.findByText(/es de PostgreSQL; la cadena es de otro motor/)).toBeTruthy();
+  });
+});
+
+describe("Redis", () => {
+  const openRedis = async (user: ReturnType<typeof userEvent.setup>) => {
+    withRedisProfile = true;
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(inSidebar().getByText("redis_demo"));
+    await inSidebar().findByText("db0");
+  };
+  const openKey = async (user: ReturnType<typeof userEvent.setup>, key: string) => {
+    if (!inSidebar().queryByText(key)) await user.click(inSidebar().getByText("db0"));
+    await user.click(await inSidebar().findByText(key));
+  };
+  const enableWriting = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: /Solo lectura/ }));
+    await user.click(screen.getByRole("button", { name: "Habilitar escritura" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "kv_set_read_only" && c.args.enabled === false)).toBe(true));
+  };
+
+  it("conecta con kv_connect, lista las bases con su número de claves y las claves de la base abierta", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    expect(calls.filter((c) => c.cmd === "kv_connect").pop()?.args).toEqual({ id: "r1" });
+    // Solo se ven las bases con claves (más la inicial); el resto se muestra bajo demanda.
+    expect(inSidebar().getByText("db0")).toBeTruthy();
+    expect(inSidebar().queryByText("db1")).toBeNull();
+    await user.click(inSidebar().getByText(/Mostrar bases vacías \(2\)/));
+    expect(inSidebar().getByText("db1")).toBeTruthy();
+
+    await user.click(inSidebar().getByText("db0"));
+    for (const key of ["user:1", "greeting", "config"]) expect(await inSidebar().findByText(key)).toBeTruthy();
+    const scan = calls.filter((c) => c.cmd === "kv_scan").pop()?.args;
+    expect(scan).toMatchObject({ id: "r1", db: 0, cursor: "0", pattern: "", kind: null });
+    // Redis no ofrece nada de SQL: ni «Nuevo editor SQL» ni el botón de la barra.
+    expect(screen.getByRole("button", { name: /Consola/ })).toBeTruthy();
+    expect(screen.queryByTitle(/Nuevo editor SQL en/)).toBeNull();
+  });
+
+  it("filtrar por patrón y tipo vuelve a pedir las claves con ese filtro", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByText("db0"));
+    await inSidebar().findByText("greeting");
+    const pattern = inSidebar().getByLabelText("Patrón de claves");
+    await user.type(pattern, "user:*{Enter}");
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_scan").pop()?.args).toMatchObject({ pattern: "user:*", cursor: "0" }));
+    await user.selectOptions(inSidebar().getByLabelText("Tipo de clave"), "hash");
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_scan").pop()?.args).toMatchObject({ kind: "hash" }));
+  });
+
+  it("abre una clave en una pestaña, en solo lectura, con sus botones de cambio desactivados", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "user:1");
+    expect(await screen.findByText("Ana")).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "kv_value").pop()?.args).toMatchObject({ id: "r1", db: 0, key: "user:1", position: "0" });
+    const remove = document.querySelector(".tab-body button.danger") as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Renombrar/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Duplicar/ }) as HTMLButtonElement).disabled).toBe(true);
+    const edits = screen.getAllByRole("button", { name: "Editar el campo" }) as HTMLButtonElement[];
+    expect(edits).toHaveLength(2);
+    expect(edits.every((b) => b.disabled)).toBe(true);
+  });
+
+  it("con la escritura habilitada se puede añadir un campo, y el cambio sale como una operación tipada", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "user:1");
+    await screen.findByText("Ana");
+    await enableWriting(user);
+
+    await user.click(screen.getByRole("button", { name: /Añadir un campo/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Añadir un campo" });
+    await user.type(within(dialog).getByLabelText("Campo"), "email");
+    await user.type(within(dialog).getByLabelText("Valor"), "ana@example.com");
+    await user.click(within(dialog).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "kv_apply")).toBe(true));
+    expect(calls.filter((c) => c.cmd === "kv_apply").pop()?.args).toMatchObject({
+      id: "r1",
+      db: 0,
+      key: "user:1",
+      mutation: { op: "hashSet", field: "email", value: "ana@example.com" },
+    });
+  });
+
+  it("un texto JSON se puede ver embellecido y como bytes", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "config");
+    expect(await screen.findByText(/"a":1/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "JSON" }));
+    expect(screen.getByText(/"b": \[/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Hex" }));
+    expect(screen.getByText(/0000 7B 22 61 22/)).toBeTruthy();
+  });
+
+  it("renombrar abre la clave con el nombre nuevo y duplicar abre la copia", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "greeting");
+    await screen.findByText("hola");
+    await enableWriting(user);
+
+    await user.click(screen.getByRole("button", { name: /Renombrar/ }));
+    let dialog = await screen.findByRole("dialog", { name: "Renombrar la clave" });
+    const input = within(dialog).getByLabelText("Nombre nuevo");
+    await user.clear(input);
+    await user.type(input, "saludo");
+    await user.click(within(dialog).getByRole("button", { name: "Renombrar" }));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_apply").pop()?.args.mutation).toEqual({ op: "rename", to: "saludo", overwrite: false }));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_value").pop()?.args.key).toBe("saludo"));
+
+    await user.click(screen.getByRole("button", { name: /Duplicar/ }));
+    dialog = await screen.findByRole("dialog", { name: "Duplicar la clave" });
+    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(within(dialog).getByRole("button", { name: "Duplicar" }));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_apply").pop()?.args.mutation).toMatchObject({ op: "copy", overwrite: true }));
+  });
+
+  it("nueva clave crea con una operación `create` y abre la clave", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByTitle("Nueva clave…"));
+    const dialog = await screen.findByRole("dialog", { name: "Nueva clave" });
+    await user.type(within(dialog).getByLabelText("Nombre de la clave"), "ranking:2");
+    await user.selectOptions(within(dialog).getByLabelText("Tipo"), "zset");
+    await user.type(within(dialog).getByLabelText("Miembro"), "ana");
+    await user.type(within(dialog).getByLabelText("Puntuación"), "10");
+    await user.type(within(dialog).getByLabelText(/Segundos hasta que caduque/), "300");
+    await user.click(within(dialog).getByRole("button", { name: "Crear" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "kv_apply")).toBe(true));
+    expect(calls.filter((c) => c.cmd === "kv_apply").pop()?.args).toMatchObject({
+      key: "ranking:2",
+      mutation: { op: "create", kind: "zset", name: "ana", value: "10", seconds: 300 },
+    });
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_value").pop()?.args.key).toBe("ranking:2"));
+  });
+
+  it("una clave cuyo nombre no es UTF-8 se abre por sus bytes", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByText("db0"));
+    await user.click(await inSidebar().findByText(/^bin.key$/));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_value").pop()?.args.key).toEqual({ hex: "62696eff6b6579" }));
+    expect(await screen.findByText(/se abre por sus bytes/)).toBeTruthy();
+  });
+
+  it("la consola ejecuta órdenes y muestra el rechazo de las bloqueadas como respuesta", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getAllByTitle("Abrir consola")[0]);
+    const input = await screen.findByLabelText("Orden de Redis");
+    await user.type(input, "GET greeting{Enter}");
+    expect(await screen.findByText('"hola"')).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "kv_command").pop()?.args).toEqual({ id: "r1", db: 0, line: "GET greeting" });
+    await user.type(input, "FLUSHALL{Enter}");
+    expect(await screen.findByText(/FLUSHALL no se puede ejecutar desde la consola/)).toBeTruthy();
+    // La flecha hacia arriba recupera la última orden.
+    await user.keyboard("{ArrowUp}");
+    expect((screen.getByLabelText("Orden de Redis") as HTMLInputElement).value).toBe("FLUSHALL");
+  });
+
+  it("en producción, habilitar la escritura pide escribir la dirección del servidor", async () => {
+    redisProduction = true;
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "greeting");
+    await screen.findByText("hola");
+    await user.click(screen.getByRole("button", { name: /Solo lectura/ }));
+    const enable = screen.getByRole("button", { name: "Habilitar escritura" }) as HTMLButtonElement;
+    expect(enable.disabled).toBe(true);
+    await user.type(screen.getByLabelText("Dirección del servidor para confirmar"), "127.0.0.1:6379");
+    expect(enable.disabled).toBe(false);
+    await user.click(enable);
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_set_read_only").pop()?.args).toEqual({ id: "r1", enabled: false, confirm: "127.0.0.1:6379" }));
+  });
+});
+
+describe("formulario de conexión de Redis", () => {
+  it("pide dirección, usuario opcional y base numerada, no una base con nombre, y entiende redis://", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(screen.getByTitle("Nueva conexión"));
+    await user.click(within(await screen.findByRole("radiogroup", { name: "Categoría" })).getByRole("radio", { name: "Clave-valor" }));
+    expect(within(screen.getByRole("radiogroup", { name: "Motor" })).getByRole("radio", { name: "Redis" })).toBeTruthy();
+    expect((screen.getByLabelText("Puerto") as HTMLInputElement).value).toBe("6379");
+    expect(screen.queryByLabelText("Base de datos")).toBeNull();
+    expect(screen.queryByLabelText(/Conectar por un túnel SSH/)).toBeNull();
+    expect(screen.getByLabelText("Base numerada (0 por omisión)")).toBeTruthy();
+    expect(screen.getByLabelText("Usuario (opcional)")).toBeTruthy();
+
+    fireEvent.paste(screen.getByLabelText(/Cadena de conexión/), { clipboardData: { getData: () => "rediss://lector:S3@cache.example.com:6380/3" } });
+    await waitFor(() => expect((screen.getByLabelText("Host") as HTMLInputElement).value).toBe("cache.example.com"));
+    expect((screen.getByLabelText("Puerto") as HTMLInputElement).value).toBe("6380");
+    expect((screen.getByLabelText("Usuario (opcional)") as HTMLInputElement).value).toBe("lector");
+    expect((screen.getByLabelText("Base numerada (0 por omisión)") as HTMLInputElement).value).toBe("3");
+
+    await user.click(screen.getByText("Probar"));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "test_connection")).toBe(true));
+    expect(calls.filter((c) => c.cmd === "test_connection").pop()?.args.profile).toMatchObject({
+      engine: "redis",
+      host: "cache.example.com",
+      port: 6380,
+      user: "lector",
+      sslMode: "verify",
+      redis: { db: 3 },
+    });
   });
 });
 

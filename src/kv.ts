@@ -55,3 +55,53 @@ export function parseSeconds(text: string): number | null {
   if (!/^\d+$/.test(value) || Number(value) < 1) throw new Error(t("La caducidad son segundos enteros mayores que 0."));
   return Number(value);
 }
+
+/** Si el texto es JSON de un objeto o una lista, lo devuelve ya leído; si no, `null` (un número suelto no es «JSON» para el visor). */
+export function parseJsonContainer(text: string): unknown | null {
+  const trimmed = text.trim();
+  if (!(trimmed.startsWith("{") || trimmed.startsWith("["))) return null;
+  try {
+    const value: unknown = JSON.parse(trimmed);
+    return typeof value === "object" && value !== null ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** El JSON con sangría de dos espacios, para leerlo. */
+export function prettyJson(value: unknown): string {
+  return JSON.stringify(value, null, 2);
+}
+
+/** El JSON en una sola línea, tal como suele guardarse. */
+export function compactJson(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+/** ¿Está en una sola línea? (para guardar de vuelta en el mismo formato en que estaba). */
+export function isCompactJson(text: string): boolean {
+  return !text.trim().includes("\n");
+}
+
+/** Lee el JSON de un cuadro de edición y lo escribe compacto o con sangría. Lanza Error si no es JSON de objeto o lista. */
+export function formatJsonForSave(text: string, compact: boolean): string {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (e) {
+    throw new Error(t("El JSON no es válido: {error}", { error: e instanceof Error ? e.message : String(e) }));
+  }
+  if (typeof value !== "object" || value === null) throw new Error(t("Se esperaba un objeto o una lista JSON."));
+  return compact ? compactJson(value) : prettyJson(value);
+}
+
+/** Hexadecimal con espacios (`DE AD BE EF`) en líneas de 16 bytes, para leerlo. */
+export function hexLines(hex: string): string {
+  const bytes = hex.trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  for (let i = 0; i < bytes.length; i += 16) {
+    const offset = i.toString(16).padStart(4, "0");
+    lines.push(`${offset}  ${bytes.slice(i, i + 16).join(" ")}`);
+  }
+  return lines.join("\n");
+}

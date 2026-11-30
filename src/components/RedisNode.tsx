@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, KV_KINDS, type ConnectionProfile, type KvDbInfo, type KvKeyItem, type KvKind } from "../api";
+import RedisNewKeyDialog from "./RedisNewKeyDialog";
 import { copyText } from "../clipboard";
 import { ActionButton, Row } from "./TreeRow";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
@@ -15,7 +16,8 @@ interface Props {
   onReconnect: (profileId: string) => Promise<boolean>;
   onEdit: (profile: ConnectionProfile) => void;
   onDelete: (profile: ConnectionProfile) => void;
-  onOpenKey: (profileId: string, db: number, key: string) => void;
+  /** `hex` trae los bytes del nombre cuando no es UTF-8. */
+  onOpenKey: (profileId: string, db: number, key: string, hex?: string | null) => void;
   onOpenConsole: (profileId: string, db?: number) => void;
   /** La pantalla de inicio pide abrir esta conexión (n cambia en cada petición). */
   openRequestN?: number;
@@ -50,6 +52,7 @@ export default function RedisNode(props: Props) {
   const [showEmpty, setShowEmpty] = useState(false);
   const [listings, setListings] = useState<Record<number, Listing>>({});
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const [creatingIn, setCreatingIn] = useState<number | null>(null);
 
   const used = databases?.filter((d) => d.keys > 0 || d.index === defaultDb);
   const hideEmpty = !showEmpty && !!used && used.length > 0;
@@ -129,7 +132,7 @@ export default function RedisNode(props: Props) {
       x: e.clientX,
       y: e.clientY,
       items: [
-        { key: "open", label: t("Abrir clave"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenKey(id, db, item.key) },
+        { key: "open", label: t("Abrir clave"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenKey(id, db, item.key, item.hex) },
         { key: "copy", label: t("Copiar nombre"), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(item.key) },
       ],
     });
@@ -142,6 +145,7 @@ export default function RedisNode(props: Props) {
       x: e.clientX,
       y: e.clientY,
       items: [
+        { key: "new", label: t("Nueva clave…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreatingIn(db) },
         { key: "console", label: t("Abrir consola"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenConsole(id, db) },
         { key: "reload", label: t("Recargar claves"), icon: <Icon name="refresh" size={13} />, onClick: () => void loadKeys(db, true) },
       ],
@@ -228,6 +232,7 @@ export default function RedisNode(props: Props) {
                 onContextMenu={(e) => databaseMenu(e, db.index)}
                 actions={
                   <>
+                    <ActionButton title={t("Nueva clave…")} icon="plus" onClick={() => setCreatingIn(db.index)} />
                     <ActionButton title={t("Abrir consola")} icon="terminal" onClick={() => props.onOpenConsole(id, db.index)} />
                     <ActionButton title={t("Recargar claves")} icon="refresh" onClick={() => void loadKeys(db.index, true)} />
                   </>
@@ -246,7 +251,7 @@ export default function RedisNode(props: Props) {
                     name="pattern"
                     defaultValue={listing?.pattern ?? ""}
                     aria-label={t("Patrón de claves")}
-                    placeholder={t("Patrón, por ejemplo user:*")}
+                    placeholder={t("Patrón (user:*)")}
                     spellCheck={false}
                   />
                   <select name="kind" defaultValue={listing?.kind ?? ""} aria-label={t("Tipo de clave")} onChange={(e) => e.currentTarget.form?.requestSubmit()}>
@@ -273,9 +278,9 @@ export default function RedisNode(props: Props) {
                     icon="key"
                     iconClass={"ic-kv ic-kv-" + item.kind}
                     tag={{ text: item.kind, tone: "info" }}
-                    title={item.lossy ? t("{key} · el nombre no es texto válido: solo se puede ver", { key: item.key }) : item.key}
-                    onClick={item.lossy ? undefined : () => props.onOpenKey(id, db.index, item.key)}
-                    onContextMenu={item.lossy ? undefined : (e) => keyMenu(e, db.index, item)}
+                    title={item.lossy ? t("{key} · el nombre no es texto válido: se abre por sus bytes", { key: item.key }) : item.key}
+                    onClick={() => props.onOpenKey(id, db.index, item.key, item.hex)}
+                    onContextMenu={(e) => keyMenu(e, db.index, item)}
                   />
                 ))}
               {dbOpen && listing?.loading && <Row depth={2} label={t("Cargando…")} muted />}
@@ -294,6 +299,20 @@ export default function RedisNode(props: Props) {
         />
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      {creatingIn !== null && (
+        <RedisNewKeyDialog
+          profileId={id}
+          db={creatingIn}
+          onClose={() => setCreatingIn(null)}
+          onCreated={(key) => {
+            const db = creatingIn;
+            setOpenDbs((prev) => new Set(prev).add(db));
+            void loadKeys(db, true, "", "");
+            void loadDatabases();
+            props.onOpenKey(id, db, key);
+          }}
+        />
+      )}
     </div>
   );
 }

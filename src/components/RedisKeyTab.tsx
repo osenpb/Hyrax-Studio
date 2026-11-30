@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, errorText, type KvKeyInfo, type KvMutation, type KvValue } from "../api";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, errorText, type KvKey, type KvKeyInfo, type KvMutation, type KvValue } from "../api";
 import { copyText } from "../clipboard";
-import { formatBytes, formatTtl, parseFieldLines, parseSeconds } from "../kv";
+import { formatBytes, formatJsonForSave, formatTtl, hexLines, isCompactJson, parseFieldLines, parseJsonContainer, parseSeconds, prettyJson } from "../kv";
 import Icon from "./Icon";
 import KvPrompt, { type PromptField } from "./KvPrompt";
 import ModeChip from "./ModeChip";
@@ -11,6 +11,8 @@ interface Props {
   profileId: string;
   db: number;
   keyName: string;
+  /** Los bytes del nombre en hexadecimal cuando no es UTF-8: así se abre la clave exacta. */
+  keyHex?: string | null;
   production: boolean;
   /** Lo que hay que escribir para confirmar en producción (`host:puerto`). */
   serverLabel: string;
@@ -19,9 +21,17 @@ interface Props {
   onSetReadOnly: (readOnly: boolean, confirm?: string) => Promise<void>;
   /** La clave se eliminó desde este visor. */
   onDeleted?: () => void;
+  /** La clave se renombró: la pestaña debe pasar a la nueva. */
+  onRenamed?: (newKey: string) => void;
+  /** Abrir otra clave (la copia que se acaba de hacer). */
+  onOpenKey?: (key: string) => void;
 }
 
 const PAGE = 100;
+/** Hasta cuántos bytes trae el visor en hexadecimal: si el valor es más largo, no se puede editar como bytes. */
+const HEX_EDIT_LIMIT = 4096;
+
+type StringMode = "text" | "json" | "hex";
 
 interface Dialog {
   title: string;
@@ -62,18 +72,20 @@ export function nextPosition(value: KvValue): string | null {
 /** Visor y editor de una clave de Redis, con el contenido propio de su tipo. */
 export default function RedisKeyTab(props: Props) {
   const { profileId, db, keyName, readOnly } = props;
+  const ref = useMemo<KvKey>(() => (props.keyHex ? { hex: props.keyHex } : keyName), [keyName, props.keyHex]);
   const [info, setInfo] = useState<KvKeyInfo | null>(null);
   const [value, setValue] = useState<KvValue | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [loading, setLoading] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [mode, setMode] = useState<StringMode | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [i, v] = await Promise.all([api.kvKeyInfo(profileId, db, keyName), api.kvValue(profileId, db, keyName, "0", PAGE)]);
+      const [i, v] = await Promise.all([api.kvKeyInfo(profileId, db, ref), api.kvValue(profileId, db, ref, "0", PAGE)]);
       setInfo(i);
       setValue(v);
       setGone(false);
@@ -87,7 +99,7 @@ export default function RedisKeyTab(props: Props) {
     } finally {
       setLoading(false);
     }
-  }, [profileId, db, keyName]);
+  }, [profileId, db, ref]);
 
   useEffect(() => {
     void load();
@@ -98,7 +110,7 @@ export default function RedisKeyTab(props: Props) {
     const position = nextPosition(value);
     if (position === null) return;
     try {
-      const next = await api.kvValue(profileId, db, keyName, position, PAGE);
+      const next = await api.kvValue(profileId, db, ref, position, PAGE);
       setValue((prev) => (prev ? mergeValue(prev, next) : next));
     } catch (e) {
       setError(errorText(e));
@@ -107,7 +119,7 @@ export default function RedisKeyTab(props: Props) {
 
   /** Aplica un cambio y vuelve a leer la clave; el error del servidor se muestra tal cual. */
   const apply = async (mutation: KvMutation) => {
-    await api.kvApply(profileId, db, keyName, mutation);
+    await api.kvApply(profileId, db, ref, mutation);
     await load();
   };
 
@@ -147,20 +159,68 @@ export default function RedisKeyTab(props: Props) {
       danger: true,
       onSubmit: async (v) => {
         if (props.production && v.confirm !== keyName) throw new Error(t("El nombre no coincide."));
-        await api.kvApply(profileId, db, keyName, { op: "delete" });
+        await api.kvApply(profileId, db, ref, { op: "delete" });
         props.onDeleted?.();
       },
     });
 
-  const editString = (current: string) =>
+  const rename = () =>
     ask({
-      title: t("Editar el texto"),
+      title: t("Renombrar la clave"),
+      fields: [
+        { name: "to", label: t("Nombre nuevo"), value: keyName },
+        { name: "overwrite", label: t("Reemplazar si ya existe una clave con ese nombre"), type: "checkbox", value: "false" },
+      ],
+      submit: t("Renombrar"),
+      onSubmit: async (v) => {
+        const done = await api.kvApply(profileId, db, ref, { op: "rename", to: v.to, overwrite: v.overwrite === "true" });
+        props.onRenamed?.(done.id ?? v.to);
+      },
+    });
+
+  const duplicate = () =>
+    ask({
+      title: t("Duplicar la clave"),
+      note: t("La copia conserva el contenido y la caducidad."),
+      fields: [
+        { name: "to", label: t("Nombre de la copia"), value: keyName + ":copia" },
+        { name: "overwrite", label: t("Reemplazar si ya existe una clave con ese nombre"), type: "checkbox", value: "false" },
+      ],
+      submit: t("Duplicar"),
+      onSubmit: async (v) => {
+        const done = await api.kvApply(profileId, db, ref, { op: "copy", to: v.to, overwrite: v.overwrite === "true" });
+        props.onOpenKey?.(done.id ?? v.to);
+      },
+    });
+
+  /** `wasCompact`: en JSON, el formato en que estaba guardado, que es el que se propone al guardar. */
+  const editString = (current: string, asJson: boolean, wasCompact = false) =>
+    ask({
+      title: asJson ? t("Editar el JSON") : t("Editar el texto"),
       fields: [
         { name: "value", label: t("Valor"), value: current, multiline: true },
+        ...(asJson
+          ? [{ name: "compact", label: t("Guardar en una sola línea"), type: "checkbox" as const, value: String(wasCompact) }]
+          : []),
         { name: "keep", label: t("Conservar la caducidad"), type: "checkbox", value: "true" },
       ],
       submit: t("Guardar"),
-      onSubmit: (v) => apply({ op: "setString", value: v.value, keepTtl: v.keep === "true" }),
+      onSubmit: (v) => {
+        const text = asJson ? formatJsonForSave(v.value, v.compact === "true") : v.value;
+        return apply({ op: "setString", value: text, keepTtl: v.keep === "true" });
+      },
+    });
+
+  const editHex = (hex: string) =>
+    ask({
+      title: t("Editar los bytes"),
+      note: t("Bytes en hexadecimal, con o sin espacios (por ejemplo DE AD BE EF)."),
+      fields: [
+        { name: "hex", label: t("Bytes"), value: hex, multiline: true },
+        { name: "keep", label: t("Conservar la caducidad"), type: "checkbox", value: "true" },
+      ],
+      submit: t("Guardar"),
+      onSubmit: (v) => apply({ op: "setBytes", hex: v.hex, keepTtl: v.keep === "true" }),
     });
 
   const hashField = (field: string, current: string) =>
@@ -230,42 +290,67 @@ export default function RedisKeyTab(props: Props) {
     </button>
   );
 
+  const stringBody = (v: Extract<KvValue, { type: "string" }>): ReactNode => {
+    const json = v.binary || v.truncated ? null : parseJsonContainer(v.text);
+    const modes: StringMode[] = [...(v.binary ? [] : (["text"] as StringMode[])), ...(json ? (["json"] as StringMode[]) : []), "hex"];
+    const current: StringMode = mode && modes.includes(mode) ? mode : modes[0];
+    const hexComplete = v.bytes <= HEX_EDIT_LIMIT;
+    const label: Record<StringMode, string> = { text: t("Texto"), json: "JSON", hex: "Hex" };
+    return (
+      <div className="kv-string">
+        {modes.length > 1 && (
+          <div className="segmented kv-modes" role="group" aria-label={t("Cómo ver el valor")}>
+            {modes.map((m) => (
+              <button key={m} className={m === current ? "active" : ""} aria-pressed={m === current} onClick={() => setMode(m)}>
+                {label[m]}
+              </button>
+            ))}
+          </div>
+        )}
+        {v.binary && (
+          <div className="alert alert-warn">
+            <Icon name="alert" size={15} />
+            <span>{t("El valor no es texto ({n} bytes): se muestra en hexadecimal.", { n: v.bytes })}</span>
+          </div>
+        )}
+        {v.truncated && !v.binary && (
+          <div className="alert alert-warn">
+            <Icon name="alert" size={15} />
+            <span>{t("El valor es muy grande ({size}): se muestra solo el principio y no se puede editar aquí.", { size: formatBytes(v.bytes) ?? "" })}</span>
+          </div>
+        )}
+        {current === "text" && <pre className="kv-text">{v.text}</pre>}
+        {current === "json" && json !== null && <pre className="kv-text">{prettyJson(json)}</pre>}
+        {current === "hex" && (
+          <>
+            {!hexComplete && <p className="muted">{t("Se muestran los primeros {n} bytes.", { n: HEX_EDIT_LIMIT })}</p>}
+            <pre className="kv-text kv-hex">{hexLines(v.hex ?? "")}</pre>
+          </>
+        )}
+        <div className="kv-edit-row">
+          {current === "hex" ? (
+            <button disabled={!canWrite || !hexComplete} title={canWrite ? (hexComplete ? undefined : t("Es demasiado grande para editarlo como bytes.")) : writeTitle} onClick={() => editHex(v.hex ?? "")}>
+              <Icon name="edit" size={13} /> {t("Editar los bytes")}
+            </button>
+          ) : (
+            <button
+              disabled={!canWrite || v.binary || v.truncated}
+              title={canWrite ? undefined : writeTitle}
+              onClick={() => editString(current === "json" && json !== null ? prettyJson(json) : v.text, current === "json", isCompactJson(v.text))}
+            >
+              <Icon name="edit" size={13} /> {current === "json" ? t("Editar el JSON") : t("Editar el texto")}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   const body = (): ReactNode => {
     if (!value) return null;
     switch (value.type) {
       case "string":
-        return (
-          <div className="kv-string">
-            {value.binary ? (
-              <>
-                <div className="alert alert-warn">
-                  <Icon name="alert" size={15} />
-                  <span>{t("El valor no es texto (son {n} bytes). Se muestra el principio en hexadecimal y no se puede editar.", { n: value.bytes })}</span>
-                </div>
-                <pre className="kv-text">{value.hex}</pre>
-              </>
-            ) : (
-              <>
-                {value.truncated && (
-                  <div className="alert alert-warn">
-                    <Icon name="alert" size={15} />
-                    <span>{t("El valor es muy grande ({size}): se muestra solo el principio y no se puede editar aquí.", { size: formatBytes(value.bytes) ?? "" })}</span>
-                  </div>
-                )}
-                <pre className="kv-text">{value.text}</pre>
-              </>
-            )}
-            <div>
-              <button
-                disabled={!canWrite || value.binary || value.truncated}
-                title={canWrite ? undefined : writeTitle}
-                onClick={() => editString(value.text)}
-              >
-                <Icon name="edit" size={13} /> {t("Editar el texto")}
-              </button>
-            </div>
-          </div>
-        );
+        return stringBody(value);
       case "hash":
         return (
           <KvTable
@@ -425,6 +510,12 @@ export default function RedisKeyTab(props: Props) {
         <button onClick={() => void load()} disabled={loading}>
           <Icon name="refresh" size={13} /> {t("Actualizar")}
         </button>
+        <button onClick={rename} disabled={!canWrite || gone} title={canWrite ? undefined : writeTitle}>
+          {t("Renombrar…")}
+        </button>
+        <button onClick={duplicate} disabled={!canWrite || gone} title={canWrite ? undefined : writeTitle}>
+          {t("Duplicar…")}
+        </button>
         <button onClick={editTtl} disabled={!canWrite || gone} title={canWrite ? undefined : writeTitle}>
           {t("Caducidad…")}
         </button>
@@ -443,6 +534,7 @@ export default function RedisKeyTab(props: Props) {
           )}
           {formatBytes(info.memory) && <span>{t("Memoria: {size}", { size: formatBytes(info.memory) ?? "" })}</span>}
           {info.encoding && <span>{t("Codificación: {name}", { name: info.encoding })}</span>}
+          {info.hex && <span title={info.hex}>{t("El nombre no es texto: se abre por sus bytes.")}</span>}
         </div>
       )}
       {error && (

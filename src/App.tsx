@@ -65,6 +65,8 @@ interface Tab {
   /** Pestañas de Redis: base numerada y clave. */
   kvDb?: number;
   kvKey?: string;
+  /** Los bytes del nombre de la clave en hexadecimal, cuando no es UTF-8. */
+  kvHex?: string | null;
 }
 
 const MAX_PINS = 8;
@@ -285,12 +287,15 @@ export default function App() {
     }
   };
 
-  const openKey = (profileId: string, db: number, key: string) => {
-    const id = `k:${profileId}:${db}:${key}`;
+  const openKey = (profileId: string, db: number, key: string, hex?: string | null) => {
+    const id = `k:${profileId}:${db}:${hex ? "hex:" + hex : key}`;
     setTabs((prev) =>
       prev.some((t) => t.id === id)
         ? prev
-        : [...prev, { id, kind: "kvkey", connId: profileId, kvDb: db, kvKey: key, title: key.length > 40 ? key.slice(0, 39) + "…" : key }],
+        : [
+            ...prev,
+            { id, kind: "kvkey", connId: profileId, kvDb: db, kvKey: key, kvHex: hex ?? null, title: key.length > 40 ? key.slice(0, 39) + "…" : key },
+          ],
     );
     setActiveTab(id);
   };
@@ -1188,11 +1193,17 @@ export default function App() {
                   profileId={t.connId}
                   db={t.kvDb!}
                   keyName={t.kvKey!}
+                  keyHex={t.kvHex}
                   production={isProduction(t.connId)}
                   serverLabel={serverLabelOf(t.connId)}
                   readOnly={kvConnected[t.connId]?.readOnly ?? true}
                   onSetReadOnly={(enabled, confirm) => changeKvReadOnly(t.connId, enabled, confirm)}
                   onDeleted={() => closeTab(t.id)}
+                  onRenamed={(newKey) => {
+                    closeTab(t.id);
+                    openKey(t.connId, t.kvDb!, newKey);
+                  }}
+                  onOpenKey={(key) => openKey(t.connId, t.kvDb!, key)}
                 />
               ) : t.kind === "kvconsole" ? (
                 <RedisConsoleTab

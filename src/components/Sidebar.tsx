@@ -141,7 +141,7 @@ interface Props {
   /** Conexiones de Redis con la sesión abierta (por id de conexión). */
   kvConnected?: Record<string, boolean>;
   onKvConnect: (profileId: string) => Promise<boolean>;
-  onOpenKey: (profileId: string, db: number, key: string) => void;
+  onOpenKey: (profileId: string, db: number, key: string, hex?: string | null) => void;
   onOpenKvConsole: (profileId: string, db?: number) => void;
   onOpenCollection: (profileId: string, database: string, collection: string, kind: "collection" | "view" | "timeseries") => void;
   /** Abre un shell de MongoDB (en la base indicada, o en la de la conexión). */

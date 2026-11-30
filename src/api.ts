@@ -511,10 +511,17 @@ export interface KvDbInfo {
 export type KvKind = "string" | "list" | "set" | "zset" | "hash" | "stream";
 export const KV_KINDS: KvKind[] = ["string", "hash", "list", "set", "zset", "stream"];
 
+/** Una clave tal como se manda al backend: su texto, o sus bytes en hexadecimal cuando el nombre no es UTF-8. */
+export type KvKey = string | { hex: string };
+
+/** La clave de un elemento del árbol o de una pestaña: por bytes si el nombre no es texto válido. */
+export const kvKeyRef = (item: { key: string; hex?: string | null }): KvKey => (item.hex ? { hex: item.hex } : item.key);
+
 export interface KvKeyItem {
   key: string;
-  /** La clave no es UTF-8: se muestra con sustituciones y no se puede editar. */
+  /** El nombre no es UTF-8: `key` se muestra con sustituciones y `hex` trae los bytes reales. */
   lossy: boolean;
+  hex: string | null;
   kind: string;
   ttlMs: number | null;
 }
@@ -527,6 +534,7 @@ export interface KvScanPage {
 
 export interface KvKeyInfo {
   key: string;
+  hex: string | null;
   kind: string;
   ttlMs: number | null;
   length: number | null;
@@ -563,7 +571,11 @@ export type KvMutation =
   | { op: "zsetAdd"; member: string; score: number }
   | { op: "zsetRemove"; member: string }
   | { op: "streamAdd"; fields: [string, string][] }
-  | { op: "streamDelete"; id: string };
+  | { op: "streamDelete"; id: string }
+  | { op: "setBytes"; hex: string; keepTtl: boolean }
+  | { op: "rename"; to: string; overwrite: boolean }
+  | { op: "copy"; to: string; overwrite: boolean }
+  | { op: "create"; kind: KvKind; name: string | null; value: string; seconds: number | null };
 
 export interface KvConsoleOutput {
   text: string;
@@ -578,14 +590,14 @@ export const api = {
   kvDatabases: (id: string) => invoke<KvDbInfo[]>("kv_databases", { id }),
   kvScan: (id: string, db: number, cursor: string, pattern: string, count: number, kind: KvKind | null) =>
     invoke<KvScanPage>("kv_scan", { id, db, cursor, pattern, count, kind }),
-  kvKeyInfo: (id: string, db: number, key: string) => invoke<KvKeyInfo>("kv_key_info", { id, db, key }),
-  kvValue: (id: string, db: number, key: string, position: string, count: number) =>
+  kvKeyInfo: (id: string, db: number, key: KvKey) => invoke<KvKeyInfo>("kv_key_info", { id, db, key }),
+  kvValue: (id: string, db: number, key: KvKey, position: string, count: number) =>
     invoke<KvValue>("kv_value", { id, db, key, position, count }),
   /** `enabled` es «solo lectura activado»; devuelve el modo que quedó. */
   kvSetReadOnly: (id: string, enabled: boolean, confirm?: string) =>
     invoke<boolean>("kv_set_read_only", { id, enabled, confirm: confirm ?? null }),
   kvReadOnly: (id: string) => invoke<boolean>("kv_read_only", { id }),
-  kvApply: (id: string, db: number, key: string, mutation: KvMutation) =>
+  kvApply: (id: string, db: number, key: KvKey, mutation: KvMutation) =>
     invoke<{ affected: number; id: string | null }>("kv_apply", { id, db, key, mutation }),
   kvCommand: (id: string, db: number, line: string) => invoke<KvConsoleOutput>("kv_command", { id, db, line }),
   mongoConnect: (id: string) => invoke<MongoConnectInfo>("mongo_connect", { id }),

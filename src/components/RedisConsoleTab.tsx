@@ -41,7 +41,7 @@ export default function RedisConsoleTab({ profileId, db: initialDb, production, 
   const log = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    log.current?.scrollTo({ top: log.current.scrollHeight });
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [entries]);
 
   const add = (entry: Omit<Entry, "id">) =>
