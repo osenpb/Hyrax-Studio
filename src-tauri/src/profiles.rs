@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ConnectionProfile, Engine, MongoSettings, SqliteSettings, SshSettings, SslMode};
+use crate::models::{ConnectionProfile, Engine, MongoSettings, RedisSettings, SqliteSettings, SshSettings, SslMode};
 
 fn default_read_only() -> bool {
     true
@@ -36,6 +36,8 @@ struct Stored {
     mongo: MongoSettings,
     #[serde(default)]
     sqlite: SqliteSettings,
+    #[serde(default)]
+    redis: RedisSettings,
 }
 
 impl From<&ConnectionProfile> for Stored {
@@ -56,6 +58,7 @@ impl From<&ConnectionProfile> for Stored {
             engine: p.engine,
             mongo: p.mongo.clone(),
             sqlite: p.sqlite.clone(),
+            redis: p.redis.clone(),
         }
     }
 }
@@ -79,6 +82,7 @@ impl From<Stored> for ConnectionProfile {
             engine: s.engine,
             mongo: s.mongo,
             sqlite: s.sqlite,
+            redis: s.redis,
         }
     }
 }
@@ -165,6 +169,7 @@ mod tests {
             engine: Default::default(),
             mongo: Default::default(),
             sqlite: Default::default(),
+            redis: Default::default(),
         }
     }
 

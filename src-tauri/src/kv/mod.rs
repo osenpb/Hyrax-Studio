@@ -1,0 +1,321 @@
+//! Soporte para Redis: la familia clave-valor (`docs/MULTI-ENGINE.md`, paso 6).
+//!
+//! Redis no se parece al resto: no hay tablas ni documentos, sino claves con valores de varios tipos. Por eso tiene
+//! sus propias pantallas (navegador de claves, visor por tipo y consola) y este módulo no comparte contrato con las
+//! otras familias. Reglas que se mantienen: solo lectura al abrir, ventana de escritura de 10 minutos y confirmación
+//! escrita en producción.
+//!
+//! Redis **no tiene solo lectura por sesión**: lo que hace la aplicación es un guardarraíl (ninguna orden de
+//! escritura sale mientras la sesión esté en solo lectura). La barrera real es un usuario ACL restringido a lectura
+//! (`+@read`).
+
+pub mod browse;
+pub mod console;
+pub mod write;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use redis::aio::MultiplexedConnection;
+use redis::{
+    AsyncConnectionConfig, Client, ConnectionAddr, ConnectionInfo, ErrorKind, FromRedisValue, IntoConnectionInfo,
+    RedisConnectionInfo, TlsCertificates,
+};
+
+use crate::models::{ConnectionProfile, Engine, SslMode};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Cuánto dura la escritura habilitada, igual que en PostgreSQL y MongoDB.
+pub const WRITE_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+/// Bases numeradas por omisión de Redis (`databases 16`); se usa si el usuario no puede leer la configuración.
+pub const DEFAULT_DATABASES: u32 = 16;
+
+/// Sesión de Redis abierta: una por conexión guardada, con una conexión de red por base numerada que se use.
+/// (Una sola conexión compartida no sirve: `SELECT` cambiaría la base de todas las llamadas a la vez.)
+pub struct KvSession {
+    base: ConnectionInfo,
+    tls: Option<TlsCertificates>,
+    conns: tokio::sync::Mutex<HashMap<i64, MultiplexedConnection>>,
+    pub production: bool,
+    /// Base que se abre al conectar.
+    pub default_db: i64,
+    /// Lo que hay que escribir para habilitar la escritura en producción (`host:puerto`).
+    pub label: String,
+    /// Desde cuándo está habilitada la escritura (`None` = solo lectura). Vence sola pasada la ventana.
+    write_since: Mutex<Option<Instant>>,
+    write_window: Duration,
+}
+
+impl KvSession {
+    /// ¿Se puede escribir ahora? Si la ventana venció, vuelve a solo lectura.
+    pub fn writable(&self) -> bool {
+        let mut since = self.write_since.lock().unwrap();
+        match *since {
+            Some(at) if at.elapsed() < self.write_window => true,
+            Some(_) => {
+                *since = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    pub fn set_writable(&self, enabled: bool) {
+        *self.write_since.lock().unwrap() = if enabled { Some(Instant::now()) } else { None };
+    }
+
+    /// Falla con un mensaje claro si la sesión está en solo lectura.
+    pub fn require_writable(&self) -> Result<(), String> {
+        if self.writable() {
+            Ok(())
+        } else {
+            Err("La sesión está en modo solo lectura. Habilita la escritura para hacer cambios.".to_string())
+        }
+    }
+
+    /// La conexión de una base numerada; la abre la primera vez.
+    pub async fn conn(&self, db: i64) -> Result<MultiplexedConnection, String> {
+        if db < 0 {
+            return Err("El número de base no es válido.".to_string());
+        }
+        let mut conns = self.conns.lock().await;
+        if let Some(existing) = conns.get(&db) {
+            return Ok(existing.clone());
+        }
+        let settings = self.base.redis_settings().clone().set_db(db);
+        let info = self.base.clone().set_redis_settings(settings);
+        let client = match &self.tls {
+            Some(certs) => Client::build_with_tls(info, certs.clone()),
+            None => Client::open(info),
+        }
+        .map_err(|e| describe(&e))?;
+        let config = AsyncConnectionConfig::new()
+            .set_connection_timeout(Some(CONNECT_TIMEOUT))
+            .set_response_timeout(Some(RESPONSE_TIMEOUT));
+        let conn = client.get_multiplexed_async_connection_with_config(&config).await.map_err(|e| describe(&e))?;
+        conns.insert(db, conn.clone());
+        Ok(conn)
+    }
+
+    /// Ejecuta una orden en una base. Si la conexión se cayó, la olvida para que la siguiente llamada reconecte.
+    pub async fn run<T: FromRedisValue>(&self, db: i64, cmd: &redis::Cmd) -> Result<T, String> {
+        let mut conn = self.conn(db).await?;
+        match cmd.query_async::<T>(&mut conn).await {
+            Ok(value) => Ok(value),
+            Err(e) => {
+                if e.is_connection_dropped() || e.is_io_error() || e.is_timeout() {
+                    self.conns.lock().await.remove(&db);
+                }
+                Err(describe(&e))
+            }
+        }
+    }
+
+    /// Lo mismo con una tubería: varias órdenes en un solo viaje.
+    pub async fn run_pipeline<T: FromRedisValue>(&self, db: i64, pipe: &redis::Pipeline) -> Result<T, String> {
+        let mut conn = self.conn(db).await?;
+        match pipe.query_async::<T>(&mut conn).await {
+            Ok(value) => Ok(value),
+            Err(e) => {
+                if e.is_connection_dropped() || e.is_io_error() || e.is_timeout() {
+                    self.conns.lock().await.remove(&db);
+                }
+                Err(describe(&e))
+            }
+        }
+    }
+}
+
+/// Mensaje legible de un error de Redis. Nunca incluye la contraseña (el cliente no la repite en sus errores).
+pub fn describe(e: &redis::RedisError) -> String {
+    let detail = e.detail().unwrap_or_default().to_string();
+    match e.kind() {
+        ErrorKind::AuthenticationFailed => "Redis rechazó el usuario o la contraseña.".to_string(),
+        ErrorKind::Server(server) if format!("{server:?}").contains("NoPerm") => {
+            format!("Redis no permite esta operación a este usuario (ACL): {detail}")
+        }
+        _ if e.is_timeout() => "Redis tardó demasiado en responder.".to_string(),
+        _ if e.is_connection_refusal() => "No se pudo conectar con Redis: conexión rechazada. Revisa el host y el puerto.".to_string(),
+        _ if e.is_io_error() || e.is_connection_dropped() => format!("No se pudo hablar con Redis: {e}"),
+        _ => format!("Error de Redis: {e}"),
+    }
+}
+
+/// Dirección, credenciales y TLS del perfil (la base se pone al abrir cada conexión).
+fn build_info(profile: &ConnectionProfile) -> Result<(ConnectionInfo, Option<TlsCertificates>), String> {
+    if profile.engine != Engine::Redis {
+        return Err("La conexión no es de Redis.".to_string());
+    }
+    if profile.ssh.enabled {
+        return Err("El túnel SSH para Redis todavía no está disponible.".to_string());
+    }
+    let host = profile.host.trim();
+    if host.is_empty() || host.contains(char::is_whitespace) || host.contains('/') {
+        return Err("El host de Redis no es válido.".to_string());
+    }
+    if profile.port == 0 {
+        return Err("El puerto de Redis no es válido.".to_string());
+    }
+
+    let mut certs = None;
+    let addr = match profile.ssl_mode {
+        SslMode::Disable => ConnectionAddr::Tcp(host.to_string(), profile.port),
+        SslMode::Require => ConnectionAddr::TcpTls { host: host.to_string(), port: profile.port, insecure: true, tls_params: None },
+        SslMode::Verify => {
+            if let Some(path) = profile.ca_cert_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                let path = PathBuf::from(path);
+                let pem = std::fs::read(&path)
+                    .map_err(|_| format!("No se pudo leer el certificado de la CA ({}).", path.display()))?;
+                certs = Some(TlsCertificates { client_tls: None, root_cert: Some(pem) });
+            }
+            ConnectionAddr::TcpTls { host: host.to_string(), port: profile.port, insecure: false, tls_params: None }
+        }
+    };
+
+    let mut settings = RedisConnectionInfo::default().set_lib_name("Hyrax Studio", env!("CARGO_PKG_VERSION"));
+    if !profile.user.trim().is_empty() {
+        settings = settings.set_username(profile.user.trim());
+    }
+    if !profile.password.is_empty() {
+        settings = settings.set_password(&profile.password);
+    }
+    let info = addr.into_connection_info().map_err(|e| describe(&e))?.set_redis_settings(settings);
+    Ok((info, certs))
+}
+
+/// Abre la sesión (no hace ninguna orden: la primera conexión de red se abre al usarla; ver `connect_and_check`).
+pub fn session(profile: &ConnectionProfile) -> Result<KvSession, String> {
+    let (base, tls) = build_info(profile)?;
+    Ok(KvSession {
+        base,
+        tls,
+        conns: tokio::sync::Mutex::new(HashMap::new()),
+        production: profile.production,
+        default_db: i64::from(profile.redis.db),
+        label: format!("{}:{}", profile.host.trim(), profile.port),
+        write_since: Mutex::new(None),
+        write_window: WRITE_WINDOW,
+    })
+}
+
+/// Datos del servidor: nombre y versión (`INFO server` no escribe nada).
+pub async fn version(session: &KvSession) -> Result<String, String> {
+    let info: String = session.run(session.default_db, redis::cmd("INFO").arg("server")).await?;
+    Ok(parse_version(&info))
+}
+
+/// «Redis 7.2.4» o «Valkey 8.0.1» a partir del texto de `INFO server`.
+pub fn parse_version(info: &str) -> String {
+    let field = |name: &str| {
+        info.lines()
+            .find_map(|l| l.strip_prefix(name).and_then(|rest| rest.strip_prefix(':')))
+            .map(|v| v.trim().to_string())
+    };
+    let name = match field("server_name").as_deref() {
+        Some("valkey") => "Valkey",
+        _ => "Redis",
+    };
+    format!("{name} {}", field("redis_version").unwrap_or_else(|| "desconocida".to_string()))
+}
+
+/// Conecta, comprueba que el servidor responde y devuelve su versión.
+pub async fn test(profile: &ConnectionProfile) -> Result<String, String> {
+    version(&session(profile)?).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(ssl: SslMode, ca: Option<&str>) -> ConnectionProfile {
+        let mut p: ConnectionProfile = serde_json::from_str(
+            r#"{"id":"r","name":"r","host":"localhost","port":6379,"database":"","user":"","engine":"redis"}"#,
+        )
+        .unwrap();
+        p.ssl_mode = ssl;
+        p.ca_cert_path = ca.map(String::from);
+        p
+    }
+
+    #[test]
+    fn refuses_non_redis_profiles_ssh_tunnels_and_bad_hosts() {
+        let mut p = profile(SslMode::Disable, None);
+        p.engine = Engine::Postgres;
+        assert!(session(&p).err().unwrap().contains("no es de Redis"));
+
+        let mut p = profile(SslMode::Disable, None);
+        p.ssh.enabled = true;
+        assert!(session(&p).err().unwrap().contains("túnel SSH"));
+
+        for bad in ["", "  ", "host con espacio", "a/b"] {
+            let mut p = profile(SslMode::Disable, None);
+            p.host = bad.to_string();
+            assert!(session(&p).err().unwrap().contains("host"), "{bad:?}");
+        }
+        let mut p = profile(SslMode::Disable, None);
+        p.port = 0;
+        assert!(session(&p).err().unwrap().contains("puerto"));
+    }
+
+    #[test]
+    fn a_missing_ca_file_is_reported_before_connecting() {
+        let p = profile(SslMode::Verify, Some("C:/no/existe/ca.pem"));
+        assert!(session(&p).err().unwrap().contains("certificado de la CA"));
+        // Sin CA propia se usan las entidades de confianza del sistema.
+        assert!(session(&profile(SslMode::Verify, None)).is_ok());
+        assert!(session(&profile(SslMode::Require, None)).is_ok());
+    }
+
+    #[test]
+    fn credentials_and_the_database_come_from_the_profile() {
+        let mut p = profile(SslMode::Disable, None);
+        p.user = "  lector ".into();
+        p.password = "S3CRETO".into();
+        p.redis.db = 4;
+        let s = session(&p).unwrap();
+        assert_eq!(s.default_db, 4);
+        assert_eq!(s.label, "localhost:6379");
+        let settings = s.base.redis_settings();
+        assert_eq!(settings.username(), Some("lector"));
+        assert_eq!(settings.password(), Some("S3CRETO"));
+        // La contraseña nunca aparece en los textos de depuración ni en la etiqueta de confirmación.
+        assert!(!s.label.contains("S3CRETO"));
+    }
+
+    #[test]
+    fn the_write_window_opens_and_expires() {
+        let s = session(&profile(SslMode::Disable, None)).unwrap();
+        assert!(!s.writable());
+        assert!(s.require_writable().unwrap_err().contains("solo lectura"));
+        s.set_writable(true);
+        assert!(s.writable() && s.require_writable().is_ok());
+        s.set_writable(false);
+        assert!(!s.writable());
+
+        let expired = KvSession { write_window: Duration::ZERO, ..session(&profile(SslMode::Disable, None)).unwrap() };
+        expired.set_writable(true);
+        assert!(!expired.writable(), "una ventana de 0 s vence al instante");
+        assert!(expired.write_since.lock().unwrap().is_none(), "y vuelve a solo lectura");
+    }
+
+    #[test]
+    fn the_version_names_redis_or_valkey() {
+        assert_eq!(parse_version("# Server\r\nredis_version:7.2.4\r\nredis_mode:standalone\r\n"), "Redis 7.2.4");
+        assert_eq!(parse_version("redis_version:7.2.4\nserver_name:valkey\nserver_version:8.0.1"), "Valkey 7.2.4");
+        assert_eq!(parse_version("nada"), "Redis desconocida");
+    }
+
+    #[tokio::test]
+    async fn a_port_without_a_server_fails_with_a_clear_message() {
+        let mut p = profile(SslMode::Disable, None);
+        p.host = "127.0.0.1".into();
+        p.port = 1;
+        let error = test(&p).await.unwrap_err();
+        assert!(error.contains("Redis"), "{error}");
+    }
+}

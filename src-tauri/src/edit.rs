@@ -594,6 +594,7 @@ mod write_tests {
             engine: Default::default(),
             mongo: Default::default(),
             sqlite: Default::default(),
+            redis: Default::default(),
         }
     }
 

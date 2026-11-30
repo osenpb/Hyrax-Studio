@@ -9,6 +9,7 @@ mod er;
 mod export;
 mod files;
 mod import;
+mod kv;
 mod models;
 mod mongo;
 mod ops;

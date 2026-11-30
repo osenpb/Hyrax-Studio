@@ -17,6 +17,17 @@ pub enum Engine {
     Postgres,
     Mongodb,
     Sqlite,
+    Redis,
+}
+
+/// Ajustes propios de Redis. El host, el puerto, el usuario (ACL), la contraseña, el modo TLS y el certificado de la
+/// CA son los campos comunes del perfil.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RedisSettings {
+    /// Base numerada que se abre al conectar (0 por omisión).
+    #[serde(default)]
+    pub db: u32,
 }
 
 /// Ajustes propios de SQLite: no hay servidor, la conexión es un archivo. El resto de campos del perfil
@@ -153,6 +164,8 @@ pub struct ConnectionProfile {
     pub mongo: MongoSettings,
     #[serde(default)]
     pub sqlite: SqliteSettings,
+    #[serde(default)]
+    pub redis: RedisSettings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -30,6 +30,7 @@ mongodb = { version = "3", default-features = false, features = ["compat-3-3-0",
 russh = { version = "0.60", default-features = false, features = ["ring"] }
 rusqlite = { version = "0.43.0", features = ["bundled", "hooks", "limits"] }
 fallible-iterator = "0.3"
+redis = { version = "1.8.3", default-features = false, features = ["tokio-comp", "tokio-rustls-comp", "tls-rustls-webpki-roots", "tls-rustls-insecure", "aio"] }
 
 [profile.release]
 codegen-units = 1

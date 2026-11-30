@@ -14,6 +14,8 @@ use crate::models::Engine;
 pub enum Category {
     Relational,
     Document,
+    /// Claves con valores de varios tipos (Redis).
+    KeyValue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -60,6 +62,7 @@ pub fn category(engine: Engine) -> Category {
     match engine {
         Engine::Postgres | Engine::Sqlite => Category::Relational,
         Engine::Mongodb => Category::Document,
+        Engine::Redis => Category::KeyValue,
     }
 }
 
@@ -87,11 +90,14 @@ pub fn capabilities(engine: Engine) -> Vec<Capability> {
         // (`ReadOnlySession`) y se interrumpe con un asa propia (`Cancel`). Las herramientas de esquema (ER,
         // revisión y comparación) y el plan de ejecución llegan cuando tengan implementación propia.
         Engine::Sqlite => vec![Sql, RowEditing, Import, Export, ReadOnlySession, Cancel],
+        // Redis: navegador de claves y consola de comandos. No tiene solo lectura por sesión (la barrera real es un
+        // usuario ACL con `+@read`), ni túnel SSH todavía.
+        Engine::Redis => vec![Shell],
     }
 }
 
 pub fn catalog() -> Vec<EngineInfo> {
-    [Engine::Postgres, Engine::Mongodb, Engine::Sqlite]
+    [Engine::Postgres, Engine::Mongodb, Engine::Sqlite, Engine::Redis]
         .into_iter()
         .map(|id| EngineInfo { id, category: category(id), capabilities: capabilities(id) })
         .collect()
@@ -110,7 +116,7 @@ mod tests {
     #[test]
     fn every_engine_is_in_the_catalog_once() {
         let ids: Vec<Engine> = catalog().into_iter().map(|e| e.id).collect();
-        assert_eq!(ids, vec![Engine::Postgres, Engine::Mongodb, Engine::Sqlite]);
+        assert_eq!(ids, vec![Engine::Postgres, Engine::Mongodb, Engine::Sqlite, Engine::Redis]);
     }
 
     #[test]
@@ -118,6 +124,7 @@ mod tests {
         assert_eq!(category(Engine::Postgres), Category::Relational);
         assert_eq!(category(Engine::Mongodb), Category::Document);
         assert_eq!(category(Engine::Sqlite), Category::Relational);
+        assert_eq!(category(Engine::Redis), Category::KeyValue);
     }
 
     #[test]

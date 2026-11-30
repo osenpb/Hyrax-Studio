@@ -637,6 +637,7 @@ mod tests {
             engine: Default::default(),
             mongo: Default::default(),
             sqlite: Default::default(),
+            redis: Default::default(),
         })
     }
 
@@ -846,6 +847,7 @@ mod tests {
             engine: Default::default(),
             mongo: Default::default(),
             sqlite: Default::default(),
+            redis: Default::default(),
         }
     }
 
