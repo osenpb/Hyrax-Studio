@@ -701,7 +701,7 @@ select.small {
   width: 64px;
   height: 64px;
   border-radius: 14px;
-  image-rendering: pixelated;
+  image-rendering: auto;
 }
 .start h1 {
   margin: 0;
