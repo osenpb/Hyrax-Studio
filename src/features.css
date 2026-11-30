@@ -1651,3 +1651,33 @@ button.link code {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Importar conexiones de DBeaver / pgAdmin */
+.import-connections {
+  width: min(640px, 92vw);
+}
+.import-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow: auto;
+}
+.modal label.check .import-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.modal label.check .import-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.modal label.check .import-note {
+  color: var(--warning, #d9a441);
+}

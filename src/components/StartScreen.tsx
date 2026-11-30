@@ -7,12 +7,13 @@ import Icon from "./Icon";
 interface Props {
   profiles: ConnectionProfile[];
   onNew: (engine: Engine) => void;
+  onImport: () => void;
   onOpen: (profile: ConnectionProfile) => void;
   logo: string;
 }
 
 /** Pantalla de inicio: una lista simple y rápida, sin tarjetas pesadas ni imágenes por conexión. */
-export default function StartScreen({ profiles, onNew, onOpen, logo }: Props) {
+export default function StartScreen({ profiles, onNew, onImport, onOpen, logo }: Props) {
   const ordered = sortByRecent(profiles, recentIds());
   return (
     <div className="start">
@@ -30,6 +31,9 @@ export default function StartScreen({ profiles, onNew, onOpen, logo }: Props) {
             <Icon name="plus" size={13} /> {t("Nueva conexión {engine}", { engine: e.label })}
           </button>
         ))}
+        <button onClick={onImport} title={t("Lee un data-sources.json de DBeaver o un servers.json de pgAdmin. No importa contraseñas.")}>
+          <Icon name="download" size={13} /> {t("Importar de DBeaver o pgAdmin…")}
+        </button>
       </div>
 
       <h2 className="start-title">{t("Conexiones")}</h2>

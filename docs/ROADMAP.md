@@ -44,7 +44,8 @@ Status: ✅ done · 🟡 partial · ⬜ pending
 
 ### Stage 14 — Connection and distribution
 - ✅ SSH tunnel (private key or password, server host key pinned to the connection) and `postgresql://…` connection strings.
-- ⬜ SSH tunnel with `ssh-agent` and jump hosts; import connections from DBeaver and pgAdmin.
+- ✅ Import connections from DBeaver (`data-sources.json`) and pgAdmin (`servers.json`) with a preview; passwords are never read, so each imported connection gets its password afterwards.
+- ⬜ SSH tunnel with `ssh-agent` and jump hosts.
 - 🟡 Installer (built unsigned); ⬜ code signing and automatic updates.
 - Security review before every release.
 

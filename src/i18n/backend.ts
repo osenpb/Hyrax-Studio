@@ -33,6 +33,12 @@ const RULES: [string, string][] = [
     "Para eliminar una base de datos hay que habilitar antes la escritura en este servidor (botón de modo de cualquiera de sus bases).",
     "To drop a database you must first enable writing on this server (the mode button of any of its databases).",
   ],
+  // --- importar conexiones ---
+  ["El archivo no es un JSON válido.", "The file is not valid JSON."],
+  [
+    "El archivo no es una exportación de DBeaver (data-sources.json) ni de pgAdmin (servers.json).",
+    "The file is not an export from DBeaver (data-sources.json) or pgAdmin (servers.json).",
+  ],
   // --- guardado de imágenes ---
   ["Formato de imagen no válido.", "Invalid image format."],
   ["La imagen no es válida.", "The image is not valid."],

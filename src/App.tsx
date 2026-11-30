@@ -7,6 +7,7 @@ import {
   profileOfSession,
   type ColumnFilter,
   type ConnectionProfile,
+  type ImportPreview,
   type Engine,
   type MongoConnectInfo,
   type ObjectKind,
@@ -23,6 +24,7 @@ import DdlView from "./components/DdlView";
 import Palette, { type PaletteItem } from "./components/Palette";
 import CompareDialog, { type Pin } from "./components/CompareDialog";
 import TableCompareDialog, { type TableRef } from "./components/TableCompareDialog";
+import ImportConnectionsDialog from "./components/ImportConnectionsDialog";
 import ResetDialog from "./components/ResetDialog";
 import StartScreen from "./components/StartScreen";
 import SettingsDialog from "./components/SettingsDialog";
@@ -127,6 +129,7 @@ export default function App() {
   const [openRequest, setOpenRequest] = useState<{ id: string; n: number } | null>(null);
   const [toDelete, setToDelete] = useState<ConnectionProfile | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Al cambiar de idioma se vuelve a dibujar toda la aplicación.
   const lang = useLang();
@@ -456,6 +459,16 @@ export default function App() {
     await disconnect(profile.id);
     await reloadProfiles();
     setDialog(null);
+  };
+
+  // Elige el archivo de DBeaver o pgAdmin y enseña qué se importaría; guardar lo marcado va por `saveProfile`.
+  const startImport = async () => {
+    try {
+      const preview = await api.importConnectionsPreview();
+      if (preview) setImportPreview(preview);
+    } catch (e) {
+      setBanner(errorText(e));
+    }
   };
 
   const confirmDelete = async () => {
@@ -813,6 +826,12 @@ export default function App() {
         run: () => setDialog({ profile: null }),
       },
       {
+        key: "import-connections",
+        label: tr("Importar conexiones de DBeaver o pgAdmin…"),
+        icon: <Icon name="download" size={14} />,
+        run: () => void startImport(),
+      },
+      {
         key: "settings",
         label: tr("Ajustes…"),
         icon: <Icon name="settings" size={14} />,
@@ -981,6 +1000,7 @@ export default function App() {
               profiles={profiles}
               logo={logoLarge}
               onNew={(engine) => setDialog({ profile: null, engine })}
+              onImport={() => void startImport()}
               onOpen={(profile) => setOpenRequest((prev) => ({ id: profile.id, n: (prev?.n ?? 0) + 1 }))}
             />
           )}
@@ -1166,6 +1186,17 @@ export default function App() {
             setResetOpen(true);
           }}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+      {importPreview && (
+        <ImportConnectionsDialog
+          preview={importPreview}
+          onClose={() => setImportPreview(null)}
+          onDone={(n) => {
+            setImportPreview(null);
+            setNote(tr("{n} conexiones importadas. Edita cada una para añadir su contraseña.", { n }));
+            void reloadProfiles();
+          }}
         />
       )}
       {resetOpen && (

@@ -65,6 +65,21 @@ export interface ConnectionProfile {
   mongo: MongoSettings;
 }
 
+/** Conexión leída de DBeaver o pgAdmin. Nunca trae contraseñas; el `id` lo pone quien la guarda. */
+export interface ImportCandidate {
+  profile: ConnectionProfile;
+  group: string | null;
+  /** Códigos de aviso (`no_user`, `ssl_prefer`, `ssh_agent`, `ssh_no_user`). */
+  notes: string[];
+  duplicate: boolean;
+}
+
+export interface ImportPreview {
+  source: "dbeaver" | "pgadmin";
+  candidates: ImportCandidate[];
+  skipped: number;
+}
+
 export interface SessionInfo {
   version: string;
   readOnly: boolean;
@@ -587,6 +602,7 @@ export const api = {
     rows: (string | null)[][],
     dryRun: boolean,
   ) => invoke<ImportResult>("import_rows", { id, schema, table, columns, rows, dryRun }),
+  importConnectionsPreview: () => invoke<ImportPreview | null>("import_connections_preview"),
   openTextFile: (kind: "sql" | "data") => invoke<FileContent | null>("open_text_file", { kind }),
   saveTextFile: (content: string, defaultName: string, path: string | null) =>
     invoke<FileContent | null>("save_text_file", { content, defaultName, path }),
