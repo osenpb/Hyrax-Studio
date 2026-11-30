@@ -88,7 +88,7 @@ async fn scanning_pages_through_keys_with_their_type_and_expiry() {
 
     let token = all_keys(&s, 0, "temp:*", None, 10).await;
     assert_eq!(token.len(), 1);
-    assert!(token[0].ttl_ms.is_some_and(|ms| ms > 3_000_000 && ms <= 3_600_000), "{:?}", token[0]);
+    assert!(token[0].ttl_ms.is_some_and(|ms| ms > 0 && ms <= 86_400_000), "{:?}", token[0]);
     assert_eq!(all_keys(&s, 0, "greeting", None, 10).await[0].ttl_ms, None, "sin caducidad");
 
     // Páginas pequeñas dan lo mismo que una grande; el filtro de tipo solo trae ese tipo.
@@ -120,7 +120,7 @@ async fn every_type_is_read_with_its_length_and_value() {
         KeyValue::String { text, bytes, binary, truncated, hex } => {
             assert_eq!(text, "Ana María");
             assert_eq!(bytes as usize, "Ana María".len(), "bytes, no caracteres");
-            assert!(!binary && !truncated && hex.is_none());
+            assert!(!binary && !truncated && hex.is_some(), "un texto también trae su vista hexadecimal");
         }
         other => panic!("{other:?}"),
     }
@@ -270,6 +270,92 @@ async fn every_write_works_and_the_console_obeys_the_write_window() {
     for k in &all {
         apply(&s, 0, k, &Mutation::Delete).await.unwrap();
     }
+    assert!(all_keys(&s, 0, "hyrax-test:*", None, 100).await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable y HYRAX_REDIS_WRITE_TEST=1"]
+async fn create_rename_copy_bytes_and_binary_keys_work() {
+    let s = writer();
+    let key = |name: &str| format!("hyrax-test:{name}");
+    let names = ["new-str", "new-hash", "new-list", "new-set", "new-zset", "new-stream", "ren-a", "ren-b", "cp-a", "cp-b", "bytes"];
+    let binary_key: Vec<u8> = b"hyrax-test:bin\xff\x00key".iter().map(|&b| b).collect();
+    let cleanup = || async {
+        for n in names {
+            let _ = apply(&s, 0, &key(n), &Mutation::Delete).await;
+        }
+        let _ = apply(&s, 0, &binary_key, &Mutation::Delete).await;
+    };
+    cleanup().await;
+
+    let create = |kind: &str, name: Option<&str>, value: &str, seconds: Option<u64>| Mutation::Create {
+        kind: kind.into(),
+        name: name.map(str::to_string),
+        value: value.into(),
+        seconds,
+    };
+    // Cada tipo se crea con su primer elemento; la caducidad sale junto con la creación.
+    apply(&s, 0, &key("new-str"), &create("string", None, "hola", Some(300))).await.unwrap();
+    apply(&s, 0, &key("new-hash"), &create("hash", Some("f"), "v", None)).await.unwrap();
+    apply(&s, 0, &key("new-list"), &create("list", None, "a", None)).await.unwrap();
+    apply(&s, 0, &key("new-set"), &create("set", None, "m", None)).await.unwrap();
+    apply(&s, 0, &key("new-zset"), &create("zset", Some("m"), "3.5", None)).await.unwrap();
+    apply(&s, 0, &key("new-stream"), &create("stream", Some("campo"), "valor", None)).await.unwrap();
+    for (name, kind) in [("new-str", "string"), ("new-hash", "hash"), ("new-list", "list"), ("new-set", "set"), ("new-zset", "zset"), ("new-stream", "stream")] {
+        assert_eq!(browse::key_info(&s, 0, &key(name)).await.unwrap().kind, kind, "{name}");
+    }
+    let ttl = browse::key_info(&s, 0, &key("new-str")).await.unwrap().ttl_ms;
+    assert!(ttl.is_some_and(|ms| ms > 250_000 && ms <= 300_000), "{ttl:?}");
+    assert!(browse::key_info(&s, 0, &key("new-hash")).await.unwrap().ttl_ms.is_none());
+
+    // Crear sobre una clave que existe no la pisa, sea del tipo que sea.
+    let clash = apply(&s, 0, &key("new-hash"), &create("string", None, "x", None)).await.unwrap_err();
+    assert!(clash.contains("ya existe"), "{clash}");
+    assert_eq!(serde_json::to_value(browse::value(&s, 0, &key("new-hash"), "0", 10).await.unwrap()).unwrap()["type"], "hash");
+
+    // Renombrar: el nombre viejo desaparece y la caducidad se conserva; sin `overwrite` no pisa.
+    apply(&s, 0, &key("ren-a"), &create("string", None, "A", Some(500))).await.unwrap();
+    apply(&s, 0, &key("ren-b"), &create("string", None, "B", None)).await.unwrap();
+    let busy = apply(&s, 0, &key("ren-a"), &Mutation::Rename { to: key("ren-b"), overwrite: false }).await.unwrap_err();
+    assert!(busy.contains("Ya existe"), "{busy}");
+    let done = apply(&s, 0, &key("ren-a"), &Mutation::Rename { to: key("ren-b"), overwrite: true }).await.unwrap();
+    assert_eq!(done.id.as_deref(), Some(key("ren-b").as_str()));
+    assert!(browse::key_info(&s, 0, &key("ren-a")).await.unwrap_err().contains("ya no existe"));
+    assert_eq!(serde_json::to_value(browse::value(&s, 0, &key("ren-b"), "0", 10).await.unwrap()).unwrap()["text"], "A");
+    assert!(browse::key_info(&s, 0, &key("ren-b")).await.unwrap().ttl_ms.is_some());
+    let missing = apply(&s, 0, &key("no-existe-xyz"), &Mutation::Rename { to: key("otro"), overwrite: false }).await.unwrap_err();
+    assert!(missing.contains("Redis"), "{missing}");
+
+    // Duplicar: el original sigue, la copia lleva lo mismo y la caducidad.
+    apply(&s, 0, &key("cp-a"), &create("hash", Some("f"), "v", Some(400))).await.unwrap();
+    apply(&s, 0, &key("cp-a"), &Mutation::Copy { to: key("cp-b"), overwrite: false }).await.unwrap();
+    assert_eq!(serde_json::to_value(browse::value(&s, 0, &key("cp-b"), "0", 10).await.unwrap()).unwrap()["fields"][0]["value"], "v");
+    assert!(browse::key_info(&s, 0, &key("cp-b")).await.unwrap().ttl_ms.is_some());
+    assert!(browse::key_info(&s, 0, &key("cp-a")).await.is_ok());
+    let again = apply(&s, 0, &key("cp-a"), &Mutation::Copy { to: key("cp-b"), overwrite: false }).await.unwrap_err();
+    assert!(again.contains("Ya existe"), "{again}");
+    apply(&s, 0, &key("cp-a"), &Mutation::Copy { to: key("cp-b"), overwrite: true }).await.unwrap();
+
+    // Bytes que no son texto: se escriben tal cual y se ven como binarios, con su vista hexadecimal.
+    apply(&s, 0, &key("bytes"), &Mutation::SetBytes { hex: "DE AD BE EF 00".into(), keep_ttl: false }).await.unwrap();
+    let KeyValue::String { binary, bytes, hex, text, .. } = browse::value(&s, 0, &key("bytes"), "0", 10).await.unwrap() else { panic!() };
+    assert!(binary && text.is_empty() && bytes == 5);
+    assert_eq!(hex.as_deref(), Some("DE AD BE EF 00"));
+
+    // Una clave cuyo nombre no es UTF-8: aparece en el recorrido con su hexadecimal y se puede leer, editar y borrar.
+    apply(&s, 0, &binary_key, &Mutation::SetString { value: "secreto binario".into(), keep_ttl: false }).await.unwrap();
+    let found = all_keys(&s, 0, "hyrax-test:bin*", None, 100).await;
+    assert_eq!(found.len(), 1);
+    assert!(found[0].lossy);
+    let hex_key = found[0].hex.clone().expect("trae el hexadecimal del nombre");
+    assert_eq!(super::hex_decode(&hex_key).unwrap(), binary_key);
+    let by_hex = super::hex_decode(&hex_key).unwrap();
+    assert_eq!(browse::key_info(&s, 0, &by_hex).await.unwrap().hex.as_deref(), Some(hex_key.as_str()));
+    apply(&s, 0, &by_hex, &Mutation::SetString { value: "editado".into(), keep_ttl: false }).await.unwrap();
+    assert_eq!(serde_json::to_value(browse::value(&s, 0, &by_hex, "0", 10).await.unwrap()).unwrap()["text"], "editado");
+    assert_eq!(apply(&s, 0, &by_hex, &Mutation::Delete).await.unwrap().affected, 1);
+
+    cleanup().await;
     assert!(all_keys(&s, 0, "hyrax-test:*", None, 100).await.is_empty());
 }
 

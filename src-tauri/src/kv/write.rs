@@ -34,6 +34,15 @@ pub enum Mutation {
     ZsetRemove { member: String },
     StreamAdd { fields: Vec<(String, String)> },
     StreamDelete { id: String },
+    /// Crea o reemplaza un texto a partir de bytes en hexadecimal (valores que no son texto).
+    SetBytes { hex: String, keep_ttl: bool },
+    /// Cambia el nombre de la clave; sin `overwrite` falla si el nuevo ya existe.
+    Rename { to: String, overwrite: bool },
+    /// Copia la clave (con su caducidad) con otro nombre; sin `overwrite` falla si el nuevo ya existe.
+    Copy { to: String, overwrite: bool },
+    /// Crea una clave nueva con un primer elemento: falla si la clave ya existe. `name` es el campo (hash y stream) o el
+    /// miembro (conjunto ordenado); `value` es el valor, o la puntuación en un conjunto ordenado.
+    Create { kind: String, name: Option<String>, value: String, seconds: Option<u64> },
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -45,7 +54,7 @@ pub struct ApplyResult {
     pub id: Option<String>,
 }
 
-fn check_key(key: &str) -> Result<(), String> {
+fn check_key(key: &[u8]) -> Result<(), String> {
     if key.is_empty() {
         return Err("Falta el nombre de la clave.".to_string());
     }
@@ -62,6 +71,16 @@ fn check_value(value: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn check_seconds(seconds: u64) -> Result<(), String> {
+    if seconds == 0 {
+        return Err("Una caducidad de 0 segundos borraría la clave: usa Eliminar.".to_string());
+    }
+    if seconds > 10 * 365 * 24 * 3600 {
+        return Err("La caducidad es demasiado larga.".to_string());
+    }
+    Ok(())
+}
+
 fn check_id(id: &str) -> Result<(), String> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit() || c == '-') {
         return Err("El id de la entrada no es válido.".to_string());
@@ -70,10 +89,79 @@ fn check_id(id: &str) -> Result<(), String> {
 }
 
 /// La orden que hace el cambio. No habla con el servidor.
-pub fn plan(key: &str, mutation: &Mutation) -> Result<Cmd, String> {
+pub fn plan<K: AsRef<[u8]> + ?Sized>(key: &K, mutation: &Mutation) -> Result<Cmd, String> {
+    let key: &[u8] = key.as_ref();
     check_key(key)?;
     let mut cmd;
     match mutation {
+        Mutation::SetBytes { hex, keep_ttl } => {
+            let bytes = super::hex_decode(hex)?;
+            if bytes.len() > MAX_VALUE_BYTES {
+                return Err(format!("El valor es demasiado grande (máximo {} KB).", MAX_VALUE_BYTES / 1024));
+            }
+            cmd = redis::cmd("SET");
+            cmd.arg(key).arg(bytes.as_slice());
+            if *keep_ttl {
+                cmd.arg("KEEPTTL");
+            }
+        }
+        Mutation::Rename { to, overwrite } | Mutation::Copy { to, overwrite } => {
+            check_key(to.as_bytes())?;
+            if to.as_bytes() == key {
+                return Err("El nombre nuevo es igual al actual.".to_string());
+            }
+            let is_copy = matches!(mutation, Mutation::Copy { .. });
+            cmd = redis::cmd(match (is_copy, overwrite) {
+                (true, _) => "COPY",
+                (false, true) => "RENAME",
+                (false, false) => "RENAMENX",
+            });
+            cmd.arg(key).arg(to);
+            if is_copy && *overwrite {
+                cmd.arg("REPLACE");
+            }
+        }
+        Mutation::Create { kind, name, value, seconds } => {
+            check_value(value)?;
+            if let Some(name) = name {
+                check_value(name)?;
+            }
+            if let Some(seconds) = seconds {
+                check_seconds(*seconds)?;
+            }
+            let named = || name.as_deref().filter(|n| !n.is_empty()).ok_or_else(|| "Falta el nombre del campo o del miembro.".to_string());
+            match kind.as_str() {
+                "string" => {
+                    cmd = redis::cmd("SET");
+                    cmd.arg(key).arg(value).arg("NX");
+                }
+                "hash" => {
+                    cmd = redis::cmd("HSET");
+                    cmd.arg(key).arg(named()?).arg(value);
+                }
+                "list" => {
+                    cmd = redis::cmd("RPUSH");
+                    cmd.arg(key).arg(value);
+                }
+                "set" => {
+                    cmd = redis::cmd("SADD");
+                    cmd.arg(key).arg(value);
+                }
+                "zset" => {
+                    let score: f64 = value.trim().parse().map_err(|_| "La puntuación debe ser un número.".to_string())?;
+                    if !score.is_finite() {
+                        return Err("La puntuación debe ser un número finito.".to_string());
+                    }
+                    cmd = redis::cmd("ZADD");
+                    cmd.arg(key).arg(score).arg(named()?);
+                }
+                "stream" => {
+                    cmd = redis::cmd("XADD");
+                    cmd.arg(key).arg("*").arg(named()?).arg(value);
+                }
+                _ => return Err("Tipo de clave no válido.".to_string()),
+            }
+        }
         Mutation::SetString { value, keep_ttl } => {
             check_value(value)?;
             cmd = redis::cmd("SET");
@@ -91,9 +179,7 @@ pub fn plan(key: &str, mutation: &Mutation) -> Result<Cmd, String> {
             return Err("Una caducidad de 0 segundos borraría la clave: usa Eliminar.".to_string());
         }
         Mutation::SetTtl { seconds: Some(seconds) } => {
-            if *seconds > 10 * 365 * 24 * 3600 {
-                return Err("La caducidad es demasiado larga.".to_string());
-            }
+            check_seconds(*seconds)?;
             cmd = redis::cmd("EXPIRE");
             cmd.arg(key).arg(*seconds);
         }
@@ -171,10 +257,38 @@ pub fn plan(key: &str, mutation: &Mutation) -> Result<Cmd, String> {
 }
 
 /// Aplica un cambio. Falla sin tocar nada si la sesión está en solo lectura.
-pub async fn apply(session: &KvSession, db: i64, key: &str, mutation: &Mutation) -> Result<ApplyResult, String> {
+pub async fn apply<K: AsRef<[u8]> + ?Sized>(
+    session: &KvSession,
+    db: i64,
+    key: &K,
+    mutation: &Mutation,
+) -> Result<ApplyResult, String> {
+    let key: &[u8] = key.as_ref();
     session.require_writable()?;
     let cmd = plan(key, mutation)?;
-    if let Mutation::SetString { .. } = mutation {
+    if let Mutation::Create { seconds, .. } = mutation {
+        // Una clave nueva no pisa una que ya existe, sea del tipo que sea.
+        if session.run::<u64>(db, redis::cmd("EXISTS").arg(key)).await? > 0 {
+            return Err("La clave ya existe: elige otro nombre.".to_string());
+        }
+        // El primer elemento y la caducidad salen juntos: no queda una clave sin caducidad si lo segundo falla.
+        let mut pipe = redis::pipe();
+        pipe.atomic().add_command(cmd);
+        if let Some(seconds) = seconds {
+            pipe.cmd("EXPIRE").arg(key).arg(*seconds);
+        }
+        let _: redis::Value = session.run_pipeline(db, &pipe).await?;
+        return Ok(ApplyResult { affected: 1, id: None });
+    }
+    if let Mutation::Rename { to, .. } | Mutation::Copy { to, .. } = mutation {
+        let reply: redis::Value = session.run(db, &cmd).await?;
+        // RENAMENX y COPY contestan 0 cuando el nombre nuevo ya existe; RENAME contesta OK.
+        if matches!(reply, redis::Value::Int(0)) {
+            return Err("Ya existe una clave con ese nombre.".to_string());
+        }
+        return Ok(ApplyResult { affected: 1, id: Some(to.clone()) });
+    }
+    if let Mutation::SetString { .. } | Mutation::SetBytes { .. } = mutation {
         // `SET` reemplaza la clave sea del tipo que sea: no se deja pisar un hash o una lista sin querer.
         let kind: String = session.run(db, redis::cmd("TYPE").arg(key)).await?;
         if kind != "none" && kind != "string" {
@@ -186,7 +300,7 @@ pub async fn apply(session: &KvSession, db: i64, key: &str, mutation: &Mutation)
             let id: String = session.run(db, &cmd).await?;
             ApplyResult { affected: 1, id: Some(id) }
         }
-        Mutation::SetString { .. } => {
+        Mutation::SetString { .. } | Mutation::SetBytes { .. } => {
             let _: String = session.run(db, &cmd).await?;
             ApplyResult { affected: 1, id: None }
         }
@@ -255,6 +369,60 @@ mod tests {
     }
 
     #[test]
+    fn create_rename_copy_and_bytes_build_their_commands() {
+        let create = |kind: &str, name: Option<&str>, value: &str| Mutation::Create {
+            kind: kind.into(),
+            name: name.map(str::to_string),
+            value: value.into(),
+            seconds: None,
+        };
+        assert_eq!(name_and_args(&plan("k", &create("string", None, "v")).unwrap()), ["SET", "k", "v", "NX"]);
+        assert_eq!(name_and_args(&plan("k", &create("hash", Some("f"), "v")).unwrap()), ["HSET", "k", "f", "v"]);
+        assert_eq!(name_and_args(&plan("k", &create("list", None, "v")).unwrap()), ["RPUSH", "k", "v"]);
+        assert_eq!(name_and_args(&plan("k", &create("set", None, "v")).unwrap()), ["SADD", "k", "v"]);
+        assert_eq!(name_and_args(&plan("k", &create("zset", Some("m"), " 2.5 ")).unwrap()), ["ZADD", "k", "2.5", "m"]);
+        assert_eq!(name_and_args(&plan("k", &create("stream", Some("f"), "v")).unwrap()), ["XADD", "k", "*", "f", "v"]);
+
+        assert_eq!(name_and_args(&plan("a", &Mutation::Rename { to: "b".into(), overwrite: false }).unwrap()), ["RENAMENX", "a", "b"]);
+        assert_eq!(name_and_args(&plan("a", &Mutation::Rename { to: "b".into(), overwrite: true }).unwrap()), ["RENAME", "a", "b"]);
+        assert_eq!(name_and_args(&plan("a", &Mutation::Copy { to: "b".into(), overwrite: false }).unwrap()), ["COPY", "a", "b"]);
+        assert_eq!(name_and_args(&plan("a", &Mutation::Copy { to: "b".into(), overwrite: true }).unwrap()), ["COPY", "a", "b", "REPLACE"]);
+
+        // Bytes: el hexadecimal se decodifica y viaja como un solo argumento binario.
+        let set = plan("k", &Mutation::SetBytes { hex: "DE AD be ef".into(), keep_ttl: true }).unwrap();
+        let sent: Vec<Vec<u8>> = set.args_iter().map(|a| match a { redis::Arg::Simple(b) => b.to_vec(), _ => vec![] }).collect();
+        assert_eq!(sent, [b"SET".to_vec(), b"k".to_vec(), vec![0xDE, 0xAD, 0xBE, 0xEF], b"KEEPTTL".to_vec()]);
+
+        // Una clave con bytes que no son UTF-8 también se construye.
+        let binary_key: &[u8] = &[b'k', 0xFF];
+        assert!(plan(binary_key, &Mutation::Delete).is_ok());
+    }
+
+    #[test]
+    fn the_new_operations_reject_bad_input_before_any_command_is_built() {
+        let create = |kind: &str, name: Option<&str>, value: &str, seconds: Option<u64>| Mutation::Create {
+            kind: kind.into(),
+            name: name.map(str::to_string),
+            value: value.into(),
+            seconds,
+        };
+        assert!(plan("a", &Mutation::Rename { to: "a".into(), overwrite: false }).unwrap_err().contains("igual"));
+        assert!(plan("a", &Mutation::Copy { to: "".into(), overwrite: false }).unwrap_err().contains("Falta"));
+        assert!(plan("a", &Mutation::SetBytes { hex: "abc".into(), keep_ttl: false }).unwrap_err().contains("par"));
+        assert!(plan("a", &Mutation::SetBytes { hex: "zz".into(), keep_ttl: false }).unwrap_err().contains("hexadecimal"));
+        let too_big = "00".repeat(MAX_VALUE_BYTES + 1);
+        assert!(plan("a", &Mutation::SetBytes { hex: too_big, keep_ttl: false }).unwrap_err().contains("demasiado grande"));
+        assert!(plan("k", &create("hash", None, "v", None)).unwrap_err().contains("nombre del campo"));
+        assert!(plan("k", &create("hash", Some(""), "v", None)).unwrap_err().contains("nombre del campo"));
+        assert!(plan("k", &create("zset", Some("m"), "abc", None)).unwrap_err().contains("número"));
+        assert!(plan("k", &create("zset", Some("m"), "inf", None)).unwrap_err().contains("finito"));
+        assert!(plan("k", &create("json", None, "v", None)).unwrap_err().contains("Tipo"));
+        assert!(plan("k", &create("string", None, "v", Some(0))).unwrap_err().contains("Eliminar"));
+        assert!(plan("k", &create("string", None, "v", Some(u64::MAX))).unwrap_err().contains("larga"));
+        assert!(plan("", &create("string", None, "v", None)).unwrap_err().contains("Falta"));
+    }
+
+    #[test]
     fn a_value_with_quotes_or_newlines_stays_one_argument() {
         // No hay forma de que un valor se convierta en otra orden: viaja entero como argumento.
         let nasty = "a\"b'c\r\nFLUSHALL\r\n".to_string();
@@ -301,6 +469,12 @@ mod tests {
         assert!(matches!(m, Mutation::SetTtl { seconds: None }));
         let m: Mutation = serde_json::from_str(r#"{"op":"setString","value":"x","keepTtl":true}"#).unwrap();
         assert!(matches!(m, Mutation::SetString { keep_ttl: true, .. }));
+        let m: Mutation = serde_json::from_str(r#"{"op":"create","kind":"hash","name":"f","value":"v","seconds":60}"#).unwrap();
+        assert!(matches!(m, Mutation::Create { seconds: Some(60), .. }));
+        let m: Mutation = serde_json::from_str(r#"{"op":"rename","to":"b","overwrite":true}"#).unwrap();
+        assert!(matches!(m, Mutation::Rename { overwrite: true, .. }));
+        let m: Mutation = serde_json::from_str(r#"{"op":"setBytes","hex":"00ff","keepTtl":false}"#).unwrap();
+        assert!(matches!(m, Mutation::SetBytes { keep_ttl: false, .. }));
         assert!(serde_json::from_str::<Mutation>(r#"{"op":"flushAll"}"#).is_err());
     }
 }

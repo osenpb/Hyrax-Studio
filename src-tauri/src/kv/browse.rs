@@ -31,6 +31,8 @@ pub struct KeyItem {
     pub key: String,
     /// La clave no es texto UTF-8: se muestra con sustituciones y no se puede editar (otra clave se confundiría con ella).
     pub lossy: bool,
+    /// Los bytes del nombre en hexadecimal, solo cuando no es UTF-8: con esto sí se puede abrir y editar la clave.
+    pub hex: Option<String>,
     pub kind: String,
     /// Milisegundos que le quedan; `None` si no caduca.
     pub ttl_ms: Option<i64>,
@@ -48,6 +50,7 @@ pub struct ScanPage {
 #[serde(rename_all = "camelCase")]
 pub struct KeyInfo {
     pub key: String,
+    pub hex: Option<String>,
     pub kind: String,
     pub ttl_ms: Option<i64>,
     /// Longitud en la unidad del tipo: bytes, campos, elementos, miembros o entradas.
@@ -175,8 +178,9 @@ pub async fn scan(
             if kind == "none" {
                 continue; // caducó entre el SCAN y la consulta
             }
+            let hex = std::str::from_utf8(&key).is_err().then(|| super::hex_encode(&key));
             let (key, is_lossy) = key_text(key);
-            keys.push(KeyItem { key, lossy: is_lossy, kind, ttl_ms: (ttl >= 0).then_some(ttl) });
+            keys.push(KeyItem { key, lossy: is_lossy, hex, kind, ttl_ms: (ttl >= 0).then_some(ttl) });
         }
     }
     Ok(ScanPage { cursor: next.to_string(), keys })
@@ -195,7 +199,7 @@ fn length_command(kind: &str) -> Option<&'static str> {
     }
 }
 
-async fn kind_of(session: &KvSession, db: i64, key: &str) -> Result<String, String> {
+async fn kind_of(session: &KvSession, db: i64, key: &[u8]) -> Result<String, String> {
     let kind: String = session.run(db, redis::cmd("TYPE").arg(key)).await?;
     if kind == "none" {
         return Err("La clave ya no existe.".to_string());
@@ -204,7 +208,8 @@ async fn kind_of(session: &KvSession, db: i64, key: &str) -> Result<String, Stri
 }
 
 /// Tipo, TTL, longitud, memoria y codificación de una clave.
-pub async fn key_info(session: &KvSession, db: i64, key: &str) -> Result<KeyInfo, String> {
+pub async fn key_info<K: AsRef<[u8]> + ?Sized>(session: &KvSession, db: i64, key: &K) -> Result<KeyInfo, String> {
+    let key: &[u8] = key.as_ref();
     let mut pipe = redis::pipe();
     pipe.cmd("TYPE").arg(key).cmd("PTTL").arg(key);
     let (kind, ttl): (String, i64) = session.run_pipeline(db, &pipe).await?;
@@ -218,22 +223,22 @@ pub async fn key_info(session: &KvSession, db: i64, key: &str) -> Result<KeyInfo
     // Estas dos pueden estar prohibidas por ACL o no existir en el servidor: no deben impedir ver la clave.
     let memory = session.run::<Option<u64>>(db, redis::cmd("MEMORY").arg("USAGE").arg(key)).await.ok().flatten();
     let encoding = session.run::<Option<String>>(db, redis::cmd("OBJECT").arg("ENCODING").arg(key)).await.ok().flatten();
-    Ok(KeyInfo { key: key.to_string(), kind, ttl_ms: (ttl >= 0).then_some(ttl), length, memory, encoding })
+    let hex = std::str::from_utf8(key).is_err().then(|| super::hex_encode(key));
+    Ok(KeyInfo { key: String::from_utf8_lossy(key).into_owned(), hex, kind, ttl_ms: (ttl >= 0).then_some(ttl), length, memory, encoding })
 }
 
 /// Texto, si lo es, o una vista hexadecimal del principio. Un corte en mitad de un carácter no vuelve binario el valor.
 pub fn decode_string(bytes: &[u8], truncated: bool) -> (String, bool, Option<String>) {
+    // La vista hexadecimal (el principio, con tope) se da siempre: el visor la ofrece para cualquier texto.
+    let shown = &bytes[..bytes.len().min(MAX_HEX_BYTES)];
+    let hex = Some(shown.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" "));
     match std::str::from_utf8(bytes) {
-        Ok(text) => (text.to_string(), false, None),
+        Ok(text) => (text.to_string(), false, hex),
         Err(e) if truncated && e.error_len().is_none() => {
             // Solo se partió el último carácter: se muestra lo entero.
-            (String::from_utf8_lossy(&bytes[..e.valid_up_to()]).into_owned(), false, None)
+            (String::from_utf8_lossy(&bytes[..e.valid_up_to()]).into_owned(), false, hex)
         }
-        Err(_) => {
-            let shown = &bytes[..bytes.len().min(MAX_HEX_BYTES)];
-            let hex = shown.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ");
-            (String::new(), true, Some(hex))
-        }
+        Err(_) => (String::new(), true, hex),
     }
 }
 
@@ -243,7 +248,14 @@ fn pairs(flat: Vec<Vec<u8>>) -> Vec<Pair> {
 
 /// El valor de una clave. `position` es el cursor ("0" al empezar, para hashes y conjuntos), el índice de inicio (listas y
 /// conjuntos ordenados) o el último id ya visto (streams, hacia atrás); `count` el tamaño de la página.
-pub async fn value(session: &KvSession, db: i64, key: &str, position: &str, count: u32) -> Result<KeyValue, String> {
+pub async fn value<K: AsRef<[u8]> + ?Sized>(
+    session: &KvSession,
+    db: i64,
+    key: &K,
+    position: &str,
+    count: u32,
+) -> Result<KeyValue, String> {
+    let key: &[u8] = key.as_ref();
     let count = u64::from(count.clamp(1, 1000));
     let kind = kind_of(session, db, key).await?;
     let total = match length_command(&kind) {
@@ -326,13 +338,15 @@ mod tests {
 
     #[test]
     fn text_values_are_shown_and_binary_ones_as_hex() {
-        assert_eq!(decode_string("hola ñ".as_bytes(), false), ("hola ñ".to_string(), false, None));
+        let (text, binary, hex) = decode_string("ñ".as_bytes(), false);
+        assert_eq!((text.as_str(), binary, hex.as_deref()), ("ñ", false, Some("C3 B1")), "un texto también trae su vista hexadecimal");
         let (text, binary, hex) = decode_string(&[0xDE, 0xAD, 0xBE, 0xEF], false);
         assert!(text.is_empty() && binary);
         assert_eq!(hex.as_deref(), Some("DE AD BE EF"));
         // Un corte en mitad de «ñ» (2 bytes) no vuelve binario un texto que sí lo es.
         let cut = &"abñ".as_bytes()[..3];
-        assert_eq!(decode_string(cut, true), ("ab".to_string(), false, None));
+        let (text, binary, _) = decode_string(cut, true);
+        assert_eq!((text.as_str(), binary), ("ab", false));
         // Sin corte, el mismo prefijo sí es inválido.
         assert!(decode_string(cut, false).1);
         // El hexadecimal no pasa del límite.

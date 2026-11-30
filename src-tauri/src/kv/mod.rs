@@ -134,6 +134,44 @@ impl KvSession {
     }
 }
 
+/// Una clave tal como llega de la interfaz: texto, o los bytes en hexadecimal cuando el nombre no es UTF-8.
+/// Así se puede abrir y editar cualquier clave sin que un nombre con sustituciones apunte a otra.
+#[derive(Clone, Debug, serde::Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum KvKey {
+    Text(String),
+    Hex { hex: String },
+}
+
+impl KvKey {
+    pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        match self {
+            KvKey::Text(text) => Ok(text.as_bytes().to_vec()),
+            KvKey::Hex { hex } => hex_decode(hex),
+        }
+    }
+}
+
+/// Bytes en hexadecimal compacto (`6162ff`).
+pub fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Lee hexadecimal con o sin espacios (`DE AD be ef`). Lanza un error legible si no es válido.
+pub fn hex_decode(text: &str) -> Result<Vec<u8>, String> {
+    let digits: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+    if digits.len() % 2 != 0 {
+        return Err("El hexadecimal debe tener un número par de dígitos.".to_string());
+    }
+    digits
+        .chunks(2)
+        .map(|pair| {
+            let byte: String = pair.iter().collect();
+            u8::from_str_radix(&byte, 16).map_err(|_| format!("«{byte}» no es hexadecimal."))
+        })
+        .collect()
+}
+
 /// Mensaje legible de un error de Redis. Nunca incluye la contraseña (el cliente no la repite en sus errores).
 pub fn describe(e: &redis::RedisError) -> String {
     let detail = e.detail().unwrap_or_default().to_string();
@@ -304,6 +342,20 @@ mod tests {
         expired.set_writable(true);
         assert!(!expired.writable(), "una ventana de 0 s vence al instante");
         assert!(expired.write_since.lock().unwrap().is_none(), "y vuelve a solo lectura");
+    }
+
+    #[test]
+    fn keys_arrive_as_text_or_as_hex_and_hex_round_trips() {
+        let text: KvKey = serde_json::from_str(r#""user:1""#).unwrap();
+        assert_eq!(text.bytes().unwrap(), b"user:1");
+        let hex: KvKey = serde_json::from_str(r#"{"hex":"6b ff 78"}"#).unwrap();
+        assert_eq!(hex.bytes().unwrap(), vec![b'k', 0xFF, b'x']);
+        assert_eq!(hex_encode(&[b'k', 0xFF, b'x']), "6bff78");
+        assert_eq!(hex_decode(&hex_encode(&[0, 1, 254, 255])).unwrap(), vec![0, 1, 254, 255]);
+        assert!(hex_decode("abc").unwrap_err().contains("par"));
+        assert!(hex_decode("zz").unwrap_err().contains("no es hexadecimal"));
+        assert!(KvKey::Hex { hex: "xyz1".into() }.bytes().is_err());
+        assert_eq!(hex_decode("").unwrap(), Vec::<u8>::new());
     }
 
     #[test]

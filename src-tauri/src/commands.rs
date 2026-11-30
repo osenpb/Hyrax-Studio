@@ -1407,8 +1407,8 @@ pub async fn kv_scan(
 }
 
 #[tauri::command]
-pub async fn kv_key_info(state: State<'_, Sessions>, id: String, db: i64, key: String) -> Result<kv::browse::KeyInfo, String> {
-    kv::browse::key_info(kv_session(&state, &id)?.as_ref(), db, &key).await
+pub async fn kv_key_info(state: State<'_, Sessions>, id: String, db: i64, key: kv::KvKey) -> Result<kv::browse::KeyInfo, String> {
+    kv::browse::key_info(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?).await
 }
 
 #[tauri::command]
@@ -1416,11 +1416,11 @@ pub async fn kv_value(
     state: State<'_, Sessions>,
     id: String,
     db: i64,
-    key: String,
+    key: kv::KvKey,
     position: String,
     count: u32,
 ) -> Result<kv::browse::KeyValue, String> {
-    kv::browse::value(kv_session(&state, &id)?.as_ref(), db, &key, &position, count).await
+    kv::browse::value(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &position, count).await
 }
 
 /// Habilita o deshabilita la escritura (10 minutos). En producción hay que escribir `host:puerto`.
@@ -1454,10 +1454,10 @@ pub async fn kv_apply(
     state: State<'_, Sessions>,
     id: String,
     db: i64,
-    key: String,
+    key: kv::KvKey,
     mutation: kv::write::Mutation,
 ) -> Result<kv::write::ApplyResult, String> {
-    kv::write::apply(kv_session(&state, &id)?.as_ref(), db, &key, &mutation).await
+    kv::write::apply(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &mutation).await
 }
 
 #[tauri::command]

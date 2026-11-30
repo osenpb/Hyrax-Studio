@@ -75,6 +75,13 @@ const RULES: [string, string][] = [
     "La clave ya existe y es de tipo {}: elimínala antes de crearla como texto.",
     "The key already exists and is of type {1}: delete it before creating it as text.",
   ],
+  ["El nombre nuevo es igual al actual.", "The new name is the same as the current one."],
+  ["Falta el nombre del campo o del miembro.", "The field or member name is missing."],
+  ["La puntuación debe ser un número.", "The score must be a number."],
+  ["La clave ya existe: elige otro nombre.", "The key already exists: choose another name."],
+  ["Ya existe una clave con ese nombre.", "A key with that name already exists."],
+  ["El hexadecimal debe tener un número par de dígitos.", "The hexadecimal must have an even number of digits."],
+  ["«{}» no es hexadecimal.", "“{1}” is not hexadecimal."],
   // consola de Redis
   ["Hay unas comillas sin cerrar.", "There are quotes that are not closed."],
   ["Después de unas comillas tiene que haber un espacio.", "After a quote there must be a space."],
