@@ -13,6 +13,9 @@ pub mod browse;
 pub mod console;
 pub mod write;
 
+#[cfg(test)]
+mod live;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;

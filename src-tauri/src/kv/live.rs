@@ -1,0 +1,324 @@
+//! Pruebas contra un Redis real y desechable (ignoradas por omisión).
+//!
+//! Variables: `HYRAX_REDIS_TEST_HOST`, `HYRAX_REDIS_TEST_PORT`. Las pruebas que escriben exigen además
+//! `HYRAX_REDIS_WRITE_TEST=1` y solo tocan claves que empiezan por `hyrax-test:` (las borran al terminar); nunca
+//! usan `FLUSHALL` ni `FLUSHDB`. Las de lectura esperan las claves inventadas que siembra quien las lanza.
+//! Se ejecutan con `cargo test --lib kv::live -- --ignored --test-threads=1`.
+
+use super::browse::{self, KeyValue};
+use super::console;
+use super::write::{apply, Mutation};
+use super::*;
+
+fn var(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("falta {name}"))
+}
+
+fn session_for(user: &str, password: &str) -> KvSession {
+    let mut p: ConnectionProfile = serde_json::from_str(
+        r#"{"id":"r","name":"r","host":"127.0.0.1","port":6379,"database":"","user":"","engine":"redis"}"#,
+    )
+    .unwrap();
+    p.host = var("HYRAX_REDIS_TEST_HOST");
+    p.port = var("HYRAX_REDIS_TEST_PORT").parse().unwrap();
+    p.user = user.to_string();
+    p.password = password.to_string();
+    session(&p).unwrap()
+}
+
+fn live() -> KvSession {
+    session_for("", "")
+}
+
+/// La sesión de las pruebas que escriben: solo si se pidió expresamente.
+fn writer() -> KvSession {
+    assert_eq!(std::env::var("HYRAX_REDIS_WRITE_TEST").as_deref(), Ok("1"), "las pruebas de escritura exigen HYRAX_REDIS_WRITE_TEST=1");
+    let s = live();
+    s.set_writable(true);
+    s
+}
+
+async fn all_keys(s: &KvSession, db: i64, pattern: &str, kind: Option<&str>, count: u32) -> Vec<browse::KeyItem> {
+    let mut cursor = "0".to_string();
+    let mut found = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = browse::scan(s, db, &cursor, pattern, count, kind).await.unwrap();
+        found.extend(page.keys);
+        pages += 1;
+        assert!(pages < 1000, "el cursor no termina");
+        if page.cursor == "0" {
+            return found;
+        }
+        cursor = page.cursor;
+    }
+}
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable"]
+async fn connects_and_reports_the_version_and_the_databases() {
+    let s = live();
+    assert!(version(&s).await.unwrap().starts_with("Redis 7"));
+    let dbs = browse::databases(&s).await.unwrap();
+    assert_eq!(dbs.len(), 16);
+    assert!(dbs[0].keys >= 9, "{dbs:?}");
+    assert_eq!(dbs[1].keys, 1);
+    assert_eq!(dbs[2].keys, 0);
+
+    // Un puerto sin servidor falla con un mensaje claro.
+    let mut p: ConnectionProfile = serde_json::from_str(
+        r#"{"id":"r","name":"r","host":"127.0.0.1","port":1,"database":"","user":"","engine":"redis"}"#,
+    )
+    .unwrap();
+    p.port = 1;
+    let error = test(&p).await.unwrap_err();
+    assert!(error.contains("Redis"), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable"]
+async fn scanning_pages_through_keys_with_their_type_and_expiry() {
+    let s = live();
+    let users = all_keys(&s, 0, "user:*", None, 10).await;
+    let mut names: Vec<&str> = users.iter().map(|k| k.key.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["user:1", "user:1:name"]);
+    assert_eq!(users.iter().find(|k| k.key == "user:1").unwrap().kind, "hash");
+    assert_eq!(users.iter().find(|k| k.key == "user:1:name").unwrap().kind, "string");
+
+    let token = all_keys(&s, 0, "temp:*", None, 10).await;
+    assert_eq!(token.len(), 1);
+    assert!(token[0].ttl_ms.is_some_and(|ms| ms > 3_000_000 && ms <= 3_600_000), "{:?}", token[0]);
+    assert_eq!(all_keys(&s, 0, "greeting", None, 10).await[0].ttl_ms, None, "sin caducidad");
+
+    // Páginas pequeñas dan lo mismo que una grande; el filtro de tipo solo trae ese tipo.
+    let small = all_keys(&s, 0, "*", None, 10).await;
+    let big = all_keys(&s, 0, "*", None, 1000).await;
+    assert_eq!(small.len(), big.len());
+    assert!(small.len() >= 9);
+    let hashes = all_keys(&s, 0, "*", Some("hash"), 100).await;
+    assert!(hashes.iter().all(|k| k.kind == "hash") && hashes.iter().any(|k| k.key == "user:1"));
+    assert_eq!(all_keys(&s, 1, "*", None, 100).await.len(), 1, "cada base tiene sus claves");
+    assert!(all_keys(&s, 0, "no-existe:*", None, 100).await.is_empty());
+
+    assert!(browse::scan(&s, 0, "abc", "*", 10, None).await.unwrap_err().contains("cursor"));
+    assert!(browse::scan(&s, 0, "0", "*", 10, Some("json")).await.unwrap_err().contains("Tipo"));
+    assert!(browse::scan(&s, 0, "0", &"x".repeat(600), 10, None).await.unwrap_err().contains("largo"));
+}
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable"]
+async fn every_type_is_read_with_its_length_and_value() {
+    let s = live();
+    let info = browse::key_info(&s, 0, "queue:jobs").await.unwrap();
+    assert_eq!((info.kind.as_str(), info.length), ("list", Some(4)));
+    assert!(info.memory.is_some_and(|m| m > 0) && info.encoding.is_some(), "{info:?}");
+    assert_eq!(browse::key_info(&s, 0, "temp:token").await.unwrap().ttl_ms.is_some(), true);
+    assert!(browse::key_info(&s, 0, "no-existe").await.unwrap_err().contains("ya no existe"));
+
+    match browse::value(&s, 0, "user:1:name", "0", 100).await.unwrap() {
+        KeyValue::String { text, bytes, binary, truncated, hex } => {
+            assert_eq!(text, "Ana María");
+            assert_eq!(bytes as usize, "Ana María".len(), "bytes, no caracteres");
+            assert!(!binary && !truncated && hex.is_none());
+        }
+        other => panic!("{other:?}"),
+    }
+    match browse::value(&s, 0, "user:1", "0", 100).await.unwrap() {
+        KeyValue::Hash { fields, cursor, total } => {
+            assert_eq!(total, 3);
+            assert_eq!(cursor, "0");
+            let get = |f: &str| fields.iter().find(|p| p.field == f).map(|p| p.value.clone());
+            assert_eq!(get("email").as_deref(), Some("ana@example.com"));
+            assert_eq!(get("visits").as_deref(), Some("7"));
+        }
+        other => panic!("{other:?}"),
+    }
+    match browse::value(&s, 0, "queue:jobs", "1", 2).await.unwrap() {
+        KeyValue::List { items, start, total } => {
+            assert_eq!((items.as_slice(), start, total), (["job-b".to_string(), "job-c".to_string()].as_slice(), 1, 4));
+        }
+        other => panic!("{other:?}"),
+    }
+    match browse::value(&s, 0, "tags", "0", 100).await.unwrap() {
+        KeyValue::Set { mut members, total, .. } => {
+            members.sort();
+            assert_eq!((members, total), (vec!["docker".to_string(), "redis".into(), "rust".into()], 3));
+        }
+        other => panic!("{other:?}"),
+    }
+    match browse::value(&s, 0, "ranking", "0", 2).await.unwrap() {
+        KeyValue::Zset { members, total, .. } => {
+            assert_eq!(total, 3);
+            assert_eq!(members.iter().map(|m| m.member.as_str()).collect::<Vec<_>>(), ["carla", "ana"], "de menor a mayor puntuación");
+            assert_eq!(members[0].score, 75.0);
+        }
+        other => panic!("{other:?}"),
+    }
+    // Stream: las más recientes primero, y se sigue hacia atrás con el último id visto.
+    let first = browse::value(&s, 0, "events:log", "0", 2).await.unwrap();
+    let KeyValue::Stream { entries, total, next_before } = first else { panic!("no es un stream") };
+    assert_eq!(total, 3);
+    assert_eq!(entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["1002-0", "1001-0"]);
+    assert_eq!(entries[1].fields.iter().find(|f| f.field == "amount").map(|f| f.value.as_str()), Some("15"));
+    let before = next_before.expect("hay más");
+    let KeyValue::Stream { entries, next_before, .. } = browse::value(&s, 0, "events:log", &before, 2).await.unwrap() else { panic!() };
+    assert_eq!(entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["1000-0"]);
+    assert!(next_before.is_none());
+
+    assert!(browse::value(&s, 0, "no-existe", "0", 10).await.unwrap_err().contains("ya no existe"));
+    assert!(browse::value(&s, 0, "queue:jobs", "x", 10).await.unwrap_err().contains("posición"));
+    assert!(browse::value(&s, 0, "events:log", "1-1; FLUSHALL", 10).await.unwrap_err().contains("id"));
+}
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable"]
+async fn the_console_reads_formats_and_refuses_what_is_not_a_read() {
+    let s = live();
+    let out = console::run(&s, 0, "GET greeting").await.unwrap();
+    assert_eq!((out.text.as_str(), out.is_error), ("\"hola\"", false));
+    let out = console::run(&s, 0, "HGET user:1 email").await.unwrap();
+    assert_eq!(out.text, "\"ana@example.com\"");
+    let out = console::run(&s, 0, "LRANGE queue:jobs 0 1").await.unwrap();
+    assert_eq!(out.text, "1) \"job-a\"\n2) \"job-b\"");
+    assert_eq!(console::run(&s, 0, "GET no-existe").await.unwrap().text, "(nil)");
+    assert_eq!(console::run(&s, 0, "TYPE ranking").await.unwrap().text, "zset");
+    assert!(console::run(&s, 0, "INFO keyspace").await.unwrap().text.contains("db0:keys="));
+    assert_eq!(console::run(&s, 1, "DBSIZE").await.unwrap().text, "(integer) 1", "la base de la consola es la elegida");
+
+    // Un error del servidor se muestra como en redis-cli, sin romper la sesión.
+    let wrong = console::run(&s, 0, "LRANGE greeting 0 1").await.unwrap();
+    assert!(wrong.is_error && wrong.text.starts_with("(error)") && wrong.text.contains("WRONGTYPE"), "{}", wrong.text);
+    assert_eq!(console::run(&s, 0, "PING").await.unwrap().text, "PONG");
+
+    for (line, needle) in [("FLUSHALL", "FLUSHALL no se puede"), ("KEYS *", "usa SCAN"), ("CONFIG GET dir", "CONFIG"), ("EVAL \"return 1\" 0", "ejecuta código"), ("SET hyrax-test:x 1", "solo lectura")] {
+        let error = console::run(&s, 0, line).await.unwrap_err();
+        assert!(error.contains(needle), "{line}: {error}");
+    }
+    assert_eq!(console::run(&s, 0, "EXISTS hyrax-test:x").await.unwrap().text, "(integer) 0", "lo rechazado no llegó al servidor");
+}
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable y HYRAX_REDIS_WRITE_TEST=1"]
+async fn every_write_works_and_the_console_obeys_the_write_window() {
+    let s = writer();
+    let key = |name: &str| format!("hyrax-test:{name}");
+    let value = |v: KeyValue| serde_json::to_value(v).unwrap();
+    let all = [key("str"), key("hash"), key("list"), key("set"), key("zset"), key("stream")];
+    // Limpieza previa por si una ejecución anterior se interrumpió.
+    for k in &all {
+        let _ = apply(&s, 0, k, &Mutation::Delete).await;
+    }
+
+    // Texto: crear, reemplazar y conservar la caducidad.
+    apply(&s, 0, &key("str"), &Mutation::SetString { value: "uno".into(), keep_ttl: false }).await.unwrap();
+    apply(&s, 0, &key("str"), &Mutation::SetTtl { seconds: Some(120) }).await.unwrap();
+    apply(&s, 0, &key("str"), &Mutation::SetString { value: "dos \"con\" comillas\nfinal".into(), keep_ttl: true }).await.unwrap();
+    let info = browse::key_info(&s, 0, &key("str")).await.unwrap();
+    assert!(info.ttl_ms.is_some_and(|ms| ms > 100_000), "{info:?}");
+    assert_eq!(value(browse::value(&s, 0, &key("str"), "0", 10).await.unwrap())["text"], "dos \"con\" comillas\nfinal");
+    apply(&s, 0, &key("str"), &Mutation::SetTtl { seconds: None }).await.unwrap();
+    assert!(browse::key_info(&s, 0, &key("str")).await.unwrap().ttl_ms.is_none());
+    assert!(apply(&s, 0, &key("str"), &Mutation::SetTtl { seconds: None }).await.unwrap_err().contains("no tenía caducidad"));
+
+    // Hash.
+    apply(&s, 0, &key("hash"), &Mutation::HashSet { field: "a".into(), value: "1".into() }).await.unwrap();
+    apply(&s, 0, &key("hash"), &Mutation::HashSet { field: "b".into(), value: "2".into() }).await.unwrap();
+    assert_eq!(apply(&s, 0, &key("hash"), &Mutation::HashDelete { field: "a".into() }).await.unwrap().affected, 1);
+    assert_eq!(apply(&s, 0, &key("hash"), &Mutation::HashDelete { field: "a".into() }).await.unwrap().affected, 0);
+    assert_eq!(value(browse::value(&s, 0, &key("hash"), "0", 10).await.unwrap())["total"], 1);
+
+    // Lista.
+    for (v, front) in [("b", false), ("c", false), ("a", true)] {
+        apply(&s, 0, &key("list"), &Mutation::ListPush { value: v.into(), front }).await.unwrap();
+    }
+    apply(&s, 0, &key("list"), &Mutation::ListSet { index: 1, value: "B".into() }).await.unwrap();
+    apply(&s, 0, &key("list"), &Mutation::ListRemove { value: "c".into() }).await.unwrap();
+    assert_eq!(value(browse::value(&s, 0, &key("list"), "0", 10).await.unwrap())["items"], serde_json::json!(["a", "B"]));
+    assert!(apply(&s, 0, &key("list"), &Mutation::ListSet { index: 99, value: "x".into() }).await.is_err());
+
+    // Conjunto y conjunto ordenado.
+    apply(&s, 0, &key("set"), &Mutation::SetAdd { member: "m1".into() }).await.unwrap();
+    assert_eq!(apply(&s, 0, &key("set"), &Mutation::SetAdd { member: "m1".into() }).await.unwrap().affected, 0, "ya estaba");
+    apply(&s, 0, &key("zset"), &Mutation::ZsetAdd { member: "x".into(), score: 2.5 }).await.unwrap();
+    apply(&s, 0, &key("zset"), &Mutation::ZsetAdd { member: "y".into(), score: -1.0 }).await.unwrap();
+    assert_eq!(value(browse::value(&s, 0, &key("zset"), "0", 10).await.unwrap())["members"][0]["member"], "y");
+    assert_eq!(apply(&s, 0, &key("zset"), &Mutation::ZsetRemove { member: "y".into() }).await.unwrap().affected, 1);
+
+    // Stream.
+    let added = apply(&s, 0, &key("stream"), &Mutation::StreamAdd { fields: vec![("k".into(), "v".into())] }).await.unwrap();
+    let id = added.id.expect("devuelve el id");
+    assert_eq!(value(browse::value(&s, 0, &key("stream"), "0", 10).await.unwrap())["total"], 1);
+    assert_eq!(apply(&s, 0, &key("stream"), &Mutation::StreamDelete { id }).await.unwrap().affected, 1);
+
+    // No se pisa una clave de otro tipo al crear un texto.
+    let clash = apply(&s, 0, &key("hash"), &Mutation::SetString { value: "x".into(), keep_ttl: false }).await.unwrap_err();
+    assert!(clash.contains("tipo hash"), "{clash}");
+    assert_eq!(value(browse::value(&s, 0, &key("hash"), "0", 10).await.unwrap())["type"], "hash", "el hash sigue intacto");
+
+    // Consola: con la ventana abierta salen las escrituras; las bloqueadas siguen sin salir.
+    assert_eq!(console::run(&s, 0, "SET hyrax-test:str 'desde la consola'").await.unwrap().text, "OK");
+    assert_eq!(console::run(&s, 0, "GET hyrax-test:str").await.unwrap().text, "\"desde la consola\"");
+    assert!(console::run(&s, 0, "FLUSHDB").await.unwrap_err().contains("no se puede ejecutar"));
+    s.set_writable(false);
+    assert!(console::run(&s, 0, "DEL hyrax-test:str").await.unwrap_err().contains("solo lectura"));
+    assert!(apply(&s, 0, &key("str"), &Mutation::Delete).await.unwrap_err().contains("solo lectura"));
+    assert_eq!(console::run(&s, 0, "EXISTS hyrax-test:str").await.unwrap().text, "(integer) 1", "nada se borró en solo lectura");
+
+    // Limpieza.
+    s.set_writable(true);
+    for k in &all {
+        apply(&s, 0, k, &Mutation::Delete).await.unwrap();
+    }
+    assert!(all_keys(&s, 0, "hyrax-test:*", None, 100).await.is_empty());
+}
+
+/// Segundo servidor desechable con contraseña (`HYRAX_REDIS_AUTH_PORT`) y un usuario ACL de solo lectura `lector`.
+fn session_on_auth_server(user: &str, password: &str) -> KvSession {
+    let mut p: ConnectionProfile = serde_json::from_str(
+        r#"{"id":"r","name":"r","host":"127.0.0.1","port":6379,"database":"","user":"","engine":"redis"}"#,
+    )
+    .unwrap();
+    p.host = var("HYRAX_REDIS_TEST_HOST");
+    p.port = var("HYRAX_REDIS_AUTH_PORT").parse().unwrap();
+    p.user = user.to_string();
+    p.password = password.to_string();
+    session(&p).unwrap()
+}
+
+#[tokio::test]
+#[ignore = "necesita el Redis desechable con contraseña (HYRAX_REDIS_AUTH_PORT)"]
+async fn credentials_are_enforced_and_a_read_only_acl_user_is_the_real_barrier() {
+    let secret = "contrasena-equivocada-XYZ";
+
+    // Sin contraseña y con una equivocada: se rechaza, y el error no repite la contraseña.
+    for (user, password) in [("", ""), ("", secret), ("lector", secret), ("nadie", secret)] {
+        let error = version(&session_on_auth_server(user, password)).await.unwrap_err();
+        assert!(!error.contains(secret), "{error}");
+        assert!(error.contains("Redis"), "{error}");
+    }
+    let rejected = version(&session_on_auth_server("", secret)).await.unwrap_err();
+    assert!(rejected.contains("rechazó") || rejected.contains("Error de Redis"), "{rejected}");
+
+    // El usuario de solo lectura entra, ve y consulta.
+    let reader = session_on_auth_server("lector", "lector-pw-desechable");
+    assert!(version(&reader).await.unwrap().starts_with("Redis 7"));
+    let keys = all_keys(&reader, 0, "*", None, 100).await;
+    assert!(keys.iter().any(|k| k.key == "visible-para-lector"));
+    assert_eq!(console::run(&reader, 0, "GET visible-para-lector").await.unwrap().text, "\"valor\"");
+    let dbs = browse::databases(&reader).await.unwrap();
+    assert_eq!(dbs.len(), 16, "sin permiso para CONFIG GET se usan las 16 bases de siempre");
+
+    // La aplicación en solo lectura ni lo intenta; con la escritura habilitada el SERVIDOR lo rechaza: esa es la barrera real.
+    assert!(apply(&reader, 0, "visible-para-lector", &Mutation::Delete).await.unwrap_err().contains("solo lectura"));
+    reader.set_writable(true);
+    let denied = apply(&reader, 0, "visible-para-lector", &Mutation::Delete).await.unwrap_err();
+    assert!(denied.contains("ACL"), "{denied}");
+    let denied = console::run(&reader, 0, "SET visible-para-lector otro").await.unwrap();
+    assert!(denied.is_error && denied.text.contains("ACL"), "{}", denied.text);
+    assert_eq!(console::run(&reader, 0, "GET visible-para-lector").await.unwrap().text, "\"valor\"", "el valor sigue intacto");
+
+    // El administrador sí puede (y se limpia lo que se creó).
+    let admin = session_on_auth_server("", "admin-pw-desechable");
+    assert!(version(&admin).await.unwrap().starts_with("Redis 7"));
+}
