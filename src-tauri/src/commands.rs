@@ -999,6 +999,12 @@ pub async fn open_text_file(
     files::pick_and_read(&app, &approved, Kind::parse(&kind)?).await
 }
 
+/// Elige el archivo de una base SQLite con el diálogo nativo. Devuelve solo la ruta (o `None` si se cancela).
+#[tauri::command]
+pub async fn pick_sqlite_file(app: AppHandle) -> Result<Option<String>, String> {
+    files::pick_sqlite_path(&app).await
+}
+
 /// Elige un `data-sources.json` de DBeaver o un `servers.json` de pgAdmin y devuelve lo que se podría importar.
 /// No guarda nada ni lee contraseñas; guardar lo que el usuario marque va por `save_profile`.
 #[tauri::command]

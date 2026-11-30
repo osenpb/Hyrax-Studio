@@ -110,6 +110,27 @@ pub async fn pick_and_read(app: &AppHandle, approved: &ApprovedPaths, kind: Kind
     }))
 }
 
+/// Elige el archivo de una base de datos SQLite con el diálogo nativo y devuelve solo su ruta: no se lee ni se aprueba
+/// para escribir (abrir la base y exportar son cosas distintas). Quien la usa vuelve a validarla al conectar.
+pub async fn pick_sqlite_path(app: &AppHandle) -> Result<Option<String>, String> {
+    let handle = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        handle
+            .dialog()
+            .file()
+            .add_filter("SQLite", &["db", "sqlite", "sqlite3", "db3", "s3db"])
+            .add_filter("*", &["*"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 /// Elige un JSON con el diálogo nativo y lo lee **sin aprobar la ruta para escribir** ni mandar el contenido a la
 /// interfaz: lo usa el importador de conexiones, que solo devuelve el resultado ya filtrado.
 pub async fn pick_json_text(app: &AppHandle, max_bytes: u64) -> Result<Option<String>, String> {

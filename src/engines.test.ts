@@ -12,8 +12,10 @@ describe("registro de motores", () => {
   });
 
   it("cada motor está en una sola categoría y los perfiles viejos son PostgreSQL", () => {
-    expect(ENGINES.map((e) => e.id)).toEqual(["postgres", "mongodb"]);
+    expect(ENGINES.map((e) => e.id)).toEqual(["postgres", "mongodb", "sqlite"]);
     expect(categoryOf("postgres")).toBe("relational");
+    expect(categoryOf("sqlite")).toBe("relational");
+    expect(enginesOf("relational").map((e) => e.id)).toEqual(["postgres", "sqlite"]);
     expect(categoryOf("mongodb")).toBe("document");
     expect(engineSpec(undefined).id).toBe("postgres");
     expect(enginesOf("document").map((e) => e.id)).toEqual(["mongodb"]);
@@ -22,6 +24,9 @@ describe("registro de motores", () => {
   it("los valores por omisión de cada motor son los de su formulario", () => {
     expect(engineSpec("postgres")).toMatchObject({ defaultPort: 5432, defaultDatabase: "postgres", defaultUser: "postgres" });
     expect(engineSpec("mongodb")).toMatchObject({ defaultPort: 27017, defaultDatabase: "", defaultUser: "" });
+    // SQLite es un archivo: sin puerto, y es el único motor que lo declara.
+    expect(engineSpec("sqlite")).toMatchObject({ defaultPort: 0, fileBased: true });
+    expect(ENGINES.filter((e) => e.fileBased).map((e) => e.id)).toEqual(["sqlite"]);
   });
 
   it("sin catálogo no se promete ninguna capacidad", () => {

@@ -37,8 +37,12 @@ function blank(engine: Engine = "postgres"): ConnectionProfile {
     ssh: noSsh(),
     engine,
     mongo: noMongo(),
+    sqlite: { path: "" },
   };
 }
+
+/** Nombre del archivo de una ruta de Windows o de Unix. */
+const baseName = (path: string) => path.trim().split(/[\\/]/).pop() ?? "";
 
 export default function ConnectionDialog({ initial, initialEngine, onSave, onClose }: Props) {
   const [p, setP] = useState<ConnectionProfile>(
@@ -49,6 +53,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
           ssh: loadedSsh(initial.ssh),
           engine: initial.engine ?? "postgres",
           mongo: initial.mongo ?? noMongo(),
+          sqlite: initial.sqlite ?? { path: "" },
         }
       : blank(initialEngine),
   );
@@ -61,6 +66,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
     setP((prev) => ({ ...prev, [key]: value }));
 
   const mongo = p.engine === "mongodb";
+  const fileBased = !!engineSpec(p.engine).fileBased;
 
   const chooseEngine = (engine: Engine) => {
     if (initial || engine === p.engine) return;
@@ -76,6 +82,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
       sslMode: "disable",
       ssh: engineCan(engine, "ssh_tunnel") ? prev.ssh : noSsh(),
       mongo: noMongo(),
+      sqlite: { path: "" },
     }));
   };
 
@@ -123,7 +130,9 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
   };
 
   const portOk = (n: number) => Number.isInteger(n) && n >= 1 && n <= 65535;
-  const valid = mongo
+  const valid = fileBased
+    ? !!p.sqlite.path.trim()
+    : mongo
     ? !!p.host.trim() && portOk(p.port)
     : p.host.trim() &&
       p.database.trim() &&
@@ -133,7 +142,21 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
   // Para guardar hace falta haber confiado en la huella de cada servidor SSH, saltos incluidos (se obtienen con «Probar»).
   const canSave = valid && (!sshAllowed || !p.ssh.enabled || [p.ssh, ...p.ssh.jumps].every((h) => !!h.fingerprint));
   const finalName =
-    p.name.trim() || (mongo ? `${p.user ? p.user + "@" : ""}${p.host}` : `${p.user}@${p.host}/${p.database}`);
+    p.name.trim() || (fileBased ? baseName(p.sqlite.path) : mongo ? `${p.user ? p.user + "@" : ""}${p.host}` : `${p.user}@${p.host}/${p.database}`);
+  const setSqlite = (path: string) => {
+    setMessage(null);
+    setP((prev) => ({ ...prev, sqlite: { ...prev.sqlite, path } }));
+  };
+
+  const chooseFile = async () => {
+    try {
+      const picked = await api.pickSqliteFile();
+      if (picked) setSqlite(picked);
+    } catch (e) {
+      setMessage({ ok: false, text: errorText(e) });
+    }
+  };
+
   const setMongo = <K extends keyof ConnectionProfile["mongo"]>(key: K, value: ConnectionProfile["mongo"][K]) =>
     setP((prev) => {
       const next = { ...prev, mongo: { ...prev.mongo, [key]: value } };
@@ -313,26 +336,51 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
             </div>
           </>
         )}
-        <label>
-          {t("Cadena de conexión (opcional)")}
-          <input
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={engineSpec(p.engine).uriExample}
-            value={raw}
-            onChange={(e) => setRaw(e.target.value)}
-            onPaste={(e) => {
-              e.preventDefault();
-              applyString(e.clipboardData.getData("text"));
-            }}
-            onBlur={() => applyString(raw)}
-            onKeyDown={(e) => e.key === "Enter" && applyString(raw)}
-          />
-        </label>
+        {!fileBased && (
+          <label>
+            {t("Cadena de conexión (opcional)")}
+            <input
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={engineSpec(p.engine).uriExample}
+              value={raw}
+              onChange={(e) => setRaw(e.target.value)}
+              onPaste={(e) => {
+                e.preventDefault();
+                applyString(e.clipboardData.getData("text"));
+              }}
+              onBlur={() => applyString(raw)}
+              onKeyDown={(e) => e.key === "Enter" && applyString(raw)}
+            />
+          </label>
+        )}
         <label>
           {t("Nombre")}
           <input value={p.name} placeholder={finalName} onChange={(e) => set("name", e.target.value)} />
         </label>
+        {fileBased && (
+          <>
+            <div className="row">
+              <label className="grow">
+                {t("Archivo de la base de datos")}
+                <input
+                  value={p.sqlite.path}
+                  spellCheck={false}
+                  placeholder={t("Ruta completa del archivo .db o .sqlite")}
+                  onChange={(e) => setSqlite(e.target.value)}
+                />
+              </label>
+              <button type="button" className="browse" onClick={() => void chooseFile()} disabled={busy}>
+                {t("Elegir…")}
+              </button>
+            </div>
+            <p className="muted">
+              {t("SQLite no necesita servidor: Hyrax lleva el motor dentro. Elige un archivo que ya exista; Hyrax no crea bases de datos nuevas.")}
+            </p>
+          </>
+        )}
+        {!fileBased && (
+          <>
         <div className="row">
           <label className="grow">
             Host
@@ -431,6 +479,8 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
           </label>
         )}
         {sshAllowed && sshBlock}
+          </>
+        )}
         <label className="check">
           <input type="checkbox" checked={p.readOnly} onChange={(e) => set("readOnly", e.target.checked)} />
           <span>
@@ -438,6 +488,8 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
             <small>
               {mongo
                 ? t("Hyrax no lanzará operaciones de escritura. Es un guardarraíl: MongoDB no tiene solo lectura por sesión, así que la protección real es usar un usuario con el rol read.")
+                : fileBased
+                ? t("SQLite rechaza INSERT, UPDATE, DELETE y DDL en la sesión (lo aplica el propio motor). Puedes habilitar escritura después desde el editor SQL.")
                 : t("Postgres rechaza INSERT, UPDATE, DELETE y DDL en la sesión. Puedes habilitar escritura después desde el editor SQL.")}
             </small>
           </span>

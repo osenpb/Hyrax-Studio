@@ -25,7 +25,7 @@ pub enum Capability {
     Schemas,
     /// Edición de filas por clave con control de concurrencia y cambios pendientes.
     RowEditing,
-    /// Diagrama ER, revisión de diseño y comparación de esquemas.
+    /// Diagrama ER, revisión de diseño y comparación de esquemas y de tablas.
     SchemaTools,
     /// Pestaña de operaciones: sesiones, bloqueos y roles.
     Operations,
@@ -45,6 +45,8 @@ pub enum Capability {
     Cancel,
     /// Túnel SSH.
     SshTunnel,
+    /// Crear y eliminar bases de datos del servidor.
+    DatabaseAdmin,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -77,6 +79,7 @@ pub fn capabilities(engine: Engine) -> Vec<Capability> {
             ReadOnlySession,
             Cancel,
             SshTunnel,
+            DatabaseAdmin,
         ],
         // MongoDB no tiene solo lectura por sesión ni túnel SSH todavía (etapa 14 del plan).
         Engine::Mongodb => vec![Explain, Indexes, Import, Export, Shell],

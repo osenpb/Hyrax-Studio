@@ -41,7 +41,11 @@ export const noSsh = (): SshSettings => ({
   jumps: [],
 });
 
-export type Engine = "postgres" | "mongodb";
+export type Engine = "postgres" | "mongodb" | "sqlite";
+
+export interface SqliteSettings {
+  path: string;
+}
 
 export interface MongoSettings {
   /** Otros nodos del conjunto de réplicas, separados por comas. */
@@ -75,6 +79,8 @@ export interface ConnectionProfile {
   ssh: SshSettings;
   engine: Engine;
   mongo: MongoSettings;
+  /** Solo SQLite: la conexión es un archivo y el resto de campos del perfil no se usan. */
+  sqlite: SqliteSettings;
 }
 
 /** Conexión leída de DBeaver o pgAdmin. Nunca trae contraseñas; el `id` lo pone quien la guarda. */
@@ -615,6 +621,7 @@ export const api = {
     dryRun: boolean,
   ) => invoke<ImportResult>("import_rows", { id, schema, table, columns, rows, dryRun }),
   importConnectionsPreview: () => invoke<ImportPreview | null>("import_connections_preview"),
+  pickSqliteFile: () => invoke<string | null>("pick_sqlite_file"),
   openTextFile: (kind: "sql" | "data") => invoke<FileContent | null>("open_text_file", { kind }),
   saveTextFile: (content: string, defaultName: string, path: string | null) =>
     invoke<FileContent | null>("save_text_file", { content, defaultName, path }),

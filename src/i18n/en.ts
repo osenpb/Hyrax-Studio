@@ -100,6 +100,13 @@ export const en: Record<string, string> = {
   "ya existe": "already exists",
   "Falta el usuario: el programa de origen lo guarda cifrado. Complétalo al editar la conexión.": "The user is missing: the source program stores it encrypted. Fill it in when editing the connection.",
   "TLS «prefer» importado como «cifrar»: si el servidor no admite TLS, la conexión fallará.": "TLS “prefer” was imported as “encrypt”: if the server does not support TLS, the connection will fail.",
+  "Archivo de la base de datos": "Database file",
+  "Ruta completa del archivo .db o .sqlite": "Full path of the .db or .sqlite file",
+  "Elegir…": "Choose…",
+  "SQLite no necesita servidor: Hyrax lleva el motor dentro. Elige un archivo que ya exista; Hyrax no crea bases de datos nuevas.":
+    "SQLite needs no server: Hyrax carries the engine inside. Choose a file that already exists; Hyrax does not create new databases.",
+  "SQLite rechaza INSERT, UPDATE, DELETE y DDL en la sesión (lo aplica el propio motor). Puedes habilitar escritura después desde el editor SQL.":
+    "SQLite rejects INSERT, UPDATE, DELETE and DDL in the session (the engine itself enforces it). You can enable writing later from the SQL editor.",
   "Huella de confianza:": "Trusted fingerprint:",
   "Huella del servidor:": "Server fingerprint:",
   "Salto SSH {n}": "SSH jump {n}",

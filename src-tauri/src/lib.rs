@@ -76,6 +76,7 @@ pub fn run() {
             commands::drop_database,
             commands::create_database,
             commands::import_connections_preview,
+            commands::pick_sqlite_file,
             commands::open_text_file,
             commands::save_text_file,
             commands::save_image_file,

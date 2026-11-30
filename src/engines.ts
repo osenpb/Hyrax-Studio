@@ -22,7 +22,8 @@ export type Capability =
   | "shell"
   | "read_only_session"
   | "cancel"
-  | "ssh_tunnel";
+  | "ssh_tunnel"
+  | "database_admin";
 
 export interface EngineInfo {
   id: Engine;
@@ -34,7 +35,10 @@ export interface EngineSpec {
   id: Engine;
   category: EngineCategory;
   label: string;
+  /** 0 en los motores de archivo, que no tienen puerto. */
   defaultPort: number;
+  /** La conexión es un archivo (sin host, puerto, usuario, contraseña, TLS ni túnel): el formulario pide la ruta. */
+  fileBased?: boolean;
   defaultDatabase: string;
   defaultUser: string;
   /** Ejemplo de cadena de conexión para el campo de pegar. */
@@ -65,6 +69,16 @@ export const ENGINES: EngineSpec[] = [
     defaultDatabase: "",
     defaultUser: "",
     uriExample: "mongodb://usuario:clave@host:27017/base",
+  },
+  {
+    id: "sqlite",
+    category: "relational",
+    label: "SQLite",
+    fileBased: true,
+    defaultPort: 0,
+    defaultDatabase: "",
+    defaultUser: "",
+    uriExample: "",
   },
 ];
 

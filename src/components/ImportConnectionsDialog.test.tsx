@@ -34,6 +34,7 @@ const profile = (name: string, over: Partial<ConnectionProfile> = {}): Connectio
   ssh: { enabled: false, host: "", port: 22, user: "", keyPath: null, useAgent: false, agentIdentity: null, fingerprint: null, secret: "", hasSecret: false, clearSecret: false, jumps: [] },
   engine: "postgres",
   mongo: { extraHosts: "", authSource: null, replicaSet: null, directConnection: false },
+  sqlite: { path: "" },
   ...over,
 });
 

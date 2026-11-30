@@ -27,6 +27,7 @@ let boolColumn = false;
 let reconnectFails = false;
 let createError: string | null = null;
 let testConnectionError: ((profile: Record<string, unknown>) => string | null) | null = null;
+let pickedSqlite: string | null = null;
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 
 const structureOf = (table: string) => ({
@@ -118,7 +119,14 @@ vi.mock("@tauri-apps/api/core", () => ({
             capabilities: ["sql", "schemas", "row_editing", "schema_tools", "operations", "explain", "indexes", "import", "export", "read_only_session", "cancel", "ssh_tunnel"],
           },
           { id: "mongodb", category: "document", capabilities: ["explain", "indexes", "import", "export", "shell"] },
+          {
+            id: "sqlite",
+            category: "relational",
+            capabilities: ["sql", "row_editing", "import", "export", "read_only_session", "cancel"],
+          },
         ];
+      case "pick_sqlite_file":
+        return pickedSqlite;
       case "list_profiles": {
         if (profilesCleared) return [];
         const list: unknown[] = [{ ...profile, production: productionProfile, hasPassword: true, caCertPath: null }];
@@ -133,6 +141,7 @@ vi.mock("@tauri-apps/api/core", () => ({
             engine: "mongodb",
             production: productionMongo,
             mongo: { extraHosts: "", authSource: null, replicaSet: null, directConnection: false },
+            sqlite: { path: "" },
             hasPassword: true,
             caCertPath: null,
           });
@@ -296,7 +305,8 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "test_connection": {
         const failure = testConnectionError?.(args.profile as Record<string, unknown>);
         if (failure) throw failure;
-        return args.profile && (args.profile as { engine?: string }).engine === "mongodb" ? "MongoDB 8.0.3" : "PostgreSQL 16";
+        const engine = (args.profile as { engine?: string } | undefined)?.engine;
+        return engine === "mongodb" ? "MongoDB 8.0.3" : engine === "sqlite" ? "SQLite 3.50.0" : "PostgreSQL 16";
       }
       case "reset_app_data":
         if (args.confirm !== "BORRAR") throw "confirmación incorrecta";
@@ -358,6 +368,7 @@ beforeEach(() => {
   reconnectFails = false;
   createError = null;
   testConnectionError = null;
+  pickedSqlite = null;
   localStorage.removeItem("hyrax-recent");
   calls.length = 0;
   failDatabases = false;
@@ -1980,6 +1991,68 @@ describe("conexión por motor", () => {
       clipboardData: { getData: () => "mongodb://h/db" },
     });
     expect(await screen.findByText(/es de PostgreSQL; la cadena es de otro motor/)).toBeTruthy();
+  });
+});
+
+describe("conexión SQLite", () => {
+  const WIN_PATH = String.raw`C:\datos\ventas.db`;
+  const openSqliteForm = async (user: ReturnType<typeof userEvent.setup>) => {
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(screen.getByTitle("Nueva conexión"));
+    const engines = await screen.findByRole("radiogroup", { name: "Motor" });
+    await user.click(within(engines).getByRole("radio", { name: "SQLite" }));
+  };
+
+  it("pide el archivo en vez de host, usuario y túnel, y solo guarda la ruta", async () => {
+    const user = userEvent.setup();
+    pickedSqlite = WIN_PATH;
+    await openSqliteForm(user);
+
+    for (const label of ["Host", "Puerto", "Base de datos", "Usuario", "Contraseña", "SSL"]) {
+      expect(screen.queryByLabelText(label), label).toBeNull();
+    }
+    expect(screen.queryByLabelText(/Cadena de conexión/)).toBeNull();
+    expect(screen.queryByLabelText(/Conectar por un túnel SSH/)).toBeNull();
+    const test = screen.getByText("Probar") as HTMLButtonElement;
+    expect(test.disabled).toBe(true);
+
+    await user.click(screen.getByText("Elegir…"));
+    const path = screen.getByLabelText("Archivo de la base de datos") as HTMLInputElement;
+    await waitFor(() => expect(path.value).toBe(WIN_PATH));
+    // El nombre sugerido es el del archivo, también con rutas de Windows.
+    expect(screen.getByPlaceholderText("ventas.db")).toBeTruthy();
+
+    await user.click(test);
+    expect(await screen.findByText("SQLite 3.50.0")).toBeTruthy();
+    const tested = calls.filter((c) => c.cmd === "test_connection").pop()?.args.profile as Record<string, unknown>;
+    expect(tested).toMatchObject({ engine: "sqlite", sqlite: { path: WIN_PATH }, readOnly: true });
+
+    await user.click(screen.getByText("Guardar"));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "save_profile")).toBe(true));
+    const saved = calls.filter((c) => c.cmd === "save_profile").pop()?.args.profile as Record<string, unknown>;
+    expect(saved).toMatchObject({ engine: "sqlite", name: "ventas.db", sqlite: { path: WIN_PATH } });
+  });
+
+  it("cancelar el selector deja la ruta como estaba, y se puede escribir a mano", async () => {
+    const user = userEvent.setup();
+    pickedSqlite = null;
+    await openSqliteForm(user);
+    await user.type(screen.getByLabelText("Archivo de la base de datos"), "/home/ana/app.sqlite");
+    await user.click(screen.getByText("Elegir…"));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "pick_sqlite_file")).toBe(true));
+    expect((screen.getByLabelText("Archivo de la base de datos") as HTMLInputElement).value).toBe("/home/ana/app.sqlite");
+    expect((screen.getByText("Probar") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("volver a PostgreSQL restablece el formulario de servidor", async () => {
+    const user = userEvent.setup();
+    await openSqliteForm(user);
+    await user.type(screen.getByLabelText("Archivo de la base de datos"), "/tmp/a.db");
+    await user.click(within(screen.getByRole("radiogroup", { name: "Motor" })).getByRole("radio", { name: "PostgreSQL" }));
+    expect(screen.getByLabelText("Host")).toBeTruthy();
+    expect(screen.queryByLabelText("Archivo de la base de datos")).toBeNull();
+    expect((screen.getByLabelText("Puerto") as HTMLInputElement).value).toBe("5432");
   });
 });
 
