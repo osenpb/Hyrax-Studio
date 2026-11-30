@@ -12,7 +12,8 @@ use crate::edit::{ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
 use crate::relational::{Operations, RelationalEngine, TableRef};
 use crate::scripts;
-use crate::sessions::Sessions;
+use crate::sessions::{self, Sessions};
+use crate::sqlite::{self, SqliteSession};
 use crate::tablecmp;
 use crate::{db, dropping, profiles, schema, secrets, tunnel};
 
@@ -99,8 +100,17 @@ async fn session(state: &State<'_, Sessions>, id: &str) -> Result<Arc<Session>, 
     Ok(session)
 }
 
+/// La sesión de SQLite de una clave (`id` de la conexión, o `id::archivo`), si esa conexión es de SQLite.
+fn sqlite_session(state: &State<'_, Sessions>, key: &str) -> Option<Arc<SqliteSession>> {
+    state.get::<SqliteSession>(sessions::split_key(key).map_or(key, |(id, _)| id))
+}
+
 /// La sesión de una base vista como motor relacional: las pantallas relacionales no necesitan saber cuál es.
 async fn relational(state: &State<'_, Sessions>, id: &str) -> Result<Arc<dyn RelationalEngine>, String> {
+    if let Some(sqlite) = sqlite_session(state, id) {
+        sqlite.enforce_write_window().await;
+        return Ok(sqlite);
+    }
     let session: Arc<dyn RelationalEngine> = session(state, id).await?;
     Ok(session)
 }
@@ -198,6 +208,9 @@ pub fn save_profile(app: AppHandle, profile: ConnectionProfile) -> Result<(), St
     let mut profile = profile;
     if !profile.password.is_empty() {
         secrets::set(&profile.id, &profile.password)?;
+    }
+    if profile.engine == Engine::Sqlite {
+        sqlite::normalize(&mut profile);
     }
     profile.password.clear();
     profile.has_password = false;
@@ -531,6 +544,9 @@ pub async fn test_connection(profile: ConnectionProfile) -> Result<String, Strin
     if profile.engine == Engine::Mongodb {
         return mongo::test(&profile).await;
     }
+    if profile.engine == Engine::Sqlite {
+        return sqlite::test(profile).await;
+    }
     let session = db::connect(&profile).await?;
     db::server_version(&session.client).await
 }
@@ -545,6 +561,13 @@ pub async fn connect_profile(
     let mut profile = profiles::find(&config_dir(&app)?, &id)?;
     if profile.engine == Engine::Mongodb {
         return Err("El explorador de MongoDB llega en la fase M1. Por ahora puedes crear la conexión y probarla.".to_string());
+    }
+    if profile.engine == Engine::Sqlite {
+        // Un archivo es una sola base: da igual el nombre que pida la interfaz, se abre el archivo del perfil.
+        let (session, version) = sqlite::open(profile).await?;
+        let read_only = session.is_read_only();
+        state.insert(&id, Arc::new(session));
+        return Ok(ConnectInfo { version, read_only });
     }
     load_secrets(&mut profile)?;
     profile.database = database.clone();
@@ -566,6 +589,22 @@ pub async fn reconnect_profile(
 ) -> Result<ReconnectResult, String> {
     let databases: Vec<String> = state.pg_of(&id).into_iter().map(|(database, _)| database).collect();
     let mut result = ReconnectResult { reconnected: Vec::new(), failed: Vec::new() };
+    if let Some(open) = state.get::<SqliteSession>(&id) {
+        let database = RelationalEngine::database_name(open.as_ref()).to_string();
+        let profile = profiles::find(&config_dir(&app)?, &id)?;
+        match sqlite::open(profile).await {
+            Ok((session, version)) => {
+                let read_only = session.is_read_only();
+                state.insert(&id, Arc::new(session));
+                result.reconnected.push(ReconnectedSession {
+                    key: format!("{id}::{database}"),
+                    info: ConnectInfo { version, read_only },
+                });
+            }
+            Err(error) => result.failed.push(ReconnectFailure { database, error }),
+        }
+        return Ok(result);
+    }
     if databases.is_empty() {
         return Ok(result);
     }
@@ -596,6 +635,8 @@ pub async fn reconnect_profile(
 #[tauri::command]
 pub async fn disconnect(state: State<'_, Sessions>, id: String) -> Result<(), String> {
     drop(state.pg_remove(&id));
+    // Un archivo SQLite se cierra entero: la clave es `id::archivo` y no hay más sesiones de esa conexión.
+    state.remove_typed::<SqliteSession>(sessions::split_key(&id).map_or(id.as_str(), |(profile, _)| profile));
     Ok(())
 }
 
@@ -765,6 +806,10 @@ pub async fn search_database_relations(
     id: String,
     database: String,
 ) -> Result<Vec<ObjectRef>, String> {
+    if let Some(sqlite) = state.get::<SqliteSession>(&id) {
+        let objects = RelationalEngine::search_objects(sqlite.as_ref()).await?;
+        return Ok(objects.into_iter().filter(|o| o.kind == "table" || o.kind == "view").collect());
+    }
     let open = state.pg(&format!("{id}::{database}"));
     if let Some(session) = open.filter(|s| !s.client.is_closed()) {
         let _gate = session.gate.read().await;
