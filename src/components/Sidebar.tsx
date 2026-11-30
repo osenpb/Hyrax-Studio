@@ -143,6 +143,8 @@ interface Props {
   onKvConnect: (profileId: string) => Promise<boolean>;
   onOpenKey: (profileId: string, db: number, key: string, hex?: string | null) => void;
   onOpenKvConsole: (profileId: string, db?: number) => void;
+  /** Cambia cuando el conjunto de claves de Redis cambió desde una pestaña. */
+  kvRefresh?: number;
   onOpenCollection: (profileId: string, database: string, collection: string, kind: "collection" | "view" | "timeseries") => void;
   /** Abre un shell de MongoDB (en la base indicada, o en la de la conexión). */
   onOpenShell: (profileId: string, database?: string) => void;
@@ -743,6 +745,7 @@ export default function Sidebar(props: Props) {
                 onDelete={props.onDelete}
                 onOpenKey={props.onOpenKey}
                 onOpenConsole={props.onOpenKvConsole}
+                refreshN={props.kvRefresh}
                 openRequestN={props.openRequest?.id === profile.id ? props.openRequest.n : undefined}
               />
             );

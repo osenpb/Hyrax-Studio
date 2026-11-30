@@ -25,6 +25,8 @@ interface Props {
   onRenamed?: (newKey: string) => void;
   /** Abrir otra clave (la copia que se acaba de hacer). */
   onOpenKey?: (key: string) => void;
+  /** Cambió el conjunto de claves (se eliminó, renombró o duplicó una): el árbol debe volver a leerse. */
+  onChanged?: () => void;
 }
 
 const PAGE = 100;
@@ -160,6 +162,7 @@ export default function RedisKeyTab(props: Props) {
       onSubmit: async (v) => {
         if (props.production && v.confirm !== keyName) throw new Error(t("El nombre no coincide."));
         await api.kvApply(profileId, db, ref, { op: "delete" });
+        props.onChanged?.();
         props.onDeleted?.();
       },
     });
@@ -174,6 +177,7 @@ export default function RedisKeyTab(props: Props) {
       submit: t("Renombrar"),
       onSubmit: async (v) => {
         const done = await api.kvApply(profileId, db, ref, { op: "rename", to: v.to, overwrite: v.overwrite === "true" });
+        props.onChanged?.();
         props.onRenamed?.(done.id ?? v.to);
       },
     });
@@ -189,6 +193,7 @@ export default function RedisKeyTab(props: Props) {
       submit: t("Duplicar"),
       onSubmit: async (v) => {
         const done = await api.kvApply(profileId, db, ref, { op: "copy", to: v.to, overwrite: v.overwrite === "true" });
+        props.onChanged?.();
         props.onOpenKey?.(done.id ?? v.to);
       },
     });

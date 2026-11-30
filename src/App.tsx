@@ -137,6 +137,7 @@ export default function App() {
   const kvTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const [kvConnected, setKvConnected] = useState<Record<string, KvConnectInfo>>({});
   const kvCounter = useRef(0);
+  const [kvRefresh, setKvRefresh] = useState(0);
   const [openRequest, setOpenRequest] = useState<{ id: string; n: number } | null>(null);
   const [toDelete, setToDelete] = useState<ConnectionProfile | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
@@ -1001,6 +1002,7 @@ export default function App() {
         onKvConnect={connectKv}
         onOpenKey={openKey}
         onOpenKvConsole={openKvConsole}
+        kvRefresh={kvRefresh}
         onOpenCollection={openCollection}
         onOpenShell={openShell}
         onEdit={(profile) => setDialog({ profile })}
@@ -1204,6 +1206,7 @@ export default function App() {
                     openKey(t.connId, t.kvDb!, newKey);
                   }}
                   onOpenKey={(key) => openKey(t.connId, t.kvDb!, key)}
+                  onChanged={() => setKvRefresh((n) => n + 1)}
                 />
               ) : t.kind === "kvconsole" ? (
                 <RedisConsoleTab

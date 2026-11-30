@@ -21,6 +21,8 @@ interface Props {
   onOpenConsole: (profileId: string, db?: number) => void;
   /** La pantalla de inicio pide abrir esta conexión (n cambia en cada petición). */
   openRequestN?: number;
+  /** Cambia cuando el conjunto de claves cambió desde fuera (renombrar, duplicar, eliminar): se vuelve a leer lo abierto. */
+  refreshN?: number;
 }
 
 /** Cuántas claves se piden por viaje y cuántas se buscan como mínimo antes de dejar de insistir. */
@@ -162,6 +164,18 @@ export default function RedisNode(props: Props) {
       setListings({});
     }
   }, [connected]);
+
+  // Una clave se renombró, duplicó o eliminó desde su pestaña: se vuelven a leer las bases y las listas abiertas.
+  const lastRefresh = useRef<number | undefined>(props.refreshN);
+  useEffect(() => {
+    if (props.refreshN === lastRefresh.current) return;
+    lastRefresh.current = props.refreshN;
+    if (!connected) return;
+    void loadDatabases();
+    for (const db of openDbs) void loadKeys(db, true, listings[db]?.pattern ?? "", listings[db]?.kind ?? "");
+    // Solo debe reaccionar a un cambio de refreshN.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.refreshN]);
 
   // La pantalla de inicio pide abrir la conexión: solo reacciona a una petición nueva.
   const lastRequest = useRef<number | undefined>(props.openRequestN);

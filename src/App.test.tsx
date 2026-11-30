@@ -2178,6 +2178,7 @@ describe("Redis", () => {
     await screen.findByText("hola");
     await enableWriting(user);
 
+    const scansBefore = calls.filter((c) => c.cmd === "kv_scan").length;
     await user.click(screen.getByRole("button", { name: /Renombrar/ }));
     let dialog = await screen.findByRole("dialog", { name: "Renombrar la clave" });
     const input = within(dialog).getByLabelText("Nombre nuevo");
@@ -2186,6 +2187,8 @@ describe("Redis", () => {
     await user.click(within(dialog).getByRole("button", { name: "Renombrar" }));
     await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_apply").pop()?.args.mutation).toEqual({ op: "rename", to: "saludo", overwrite: false }));
     await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_value").pop()?.args.key).toBe("saludo"));
+    // El árbol vuelve a leer las claves: ya no debe seguir mostrando el nombre viejo.
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_scan").length).toBeGreaterThan(scansBefore));
 
     await user.click(screen.getByRole("button", { name: /Duplicar/ }));
     dialog = await screen.findByRole("dialog", { name: "Duplicar la clave" });
