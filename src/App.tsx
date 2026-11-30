@@ -15,7 +15,7 @@ import {
   type ResultSet,
   type SessionInfo,
 } from "./api";
-import { categoryOf, loadEngineCatalog } from "./engines";
+import { type Capability, categoryOf, engineCan, loadEngineCatalog } from "./engines";
 import Sidebar from "./components/Sidebar";
 import ConnectionDialog from "./components/ConnectionDialog";
 import TableTab from "./components/TableTab";
@@ -505,6 +505,7 @@ export default function App() {
   };
 
   const sqlTarget = selectedConn && selectedConn in connected ? selectedConn : (Object.keys(connected)[0] ?? null);
+  const engineOfSession = (session: string) => profiles.find((p) => p.id === profileOfSession(session))?.engine;
 
   // Conexión de MongoDB para el shell: la de la pestaña activa, la seleccionada o la primera abierta.
   const mongoIds = Object.keys(mongoConnected);
@@ -845,7 +846,19 @@ export default function App() {
         run: () => setResetOpen(true),
       },
     ];
-    return list;
+    // Lo que el motor de la conexión no sabe hacer no se ofrece (sin conexión se muestra, desactivado).
+    const needs: Record<string, Capability> = {
+      "schema-compare": "schema_tools",
+      review: "schema_tools",
+      "er-schema": "schema_tools",
+      "er-table": "schema_tools",
+      ops: "operations",
+    };
+    return list.filter((c) => {
+      const capability = needs[c.key];
+      const session = c.key === "er-table" ? (activeTabInfo?.kind === "table" ? activeTabInfo.connId : null) : sqlTarget;
+      return !capability || !session || engineCan(engineOfSession(session), capability);
+    });
   }, [sqlTarget, mongoTarget, pins.length, activeTabInfo, profiles, tabs, lang]);
 
   const searchCommands = useCallback(
@@ -1084,6 +1097,7 @@ export default function App() {
                   connName={nameOf(t.connId)}
                   readOnly={connected[t.connId]?.readOnly ?? true}
                   production={isProduction(t.connId)}
+                  canExplain={engineCan(engineOfSession(t.connId), "explain")}
                   initialSql={t.initialSql}
                   onSetReadOnly={(enabled, confirm) => changeReadOnly(t.connId, enabled, confirm)}
                   onTitle={(title) => renameTab(t.id, title)}

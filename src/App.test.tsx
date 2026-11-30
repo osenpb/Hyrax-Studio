@@ -18,6 +18,7 @@ let importError: string | null = null;
 let dropError: string | null = null;
 let profilesCleared = false;
 let withMongoProfile = false;
+let withSqliteProfile = false;
 let productionMongo = false;
 let extraTable = false;
 let mongoConnectError = "";
@@ -116,7 +117,7 @@ vi.mock("@tauri-apps/api/core", () => ({
           {
             id: "postgres",
             category: "relational",
-            capabilities: ["sql", "schemas", "row_editing", "schema_tools", "operations", "explain", "indexes", "import", "export", "read_only_session", "cancel", "ssh_tunnel"],
+            capabilities: ["sql", "schemas", "row_editing", "schema_tools", "operations", "explain", "indexes", "import", "export", "read_only_session", "cancel", "ssh_tunnel", "database_admin"],
           },
           { id: "mongodb", category: "document", capabilities: ["explain", "indexes", "import", "export", "shell"] },
           {
@@ -144,6 +145,21 @@ vi.mock("@tauri-apps/api/core", () => ({
             sqlite: { path: "" },
             hasPassword: true,
             caCertPath: null,
+          });
+        }
+        if (withSqliteProfile) {
+          list.push({
+            ...profile,
+            id: "sq1",
+            name: "ventas_lite",
+            host: "",
+            port: 0,
+            database: "ventas.db",
+            user: "",
+            engine: "sqlite",
+            hasPassword: false,
+            caCertPath: null,
+            sqlite: { path: "/datos/ventas.db" },
           });
         }
         return list;
@@ -186,7 +202,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "mongo_count":
         return 2;
       case "connect_profile":
-        return { version: "PostgreSQL 16", readOnly: readOnlyState };
+        return { version: args.id === "sq1" ? "SQLite 3.50.0" : "PostgreSQL 16", readOnly: readOnlyState };
       case "reconnect_profile":
         return reconnectFails
           ? { reconnected: [], failed: [{ database: "erp_db", error: "connection refused" }] }
@@ -252,14 +268,17 @@ vi.mock("@tauri-apps/api/core", () => ({
         };
       }
       case "list_databases":
+        if (String(args.id).startsWith("sq1")) return ["ventas.db"];
         if (failDatabases) throw "permiso denegado para pg_database";
         return ["erp_db", "postgres"];
       case "list_schemas":
+        if (String(args.id).startsWith("sq1")) return [{ name: "main", isSystem: false }];
         return [
           { name: "public", isSystem: false },
           { name: "information_schema", isSystem: true },
         ];
       case "list_relations":
+        if (args.id === "sq1::ventas.db") return [{ name: "pedidos", kind: "table" }, { name: "pedidos_altos", kind: "view" }];
         return args.id === "p1::erp_db"
           ? [{ name: "orders", kind: "table" }, ...(extraTable ? [{ name: "customers", kind: "table" }] : [])]
           : [];
@@ -359,6 +378,7 @@ Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
 beforeEach(() => {
   profilesCleared = false;
   withMongoProfile = false;
+  withSqliteProfile = false;
   productionMongo = false;
   extraTable = false;
   mongoConnectError = "";
@@ -1991,6 +2011,89 @@ describe("conexión por motor", () => {
       clipboardData: { getData: () => "mongodb://h/db" },
     });
     expect(await screen.findByText(/es de PostgreSQL; la cadena es de otro motor/)).toBeTruthy();
+  });
+});
+
+describe("SQLite en la barra lateral y el editor", () => {
+  const connectSqlite = async (user: ReturnType<typeof userEvent.setup>) => {
+    withSqliteProfile = true;
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /Conectar con ventas_lite/ }));
+    await inSidebar().findByText("ventas.db");
+  };
+  const itemsOf = async () => (await screen.findAllByRole("menuitem")).map((i) => i.textContent ?? "");
+
+  it("conecta con el archivo del perfil y muestra su base y su versión", async () => {
+    const user = userEvent.setup();
+    await connectSqlite(user);
+    const connect = calls.filter((c) => c.cmd === "connect_profile").pop()?.args;
+    expect(connect).toMatchObject({ id: "sq1", database: "ventas.db" });
+    expect(inSidebar().getByTitle("SQLite 3.50.0")).toBeTruthy();
+    expect(inSidebar().getByTitle("/datos/ventas.db")).toBeTruthy();
+  });
+
+  it("los menús no ofrecen operaciones, diagrama ER, comparar, revisar ni crear o eliminar bases", async () => {
+    const user = userEvent.setup();
+    await connectSqlite(user);
+
+    fireEvent.contextMenu(inSidebar().getByText("ventas_lite"));
+    let items = await itemsOf();
+    expect(items.some((i) => /Nuevo editor SQL/.test(i))).toBe(true);
+    for (const hidden of [/Operaciones/, /Crear base de datos/]) expect(items.some((i) => hidden.test(i)), String(hidden)).toBe(false);
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    fireEvent.contextMenu(inSidebar().getByText("ventas.db"));
+    items = await itemsOf();
+    expect(items.some((i) => /Nuevo editor SQL/.test(i))).toBe(true);
+    for (const hidden of [/Operaciones/, /Revisar diseño/, /Crear base de datos/, /Eliminar base de datos/]) {
+      expect(items.some((i) => hidden.test(i)), String(hidden)).toBe(false);
+    }
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await user.click(inSidebar().getByText("main"));
+    fireEvent.contextMenu(inSidebar().getByText("main"));
+    items = await itemsOf();
+    expect(items.some((i) => /Refrescar schema/.test(i))).toBe(true);
+    for (const hidden of [/Diagrama ER/, /Comparar/, /Revisar diseño/]) expect(items.some((i) => hidden.test(i)), String(hidden)).toBe(false);
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    fireEvent.contextMenu(await inSidebar().findByText("pedidos"));
+    items = await itemsOf();
+    expect(items.some((i) => /Abrir datos/.test(i)) && items.some((i) => /Ver DDL/.test(i))).toBe(true);
+    for (const hidden of [/Diagrama ER/, /Comparar con otra tabla/]) expect(items.some((i) => hidden.test(i)), String(hidden)).toBe(false);
+  });
+
+  it("el editor SQL no ofrece Explicar ni Analizar y la paleta no ofrece las herramientas que faltan", async () => {
+    const user = userEvent.setup();
+    await connectSqlite(user);
+    await user.click(screen.getAllByTitle("Nuevo editor SQL")[0]);
+    expect(await screen.findByText("Ejecutar todo")).toBeTruthy();
+    expect(screen.queryByText("Explicar")).toBeNull();
+    expect(screen.queryByText("Analizar")).toBeNull();
+
+    await user.keyboard("{Control>}{Shift>}a{/Shift}{/Control}");
+    const box = await screen.findByRole("textbox", { name: "Comandos" });
+    await user.type(box, "diagrama");
+    expect(screen.queryByText(/Diagrama ER del schema/)).toBeNull();
+    await user.clear(box);
+    await user.type(box, "operaciones");
+    expect(screen.queryByText(/Abrir operaciones/)).toBeNull();
+    await user.clear(box);
+    await user.type(box, "revisión");
+    expect(screen.queryByText("Revisión de diseño")).toBeNull();
+  });
+
+  it("PostgreSQL sigue ofreciendo todo eso", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
+    await inSidebar().findByText("erp_db");
+    fireEvent.contextMenu(inSidebar().getByText("dev_erp"));
+    const items = await itemsOf();
+    expect(items.some((i) => /Operaciones/.test(i)) && items.some((i) => /Crear base de datos/.test(i))).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await user.click(screen.getAllByTitle("Nuevo editor SQL")[0]);
+    expect(await screen.findByText("Explicar")).toBeTruthy();
   });
 });
 

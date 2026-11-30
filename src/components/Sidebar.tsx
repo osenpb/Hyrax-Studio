@@ -22,7 +22,7 @@ import CreateDatabaseDialog, { type CreateDatabaseRequest } from "./CreateDataba
 import { copyText } from "../clipboard";
 import { t } from "../i18n";
 import { databaseOfSession, type Engine } from "../api";
-import { CATEGORIES, categoryOf, ENGINES, engineSpec, type EngineCategory } from "../engines";
+import { CATEGORIES, categoryOf, type Capability, engineCan, ENGINES, engineSpec, type EngineCategory } from "../engines";
 
 /**
  * Las conexiones se agrupan por categoría y, dentro de ella, por motor. Solo se recuerdan el orden de las
@@ -160,6 +160,9 @@ const key = (...parts: string[]) => JSON.stringify(parts);
 
 export default function Sidebar(props: Props) {
   const { profiles, connected, selectedConn } = props;
+  /** ¿El motor de esta sesión (o de este perfil) sabe hacerlo? Las funciones que no existan se ocultan, no fallan. */
+  const can = (sessionOrProfile: string, capability: Capability) =>
+    engineCan(profiles.find((p) => p.id === profileOfSession(sessionOrProfile))?.engine, capability);
   const [cache, setCache] = useState<Record<string, ConnCache>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
@@ -513,15 +516,21 @@ export default function Sidebar(props: Props) {
           onClick={() => clickSchema(id, schema.name)}
           onContextMenu={(e) =>
             openMenu(e, [
-              { key: "er", label: t("Diagrama ER del schema"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema.name) },
-              { key: "compare", label: t("Comparar con otro schema…"), icon: <Icon name="compare" size={13} />, onClick: () => props.onCompareSchema(id, schema.name) },
-              { key: "review", label: t("Revisar diseño del schema"), icon: <Icon name="alert" size={13} />, onClick: () => props.onOpenReview(id, schema.name) },
+              ...(can(id, "schema_tools")
+                ? [
+                    { key: "er", label: t("Diagrama ER del schema"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema.name) },
+                    { key: "compare", label: t("Comparar con otro schema…"), icon: <Icon name="compare" size={13} />, onClick: () => props.onCompareSchema(id, schema.name) },
+                    { key: "review", label: t("Revisar diseño del schema"), icon: <Icon name="alert" size={13} />, onClick: () => props.onOpenReview(id, schema.name) },
+                  ]
+                : []),
               { key: "reload", label: t("Refrescar schema"), icon: <Icon name="refresh" size={13} />, onClick: () => loadRelations(id, schema.name) },
             ])
           }
           actions={
             <>
-              <ActionButton title={t("Diagrama ER del schema")} icon="foreign" onClick={() => props.onOpenDiagram(id, schema.name)} />
+              {can(id, "schema_tools") && (
+                <ActionButton title={t("Diagrama ER del schema")} icon="foreign" onClick={() => props.onOpenDiagram(id, schema.name)} />
+              )}
               <ActionButton title={t("Refrescar schema")} icon="refresh" onClick={() => loadRelations(id, schema.name)} />
             </>
           }
@@ -573,10 +582,10 @@ export default function Sidebar(props: Props) {
             openMenu(e, [
               { key: "open", label: t("Abrir datos"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenTable(id, schema, rel.name) },
               { key: "ddl", label: t("Ver DDL"), icon: <Icon name="code" size={13} />, onClick: () => props.onOpenDdl(id, schema, rel.name, rel.kind) },
-              ...(rel.kind === "table"
+              ...(rel.kind === "table" && can(id, "schema_tools")
                 ? [{ key: "er", label: t("Diagrama ER de esta tabla"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema, rel.name) }]
                 : []),
-              ...(rel.kind === "table" || rel.kind === "view" || rel.kind === "matview"
+              ...((rel.kind === "table" || rel.kind === "view" || rel.kind === "matview") && can(id, "schema_tools")
                 ? [{ key: "cmp", label: t("Comparar con otra tabla…"), icon: <Icon name="compare" size={13} />, onClick: () => props.onCompareTable(id, schema, rel.name) }]
                 : []),
               {
@@ -736,15 +745,19 @@ export default function Sidebar(props: Props) {
                 tag={profile.production ? { text: "PROD", tone: "danger" } : undefined}
                 expandable={isConnected}
                 expanded={open}
-                title={`${profile.host}:${profile.port}`}
+                title={engineSpec(profile.engine).fileBased ? profile.sqlite?.path : `${profile.host}:${profile.port}`}
                 onClick={() => clickConnection(profile)}
                 onContextMenu={
                   isConnected
                     ? (e) =>
                         openMenu(e, [
                           { key: "sql", label: t("Nuevo editor SQL"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenSql(sqlSession) },
-                          { key: "ops", label: t("Operaciones…"), icon: <Icon name="settings" size={13} />, onClick: () => props.onOpenOps(sqlSession) },
-                          { key: "create", label: t("Crear base de datos…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreating(profile) },
+                          ...(can(id, "operations")
+                            ? [{ key: "ops", label: t("Operaciones…"), icon: <Icon name="settings" size={13} />, onClick: () => props.onOpenOps(sqlSession) }]
+                            : []),
+                          ...(can(id, "database_admin")
+                            ? [{ key: "create", label: t("Crear base de datos…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreating(profile) }]
+                            : []),
                           { key: "sep", label: "", separator: true },
                           {
                             key: "reload",
@@ -818,21 +831,29 @@ export default function Sidebar(props: Props) {
                             ...(info
                               ? [
                                   { key: "sql", label: t("Nuevo editor SQL"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenSql(session) },
-                                  { key: "ops", label: t("Operaciones…"), icon: <Icon name="settings" size={13} />, onClick: () => props.onOpenOps(session) },
-                                  { key: "review", label: t("Revisar diseño de la base"), icon: <Icon name="alert" size={13} />, onClick: () => props.onOpenReview(session, null) },
+                                  ...(can(id, "operations")
+                                    ? [{ key: "ops", label: t("Operaciones…"), icon: <Icon name="settings" size={13} />, onClick: () => props.onOpenOps(session) }]
+                                    : []),
+                                  ...(can(id, "schema_tools")
+                                    ? [{ key: "review", label: t("Revisar diseño de la base"), icon: <Icon name="alert" size={13} />, onClick: () => props.onOpenReview(session, null) }]
+                                    : []),
                                   { key: "reload", label: t("Recargar schemas"), icon: <Icon name="refresh" size={13} />, onClick: () => void loadSchemas(session) },
                                 ]
                               : []),
                             { key: "copy", label: t("Copiar nombre"), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(database) },
-                            { key: "create", label: t("Crear base de datos…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreating(profile) },
-                            { key: "sep", label: "", separator: true },
-                            {
-                              key: "drop",
-                              label: t("Eliminar base de datos…"),
-                              icon: <Icon name="trash" size={13} />,
-                              danger: true,
-                              onClick: () => setDrop({ type: "database", profile, database }),
-                            },
+                            ...(can(id, "database_admin")
+                              ? [
+                                  { key: "create", label: t("Crear base de datos…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreating(profile) },
+                                  { key: "sep", label: "", separator: true },
+                                  {
+                                    key: "drop",
+                                    label: t("Eliminar base de datos…"),
+                                    icon: <Icon name="trash" size={13} />,
+                                    danger: true,
+                                    onClick: () => setDrop({ type: "database", profile, database }),
+                                  },
+                                ]
+                              : []),
                           ])
                         }
                         actions={

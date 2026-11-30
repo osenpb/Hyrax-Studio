@@ -36,6 +36,8 @@ interface Props {
   connName: string;
   readOnly: boolean;
   production: boolean;
+  /** El motor sabe mostrar el plan de ejecución; por omisión sí. */
+  canExplain?: boolean;
   initialSql?: string;
   onSetReadOnly: (readOnly: boolean, confirm?: string) => Promise<void>;
   onTitle: (title: string) => void;
@@ -63,6 +65,7 @@ export default function SqlTab({
   connName,
   readOnly,
   production,
+  canExplain = true,
   initialSql,
   onSetReadOnly,
   onTitle,
@@ -330,20 +333,24 @@ export default function SqlTab({
             </button>
           </>
         )}
-        <button onClick={() => void explain(false)} disabled={running} title={t("EXPLAIN: muestra el plan sin ejecutar la consulta")}>
-          {t("Explicar")}
-        </button>
-        <button
-          onClick={() => void explain(true)}
-          disabled={running || !readOnly}
-          title={
-            readOnly
-              ? t("EXPLAIN ANALYZE: ejecuta la consulta y muestra tiempos reales")
-              : t("ANALYZE ejecuta la consulta de verdad: solo disponible en modo solo lectura")
-          }
-        >
-          {t("Analizar")}
-        </button>
+        {canExplain && (
+          <>
+            <button onClick={() => void explain(false)} disabled={running} title={t("EXPLAIN: muestra el plan sin ejecutar la consulta")}>
+              {t("Explicar")}
+            </button>
+            <button
+              onClick={() => void explain(true)}
+              disabled={running || !readOnly}
+              title={
+                readOnly
+                  ? t("EXPLAIN ANALYZE: ejecuta la consulta y muestra tiempos reales")
+                  : t("ANALYZE ejecuta la consulta de verdad: solo disponible en modo solo lectura")
+              }
+            >
+              {t("Analizar")}
+            </button>
+          </>
+        )}
         <button onClick={formatCode} title={t("Formatear SQL (Mayús+Alt+F). Si hay selección, solo formatea la selección.")}>
           {t("Formatear")}
         </button>
