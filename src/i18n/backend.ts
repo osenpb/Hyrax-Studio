@@ -33,6 +33,19 @@ const RULES: [string, string][] = [
     "Para eliminar una base de datos hay que habilitar antes la escritura en este servidor (botón de modo de cualquiera de sus bases).",
     "To drop a database you must first enable writing on this server (the mode button of any of its databases).",
   ],
+  // --- agente SSH ---
+  [
+    "No se encontró un agente SSH en ejecución (ni el servicio ssh-agent de OpenSSH ni Pageant). Inicia uno y carga tu clave con ssh-add.",
+    "No running SSH agent was found (neither the OpenSSH ssh-agent service nor Pageant). Start one and load your key with ssh-add.",
+  ],
+  ["El agente SSH no respondió a la lista de identidades.", "The SSH agent did not answer the identity list."],
+  ["El agente SSH no tiene claves cargadas. Cárgala con ssh-add.", "The SSH agent has no keys loaded. Load one with ssh-add."],
+  ["El agente SSH solo tiene certificados, que Hyrax todavía no admite.", "The SSH agent only has certificates, which Hyrax does not support yet."],
+  [
+    "El agente SSH no tiene ninguna identidad con la huella o el comentario «{}».",
+    "The SSH agent has no identity with the fingerprint or comment “{1}”.",
+  ],
+  ["Error SSH al autenticar con el agente: {}", "SSH error while authenticating with the agent: {1}"],
   // --- importar conexiones ---
   ["El archivo no es un JSON válido.", "The file is not valid JSON."],
   [
@@ -245,7 +258,10 @@ const RULES: [string, string][] = [
   ["Falta el usuario del servidor SSH.", "The SSH server user is missing."],
   ["Tiempo agotado al conectar con el servidor SSH {}:{}.", "Timed out connecting to the SSH server {1}:{2}."],
   ["No se pudo conectar con el servidor SSH {}:{}: {}", "Could not connect to the SSH server {1}:{2}: {3}"],
-  ["Tiempo agotado al autenticar en el servidor SSH.", "Timed out authenticating on the SSH server."],
+  [
+    "Tiempo agotado al autenticar en el servidor SSH (si el agente pide confirmación, acéptala).",
+    "Timed out authenticating on the SSH server (if the agent asks for confirmation, accept it).",
+  ],
   ["El servidor SSH rechazó las credenciales.", "The SSH server rejected the credentials."],
   ["Tiempo agotado al pedir al servidor SSH el reenvío hacia {}:{}.", "Timed out asking the SSH server to forward to {1}:{2}."],
   [

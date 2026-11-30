@@ -9,6 +9,10 @@ export interface SshSettings {
   port: number;
   user: string;
   keyPath: string | null;
+  /** Autenticar con el agente SSH del sistema (ssh-agent de OpenSSH o Pageant): sin clave ni contraseña propias. */
+  useAgent: boolean;
+  /** Con agente: huella (`SHA256:…`) o comentario de la única identidad que se ofrece. Vacío = las del agente, con tope. */
+  agentIdentity: string | null;
   fingerprint: string | null;
   /** Frase de la clave o contraseña SSH: solo viaja al guardar o probar; se guarda en el almacén del sistema. */
   secret: string;
@@ -23,6 +27,8 @@ export const noSsh = (): SshSettings => ({
   port: 22,
   user: "",
   keyPath: null,
+  useAgent: false,
+  agentIdentity: null,
   fingerprint: null,
   secret: "",
   hasSecret: false,

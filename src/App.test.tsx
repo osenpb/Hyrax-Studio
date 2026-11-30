@@ -1978,6 +1978,41 @@ describe("conexión por motor", () => {
   });
 });
 
+describe("túnel SSH con agente", () => {
+  it("al elegir el agente se sueltan la clave y la contraseña y Probar manda useAgent con la identidad", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(screen.getByTitle("Nueva conexión"));
+    await screen.findByRole("radiogroup", { name: "Motor" });
+    await user.click(screen.getByLabelText(/Conectar por un túnel SSH/));
+    await user.type(screen.getByLabelText("Host SSH"), "bastion.example.com");
+    await user.type(screen.getByLabelText("Usuario SSH"), "deploy");
+    await user.type(screen.getByLabelText(/Clave privada/), "C:/keys/id_ed25519");
+    await user.type(screen.getByLabelText("Frase de la clave"), "FRASE-SECRETA");
+
+    await user.click(screen.getByLabelText(/Usar el agente SSH/));
+    expect(screen.queryByLabelText(/Clave privada/)).toBeNull();
+    expect(screen.queryByLabelText("Frase de la clave")).toBeNull();
+    expect(screen.queryByLabelText("Contraseña SSH")).toBeNull();
+    await user.type(screen.getByLabelText(/Identidad del agente/), "work-laptop");
+
+    await user.type(screen.getByLabelText("Host"), "db.internal");
+    await user.type(screen.getByLabelText("Base de datos"), "app");
+    await user.type(screen.getByLabelText("Usuario"), "ana");
+    await user.click(screen.getByText("Probar"));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "test_connection")).toBe(true));
+    const tested = calls.filter((c) => c.cmd === "test_connection").pop()?.args.profile as { ssh: Record<string, unknown> };
+    expect(tested.ssh).toMatchObject({ enabled: true, useAgent: true, agentIdentity: "work-laptop", keyPath: null, secret: "" });
+    expect(JSON.stringify(tested)).not.toContain("FRASE-SECRETA");
+
+    // Dejar de usar el agente olvida la identidad.
+    await user.click(screen.getByLabelText(/Usar el agente SSH/));
+    expect(screen.queryByLabelText(/Identidad del agente/)).toBeNull();
+    expect(screen.getByLabelText(/Clave privada/)).toBeTruthy();
+  });
+});
+
 describe("pantalla de inicio", () => {
   it("lista las conexiones con su motor y los botones de nueva conexión por motor", async () => {
     withMongoProfile = true;

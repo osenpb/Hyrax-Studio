@@ -17,8 +17,6 @@ function noteText(code: string): string {
       return t("Falta el usuario: el programa de origen lo guarda cifrado. Complétalo al editar la conexión.");
     case "ssl_prefer":
       return t("TLS «prefer» importado como «cifrar»: si el servidor no admite TLS, la conexión fallará.");
-    case "ssh_agent":
-      return t("Usaba ssh-agent en el programa de origen, que Hyrax todavía no admite: el túnel pide clave o contraseña.");
     case "ssh_no_user":
       return t("Falta el usuario del túnel SSH.");
     default:

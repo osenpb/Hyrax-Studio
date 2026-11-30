@@ -142,6 +142,13 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
       // Pasar de clave a contraseña (o al revés) cambia el significado del secreto guardado.
       if (key === "keyPath" && (prev.ssh.keyPath === null) !== (value === null) && !ssh.secret) ssh.clearSecret = true;
       if (key === "secret" && value) ssh.clearSecret = false;
+      // Con agente no hay clave ni contraseña propias: se sueltan (el backend también las descarta).
+      if (key === "useAgent" && value) {
+        ssh.keyPath = null;
+        ssh.secret = "";
+        if (initial?.ssh?.hasSecret) ssh.clearSecret = true;
+      }
+      if (key === "useAgent" && !value) ssh.agentIdentity = null;
       return { ...prev, ssh };
     });
   };
@@ -209,6 +216,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
               {t("Usuario SSH")}
               <input value={p.ssh.user} onChange={(e) => setSsh("user", e.target.value)} />
             </label>
+            {!p.ssh.useAgent && (
             <label className="grow">
               {p.ssh.keyPath ? t("Frase de la clave") : t("Contraseña SSH")}
               <input
@@ -230,15 +238,36 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
                 </button>
               )}
             </label>
+            )}
           </div>
-          <label>
-            {t("Clave privada (archivo, opcional; vacío = contraseña)")}
-            <input
-              value={p.ssh.keyPath ?? ""}
-              placeholder={t("~/.ssh/id_ed25519 o C:\Users\tu\.ssh\id_ed25519")}
-              onChange={(e) => setSsh("keyPath", e.target.value.trim() === "" ? null : e.target.value)}
-            />
+          <label className="check">
+            <input type="checkbox" checked={p.ssh.useAgent} onChange={(e) => setSsh("useAgent", e.target.checked)} />
+            <span>
+              <strong>{t("Usar el agente SSH (ssh-agent de OpenSSH o Pageant)")}</strong>
+              <small>{t("La clave privada se queda en el agente: Hyrax solo le pide firmar. No se guarda ninguna clave ni contraseña SSH, y el agente no se reenvía al servidor.")}</small>
+            </span>
           </label>
+          {p.ssh.useAgent ? (
+            <label>
+              {t("Identidad del agente (huella o comentario, opcional)")}
+              <input
+                value={p.ssh.agentIdentity ?? ""}
+                placeholder="SHA256:… / work-laptop"
+                spellCheck={false}
+                onChange={(e) => setSsh("agentIdentity", e.target.value.trim() === "" ? null : e.target.value)}
+              />
+              <small className="muted">{t("Recomendado: sin esto se ofrecen al servidor hasta 5 claves del agente, y cada intento fallido cuenta contra su límite.")}</small>
+            </label>
+          ) : (
+            <label>
+              {t("Clave privada (archivo, opcional; vacío = contraseña)")}
+              <input
+                value={p.ssh.keyPath ?? ""}
+                placeholder={t("~/.ssh/id_ed25519 o C:\Users\tu\.ssh\id_ed25519")}
+                onChange={(e) => setSsh("keyPath", e.target.value.trim() === "" ? null : e.target.value)}
+              />
+            </label>
+          )}
           <div className="ssh-fingerprint">
             {p.ssh.fingerprint ? (
               <>
