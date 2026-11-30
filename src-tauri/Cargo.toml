@@ -28,7 +28,8 @@ keyring = "4"
 bson = { version = "3", features = ["serde_json-1"] }
 mongodb = { version = "3", default-features = false, features = ["compat-3-3-0", "rustls-tls", "bson-3"] }
 russh = { version = "0.60", default-features = false, features = ["ring"] }
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "hooks", "limits"] }
+fallible-iterator = "0.3"
 
 [profile.release]
 codegen-units = 1

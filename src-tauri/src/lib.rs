@@ -22,6 +22,7 @@ mod scripts;
 mod tablecmp;
 mod secrets;
 mod sessions;
+mod sqlite;
 mod sqlscan;
 mod tunnel;
 mod viewkeys;

@@ -262,7 +262,7 @@ pub fn preview(plans: &[Planned]) -> Vec<String> {
     plans.iter().map(|p| format!("{};", p.display)).collect()
 }
 
-fn describe_mismatch(kind: ChangeKind, count: u64) -> String {
+pub(crate) fn describe_mismatch(kind: ChangeKind, count: u64) -> String {
     match (kind, count) {
         (ChangeKind::Update, 0) => {
             "La fila ya no existe o cambió desde que se cargó (otra persona la modificó). Actualiza la tabla y repite el cambio.".to_string()

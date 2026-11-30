@@ -184,7 +184,12 @@ pub fn check_write_unlock(production: bool, database: &str, confirm: Option<&str
 }
 
 pub fn effective_timeout(session: &Session, requested_ms: u64) -> u64 {
-    if session.production && (requested_ms == 0 || requested_ms > PROD_MAX_TIMEOUT_MS) {
+    effective_timeout_for(session.production, requested_ms)
+}
+
+/// En producción una consulta nunca corre sin límite de tiempo ni más de `PROD_MAX_TIMEOUT_MS`.
+pub fn effective_timeout_for(production: bool, requested_ms: u64) -> u64 {
+    if production && (requested_ms == 0 || requested_ms > PROD_MAX_TIMEOUT_MS) {
         PROD_MAX_TIMEOUT_MS
     } else {
         requested_ms
