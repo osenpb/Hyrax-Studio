@@ -55,12 +55,21 @@ pub fn delete(profile_id: &str) -> Result<(), String> {
     }
 }
 
+/// El almacén de credenciales de Windows no es fiable con varias pruebas leyendo y escribiendo a la vez (un `get` justo
+/// después de un `set` puede no ver el valor): las pruebas que lo usan se turnan con este cerrojo.
+#[cfg(test)]
+pub(crate) fn vault_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn password_roundtrip_through_the_os_vault() {
+        let _vault = vault_lock();
         let id = format!("hyrax-test-{}", std::process::id());
         let _ = delete(&id);
         assert_eq!(get(&id).unwrap(), None);
@@ -78,6 +87,7 @@ mod tests {
 
     #[test]
     fn legacy_pgdesk_password_is_moved_to_the_new_service_on_first_read() {
+        let _vault = vault_lock();
         let id = format!("hyrax-legacy-{}", std::process::id());
         let _ = delete(&id);
         let old = Entry::new(LEGACY_SERVICE, &id).unwrap();
@@ -93,6 +103,7 @@ mod tests {
 
     #[test]
     fn delete_legacy_removes_only_the_old_service_entry() {
+        let _vault = vault_lock();
         let id = format!("hyrax-legacy-del-{}", std::process::id());
         let _ = delete(&id);
         Entry::new(LEGACY_SERVICE, &id).unwrap().set_password("vieja").unwrap();

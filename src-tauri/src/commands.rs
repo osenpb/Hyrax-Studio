@@ -1306,6 +1306,7 @@ mod tests {
 
     #[test]
     fn jump_secrets_are_stored_apart_cleared_from_the_profile_and_stale_ones_removed() {
+        let _vault = secrets::vault_lock();
         let id = format!("hyrax-jump-test-{}", std::process::id());
         let hop = |secret: &str| SshSettings { host: "j".into(), user: "u".into(), secret: secret.into(), ..Default::default() };
         let mut ssh = SshSettings { enabled: true, jumps: vec![hop("S0"), hop("S1")], ..hop("FINAL") };
@@ -1415,6 +1416,7 @@ mod tests {
 
     #[test]
     fn reset_removes_files_and_every_stored_secret_and_nothing_comes_back() {
+        let _vault = secrets::vault_lock();
         let root = temp("reset");
         let legacy = root.join("dev.osen.pgdesk");
         let current = root.join("dev.osen.hyrax");
