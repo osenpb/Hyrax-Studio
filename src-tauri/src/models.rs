@@ -50,6 +50,14 @@ pub struct SshSettings {
     pub user: String,
     #[serde(default)]
     pub key_path: Option<String>,
+    /// Autenticar con un agente SSH (ssh-agent de OpenSSH o Pageant) en vez de clave o contraseña. La clave
+    /// privada nunca sale del agente; Hyrax solo le pide firmar.
+    #[serde(default)]
+    pub use_agent: bool,
+    /// Con agente: huella (`SHA256:…`) o comentario de la única identidad que se ofrece al servidor. Vacío =
+    /// se prueban las del agente, hasta un máximo.
+    #[serde(default)]
+    pub agent_identity: Option<String>,
     #[serde(default)]
     pub fingerprint: Option<String>,
     #[serde(default)]
@@ -73,6 +81,8 @@ impl Default for SshSettings {
             port: default_ssh_port(),
             user: String::new(),
             key_path: None,
+            use_agent: false,
+            agent_identity: None,
             fingerprint: None,
             secret: String::new(),
             has_secret: false,

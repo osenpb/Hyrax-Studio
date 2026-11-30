@@ -59,7 +59,7 @@ fn load_secrets(profile: &mut ConnectionProfile) -> Result<(), String> {
     if profile.password.is_empty() {
         profile.password = secrets::get(&profile.id)?.unwrap_or_default();
     }
-    if profile.ssh.enabled && profile.ssh.secret.is_empty() && !profile.ssh.clear_secret {
+    if profile.ssh.enabled && !profile.ssh.use_agent && profile.ssh.secret.is_empty() && !profile.ssh.clear_secret {
         profile.ssh.secret = secrets::get(&ssh_secret_key(&profile.id))?.unwrap_or_default();
     }
     Ok(())
@@ -120,6 +120,18 @@ pub fn list_profiles(app: AppHandle) -> Result<Vec<ConnectionProfile>, String> {
     Ok(list)
 }
 
+/// Con agente SSH no hay clave ni contraseña propias: no se conserva ningún secreto ni ruta de clave,
+/// y el secreto que hubiera guardado se borra.
+fn apply_agent_rules(ssh: &mut SshSettings) {
+    if ssh.use_agent {
+        ssh.key_path = None;
+        ssh.secret.clear();
+        ssh.clear_secret = true;
+    } else {
+        ssh.agent_identity = None;
+    }
+}
+
 #[tauri::command]
 pub fn save_profile(app: AppHandle, profile: ConnectionProfile) -> Result<(), String> {
     let mut profile = profile;
@@ -128,6 +140,7 @@ pub fn save_profile(app: AppHandle, profile: ConnectionProfile) -> Result<(), St
     }
     profile.password.clear();
     profile.has_password = false;
+    apply_agent_rules(&mut profile.ssh);
     // El secreto SSH solo se guarda si el túnel está activo; si se desactiva o se pide olvidarlo, se borra.
     if !profile.ssh.enabled || profile.ssh.clear_secret {
         secrets::delete(&ssh_secret_key(&profile.id))?;
@@ -1237,6 +1250,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn using_the_agent_drops_any_key_path_and_saved_secret_and_keeps_the_identity_filter() {
+        let mut ssh = SshSettings {
+            enabled: true,
+            use_agent: true,
+            key_path: Some("C:/k".into()),
+            secret: "FRASE".into(),
+            agent_identity: Some("SHA256:abc".into()),
+            ..Default::default()
+        };
+        apply_agent_rules(&mut ssh);
+        assert!(ssh.key_path.is_none() && ssh.secret.is_empty());
+        assert!(ssh.clear_secret, "pide borrar el secreto guardado");
+        assert_eq!(ssh.agent_identity.as_deref(), Some("SHA256:abc"));
+
+        // Sin agente, un filtro de identidad olvidado no se conserva.
+        let mut ssh = SshSettings { agent_identity: Some("x".into()), ..Default::default() };
+        apply_agent_rules(&mut ssh);
+        assert!(ssh.agent_identity.is_none() && !ssh.clear_secret);
     }
 
     #[test]

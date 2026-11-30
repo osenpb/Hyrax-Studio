@@ -16,7 +16,6 @@ const MAX_CONNECTIONS: usize = 500;
 /// Avisos que la interfaz traduce (códigos, no texto).
 pub const NOTE_NO_USER: &str = "no_user";
 pub const NOTE_SSL_PREFER: &str = "ssl_prefer";
-pub const NOTE_SSH_AGENT: &str = "ssh_agent";
 pub const NOTE_SSH_NO_USER: &str = "ssh_no_user";
 
 #[derive(Clone, Debug, Serialize)]
@@ -156,7 +155,7 @@ fn parse_dbeaver(root: &Value) -> Preview {
         profile.user = text(cfg, "user").to_string();
         // El tipo «prod» de DBeaver se traduce a la marca de producción, que es la más prudente.
         profile.production = text(cfg, "type").eq_ignore_ascii_case("prod");
-        let mut notes = Vec::new();
+        let notes = Vec::new();
         if let Some(handler) = cfg.get("handlers").and_then(|h| h.get("ssh_tunnel")) {
             if flag(handler, "enabled") {
                 let props = handler.get("properties").unwrap_or(&empty);
@@ -173,7 +172,7 @@ fn parse_dbeaver(root: &Value) -> Preview {
                             profile.ssh.key_path = Some(key.to_string());
                         }
                     }
-                    "AGENT" => notes.push(NOTE_SSH_AGENT.to_string()),
+                    "AGENT" => profile.ssh.use_agent = true,
                     _ => {}
                 }
             }
@@ -300,6 +299,19 @@ mod tests {
         assert_eq!(mongo.profile.port, 27018);
         assert_eq!(mongo.profile.user, "reader");
         assert!(!mongo.profile.production);
+    }
+
+    #[test]
+    fn a_dbeaver_tunnel_that_used_the_agent_imports_as_agent_without_any_key_path() {
+        let p = parsed(
+            r#"{"connections": {"c": {"provider": "postgresql", "name": "Via agente",
+              "configuration": {"host": "h", "handlers": {"ssh_tunnel": {"enabled": true, "user": "u",
+              "properties": {"host": "b", "authType": "AGENT", "keyPath": "C:/no/se/usa"}}}}}}}"#,
+        );
+        let ssh = &p.candidates[0].profile.ssh;
+        assert!(ssh.enabled && ssh.use_agent);
+        assert!(ssh.key_path.is_none());
+        assert!(p.candidates[0].notes.iter().all(|n| n != NOTE_SSH_NO_USER));
     }
 
     #[test]
