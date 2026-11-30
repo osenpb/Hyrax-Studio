@@ -7,6 +7,7 @@ use crate::connimport;
 use crate::creating;
 use crate::db::Session;
 use crate::models::*;
+use crate::kv;
 use crate::mongo;
 use crate::edit::{ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
@@ -547,6 +548,9 @@ pub async fn test_connection(profile: ConnectionProfile) -> Result<String, Strin
     if profile.engine == Engine::Sqlite {
         return sqlite::test(profile).await;
     }
+    if profile.engine == Engine::Redis {
+        return kv::test(&profile).await;
+    }
     let session = db::connect(&profile).await?;
     db::server_version(&session.client).await
 }
@@ -561,6 +565,9 @@ pub async fn connect_profile(
     let mut profile = profiles::find(&config_dir(&app)?, &id)?;
     if profile.engine == Engine::Mongodb {
         return Err("El explorador de MongoDB llega en la fase M1. Por ahora puedes crear la conexión y probarla.".to_string());
+    }
+    if profile.engine == Engine::Redis {
+        return Err("La conexión de Redis se abre con su propio explorador de claves.".to_string());
     }
     if profile.engine == Engine::Sqlite {
         // Un archivo es una sola base: da igual el nombre que pida la interfaz, se abre el archivo del perfil.
@@ -1342,6 +1349,125 @@ pub async fn run_sql_dry(
     timeout_ms: u64,
 ) -> Result<QueryOutput, String> {
     relational(&state, &id).await?.run_sql_dry(&sql, limit.clamp(1, 10000) as usize, timeout_ms).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Redis (familia clave-valor)
+// ---------------------------------------------------------------------------------------------
+
+fn kv_session(state: &State<'_, Sessions>, id: &str) -> Result<Arc<kv::KvSession>, String> {
+    state
+        .get::<kv::KvSession>(id)
+        .ok_or_else(|| "La conexión de Redis no está abierta. Vuelve a conectarte.".to_string())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KvConnectInfo {
+    pub version: String,
+    pub read_only: bool,
+}
+
+#[tauri::command]
+pub async fn kv_connect(app: AppHandle, state: State<'_, Sessions>, id: String) -> Result<KvConnectInfo, String> {
+    let mut profile = profiles::find(&config_dir(&app)?, &id)?;
+    if profile.engine != Engine::Redis {
+        return Err("La conexión no es de Redis.".to_string());
+    }
+    load_secrets(&mut profile)?;
+    let session = kv::session(&profile)?;
+    let version = kv::version(&session).await?;
+    state.insert(&id, Arc::new(session));
+    // Siempre se abre en solo lectura: la escritura se habilita después y vence sola.
+    Ok(KvConnectInfo { version, read_only: true })
+}
+
+#[tauri::command]
+pub async fn kv_disconnect(state: State<'_, Sessions>, id: String) -> Result<(), String> {
+    state.remove_typed::<kv::KvSession>(&id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn kv_databases(state: State<'_, Sessions>, id: String) -> Result<Vec<kv::browse::DbInfo>, String> {
+    kv::browse::databases(kv_session(&state, &id)?.as_ref()).await
+}
+
+#[tauri::command]
+pub async fn kv_scan(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    cursor: String,
+    pattern: String,
+    count: u32,
+    kind: Option<String>,
+) -> Result<kv::browse::ScanPage, String> {
+    kv::browse::scan(kv_session(&state, &id)?.as_ref(), db, &cursor, &pattern, count, kind.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn kv_key_info(state: State<'_, Sessions>, id: String, db: i64, key: String) -> Result<kv::browse::KeyInfo, String> {
+    kv::browse::key_info(kv_session(&state, &id)?.as_ref(), db, &key).await
+}
+
+#[tauri::command]
+pub async fn kv_value(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    key: String,
+    position: String,
+    count: u32,
+) -> Result<kv::browse::KeyValue, String> {
+    kv::browse::value(kv_session(&state, &id)?.as_ref(), db, &key, &position, count).await
+}
+
+/// Habilita o deshabilita la escritura (10 minutos). En producción hay que escribir `host:puerto`.
+/// `enabled` es «solo lectura activado», igual que en MongoDB; devuelve el modo que quedó.
+#[tauri::command]
+pub async fn kv_set_read_only(
+    state: State<'_, Sessions>,
+    id: String,
+    enabled: bool,
+    confirm: Option<String>,
+) -> Result<bool, String> {
+    let s = kv_session(&state, &id)?;
+    if !enabled && s.production && confirm.as_deref() != Some(s.label.as_str()) {
+        return Err(format!(
+            "En producción hay que escribir la dirección del servidor ({}) para habilitar la escritura.",
+            s.label
+        ));
+    }
+    s.set_writable(!enabled);
+    Ok(enabled)
+}
+
+/// ¿Sigue habilitada la escritura? Vence sola; la interfaz lo consulta para volver a mostrar «solo lectura».
+#[tauri::command]
+pub async fn kv_read_only(state: State<'_, Sessions>, id: String) -> Result<bool, String> {
+    Ok(!kv_session(&state, &id)?.writable())
+}
+
+#[tauri::command]
+pub async fn kv_apply(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    key: String,
+    mutation: kv::write::Mutation,
+) -> Result<kv::write::ApplyResult, String> {
+    kv::write::apply(kv_session(&state, &id)?.as_ref(), db, &key, &mutation).await
+}
+
+#[tauri::command]
+pub async fn kv_command(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    line: String,
+) -> Result<kv::console::ConsoleOutput, String> {
+    kv::console::run(kv_session(&state, &id)?.as_ref(), db, &line).await
 }
 
 #[cfg(test)]

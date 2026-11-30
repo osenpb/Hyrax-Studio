@@ -65,6 +65,18 @@ describe("traducción de los mensajes del backend", () => {
     expect(translateBackend("La proyección tiene un tipo no válido: x")).toBe("The projection has an invalid type: x");
   });
 
+  it("traduce completa la frase de una orden bloqueada de la consola de Redis", () => {
+    expect(translateBackend("FLUSHALL no se puede ejecutar desde la consola: borra todas las bases.")).toBe(
+      "FLUSHALL cannot be run from the console: it deletes every database.",
+    );
+    expect(translateBackend("KEYS no se puede ejecutar desde la consola: recorre todo el espacio de claves y bloquea el servidor; usa SCAN.")).toBe(
+      "KEYS cannot be run from the console: it walks the whole keyspace and blocks the server; use SCAN.",
+    );
+    expect(translateBackend("Error de Redis: WRONGTYPE Operation against a key holding the wrong kind of value")).toBe(
+      "Redis error: WRONGTYPE Operation against a key holding the wrong kind of value",
+    );
+  });
+
   it("no toca los errores que ya vienen en inglés del servidor", () => {
     const pg = 'ERROR: relation "orders" does not exist';
     expect(translateBackend(pg)).toBe(pg);

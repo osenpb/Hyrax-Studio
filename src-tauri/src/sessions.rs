@@ -23,6 +23,12 @@ impl Engine for MongoSession {
     }
 }
 
+impl Engine for crate::kv::KvSession {
+    fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+        self
+    }
+}
+
 /// Un servidor PostgreSQL: una sesión por base de datos abierta, porque PostgreSQL no cambia de base dentro de una sesión.
 #[derive(Default)]
 pub struct PostgresServer {
