@@ -24,6 +24,7 @@ pub fn profile(read_only: bool) -> ConnectionProfile {
         ssh: Default::default(),
         engine: Default::default(),
         mongo: Default::default(),
+        sqlite: Default::default(),
     }
 }
 

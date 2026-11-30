@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::{ConnectionProfile, Engine, MongoSettings, SshSettings, SslMode};
+use crate::models::{ConnectionProfile, Engine, MongoSettings, SqliteSettings, SshSettings, SslMode};
 
 fn default_read_only() -> bool {
     true
@@ -34,6 +34,8 @@ struct Stored {
     engine: Engine,
     #[serde(default)]
     mongo: MongoSettings,
+    #[serde(default)]
+    sqlite: SqliteSettings,
 }
 
 impl From<&ConnectionProfile> for Stored {
@@ -53,6 +55,7 @@ impl From<&ConnectionProfile> for Stored {
             ssh: p.ssh.without_secrets(),
             engine: p.engine,
             mongo: p.mongo.clone(),
+            sqlite: p.sqlite.clone(),
         }
     }
 }
@@ -75,6 +78,7 @@ impl From<Stored> for ConnectionProfile {
             ssh: s.ssh,
             engine: s.engine,
             mongo: s.mongo,
+            sqlite: s.sqlite,
         }
     }
 }
@@ -160,6 +164,7 @@ mod tests {
             ssh: Default::default(),
             engine: Default::default(),
             mongo: Default::default(),
+            sqlite: Default::default(),
         }
     }
 
@@ -262,6 +267,24 @@ mod tests {
         let again = find(&dir, "m").unwrap();
         assert_eq!(again.engine, Engine::Mongodb);
         assert_eq!(again.mongo.replica_set.as_deref(), Some("rs0"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_sqlite_profile_keeps_its_file_path_and_no_secrets() {
+        let dir = std::env::temp_dir().join(format!("hyrax-sqlite-profile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut p = sample("s", "archivo");
+        p.engine = Engine::Sqlite;
+        p.sqlite = SqliteSettings { path: "/datos/app.db".into() };
+        save(&dir, p).unwrap();
+        let again = find(&dir, "s").unwrap();
+        assert_eq!(again.engine, Engine::Sqlite);
+        assert_eq!(again.sqlite.path, "/datos/app.db");
+        // Los perfiles de otros motores no traen la clave y siguen cargando con una ruta vacía.
+        std::fs::write(dir.join("profiles.json"), r#"[{"id":"a","name":"x","host":"h","port":1,"database":"d","user":"u"}]"#).unwrap();
+        assert!(load(&dir).unwrap()[0].sqlite.path.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

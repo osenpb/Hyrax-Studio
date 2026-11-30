@@ -106,6 +106,7 @@ fn blank_profile(name: &str, engine: Engine) -> ConnectionProfile {
         ssh: SshSettings::default(),
         engine,
         mongo: Default::default(),
+        sqlite: Default::default(),
     }
 }
 

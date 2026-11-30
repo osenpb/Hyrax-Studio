@@ -16,6 +16,17 @@ pub enum Engine {
     #[default]
     Postgres,
     Mongodb,
+    Sqlite,
+}
+
+/// Ajustes propios de SQLite: no hay servidor, la conexión es un archivo. El resto de campos del perfil
+/// (host, puerto, usuario, contraseña, TLS) no se usan.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SqliteSettings {
+    /// Ruta del archivo de la base de datos.
+    #[serde(default)]
+    pub path: String,
 }
 
 /// Ajustes propios de MongoDB. El host y el puerto principales, el usuario, la contraseña, el modo TLS y
@@ -140,6 +151,8 @@ pub struct ConnectionProfile {
     pub engine: Engine,
     #[serde(default)]
     pub mongo: MongoSettings,
+    #[serde(default)]
+    pub sqlite: SqliteSettings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

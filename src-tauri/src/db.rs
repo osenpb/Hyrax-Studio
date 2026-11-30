@@ -619,6 +619,7 @@ mod tests {
             ssh: Default::default(),
             engine: Default::default(),
             mongo: Default::default(),
+            sqlite: Default::default(),
         })
     }
 
@@ -827,6 +828,7 @@ mod tests {
             ssh: Default::default(),
             engine: Default::default(),
             mongo: Default::default(),
+            sqlite: Default::default(),
         }
     }
 

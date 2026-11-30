@@ -56,7 +56,7 @@ pub struct EngineInfo {
 
 pub fn category(engine: Engine) -> Category {
     match engine {
-        Engine::Postgres => Category::Relational,
+        Engine::Postgres | Engine::Sqlite => Category::Relational,
         Engine::Mongodb => Category::Document,
     }
 }
@@ -80,11 +80,15 @@ pub fn capabilities(engine: Engine) -> Vec<Capability> {
         ],
         // MongoDB no tiene solo lectura por sesión ni túnel SSH todavía (etapa 14 del plan).
         Engine::Mongodb => vec![Explain, Indexes, Import, Export, Shell],
+        // SQLite no tiene servidor, esquemas, operaciones ni túnel. Abre el archivo en solo lectura de verdad
+        // (`ReadOnlySession`) y se interrumpe con un asa propia (`Cancel`). Las herramientas de esquema (ER,
+        // revisión y comparación) y el plan de ejecución llegan cuando tengan implementación propia.
+        Engine::Sqlite => vec![Sql, RowEditing, Import, Export, ReadOnlySession, Cancel],
     }
 }
 
 pub fn catalog() -> Vec<EngineInfo> {
-    [Engine::Postgres, Engine::Mongodb]
+    [Engine::Postgres, Engine::Mongodb, Engine::Sqlite]
         .into_iter()
         .map(|id| EngineInfo { id, category: category(id), capabilities: capabilities(id) })
         .collect()
@@ -103,13 +107,14 @@ mod tests {
     #[test]
     fn every_engine_is_in_the_catalog_once() {
         let ids: Vec<Engine> = catalog().into_iter().map(|e| e.id).collect();
-        assert_eq!(ids, vec![Engine::Postgres, Engine::Mongodb]);
+        assert_eq!(ids, vec![Engine::Postgres, Engine::Mongodb, Engine::Sqlite]);
     }
 
     #[test]
     fn engines_belong_to_their_family() {
         assert_eq!(category(Engine::Postgres), Category::Relational);
         assert_eq!(category(Engine::Mongodb), Category::Document);
+        assert_eq!(category(Engine::Sqlite), Category::Relational);
     }
 
     #[test]
