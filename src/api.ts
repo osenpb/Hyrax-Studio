@@ -585,6 +585,15 @@ export interface KvBulkPreview {
   max: number;
 }
 
+export interface KvCommandHelp {
+  name: string;
+  summary: string;
+  since: string | null;
+  group: string | null;
+  complexity: string | null;
+  syntax: string;
+}
+
 export interface KvConsoleOutput {
   text: string;
   isError: boolean;
@@ -608,6 +617,7 @@ export const api = {
   kvApply: (id: string, db: number, key: KvKey, mutation: KvMutation) =>
     invoke<{ affected: number; id: string | null }>("kv_apply", { id, db, key, mutation }),
   kvCommand: (id: string, db: number, line: string) => invoke<KvConsoleOutput>("kv_command", { id, db, line }),
+  kvCommandHelp: (id: string, db: number, name: string) => invoke<KvCommandHelp>("kv_command_help", { id, db, name }),
   kvBulkPreview: (id: string, db: number, pattern: string, kind: KvKind | null) =>
     invoke<KvBulkPreview>("kv_bulk_preview", { id, db, pattern, kind }),
   kvBulkDelete: (id: string, db: number, pattern: string, kind: KvKind | null, expected: number, confirm?: string) =>

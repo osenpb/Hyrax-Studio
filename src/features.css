@@ -1921,6 +1921,17 @@ button.link code {
   flex: 1;
   font-family: var(--mono);
 }
+/* la lista de sugerencias de la consola se abre hacia arriba: la línea de entrada está al pie */
+.kv-console-input .suggest-list {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+.kv-console-help {
+  padding: 4px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 
 /* ---- Pantalla de inicio: bases de datos con su logo ------------------------------------------ */
 

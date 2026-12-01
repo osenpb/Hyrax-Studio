@@ -15,11 +15,12 @@ interface Props {
   className?: string;
   /** Flecha arriba (-1) o abajo (1) con la lista cerrada: recorrer el historial de lo escrito. */
   onHistory?: (direction: -1 | 1) => void;
+  autoFocus?: boolean;
 }
 
 /** Campo de texto con lista de sugerencias: flechas para elegir, Tab o Enter para aceptar, Esc para cerrar. */
 export default function SuggestInput(props: Props) {
-  const { value, onChange, onSubmit, suggest, ariaLabel, placeholder, title, className, onHistory } = props;
+  const { value, onChange, onSubmit, suggest, ariaLabel, placeholder, title, className, onHistory, autoFocus } = props;
   const [result, setResult] = useState<SuggestResult | null>(null);
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
@@ -55,6 +56,7 @@ export default function SuggestInput(props: Props) {
     <div className="suggest">
       <input
         ref={input}
+        autoFocus={autoFocus}
         className={className}
         aria-label={ariaLabel}
         aria-autocomplete="list"

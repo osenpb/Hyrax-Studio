@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, errorText } from "../api";
+import { api, errorText, type KvCommandHelp } from "../api";
 import { copyText } from "../clipboard";
 import Icon from "./Icon";
 import ModeChip from "./ModeChip";
+import SuggestInput from "./SuggestInput";
+import { suggestRedis } from "../redisSuggest";
 import { t } from "../i18n";
 
 interface Props {
@@ -39,6 +41,49 @@ export default function RedisConsoleTab({ profileId, db: initialDb, production, 
   const cursor = useRef<number>(-1);
   const counter = useRef(0);
   const log = useRef<HTMLDivElement>(null);
+  /** Una muestra de las claves de la base (leída con SCAN, nunca KEYS) para completar nombres. */
+  const [knownKeys, setKnownKeys] = useState<string[]>([]);
+  const helpCache = useRef<Map<string, KvCommandHelp | null>>(new Map());
+  const [help, setHelp] = useState<KvCommandHelp | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setKnownKeys([]);
+    api
+      .kvScan(profileId, db, "0", "", 1000, null)
+      .then((page) => {
+        if (!cancelled) setKnownKeys(page.keys.filter((k) => !k.lossy).map((k) => k.key));
+      })
+      .catch(() => undefined); // sin sugerencias de claves; la consola sigue funcionando
+    return () => {
+      cancelled = true;
+    };
+  }, [profileId, db]);
+
+  // Ayuda en línea: en cuanto hay una orden seguida de un espacio se pide su sintaxis (una vez por orden y servidor).
+  const commandName = /^\s*([A-Za-z][A-Za-z0-9_.|-]*)\s/.exec(line)?.[1]?.toLowerCase() ?? null;
+  useEffect(() => {
+    if (!commandName) {
+      setHelp(null);
+      return;
+    }
+    const cached = helpCache.current.get(commandName);
+    if (cached !== undefined) {
+      setHelp(cached);
+      return;
+    }
+    let cancelled = false;
+    api
+      .kvCommandHelp(profileId, db, commandName)
+      .then((found) => helpCache.current.set(commandName, found))
+      .catch(() => helpCache.current.set(commandName, null))
+      .finally(() => {
+        if (!cancelled) setHelp(helpCache.current.get(commandName) ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [commandName, profileId, db]);
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -123,6 +168,13 @@ export default function RedisConsoleTab({ profileId, db: initialDb, production, 
           </div>
         ))}
       </div>
+      {help && (
+        <div className="kv-console-help muted" aria-label={t("Ayuda de la orden")}>
+          <code>{help.syntax}</code>
+          {help.summary && <span> — {help.summary}</span>}
+          {help.complexity && <span> · {t("Complejidad")}: {help.complexity}</span>}
+        </div>
+      )}
       <form
         className="kv-console-input"
         onSubmit={(e) => {
@@ -131,23 +183,16 @@ export default function RedisConsoleTab({ profileId, db: initialDb, production, 
         }}
       >
         <span className="muted">db{db}&gt;</span>
-        <input
+        <SuggestInput
+          className="kv-console-field"
           autoFocus
-          aria-label={t("Orden de Redis")}
-          autoComplete="off"
-          spellCheck={false}
+          ariaLabel={t("Orden de Redis")}
           value={line}
           placeholder={t("Escribe una orden y pulsa Enter")}
-          onChange={(e) => setLine(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowUp") {
-              e.preventDefault();
-              recall(1);
-            } else if (e.key === "ArrowDown") {
-              e.preventDefault();
-              recall(-1);
-            }
-          }}
+          onChange={setLine}
+          onSubmit={() => void run()}
+          suggest={(text, caret, force) => suggestRedis(text, caret, force, knownKeys)}
+          onHistory={(direction) => recall(direction === -1 ? 1 : -1)}
         />
         <button type="submit" className="primary" disabled={busy || !line.trim()}>
           <Icon name="play" size={12} /> {t("Ejecutar")}

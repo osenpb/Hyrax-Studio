@@ -162,6 +162,9 @@ vi.mock("@tauri-apps/api/core", () => ({
         const mutation = args.mutation as { op: string; to?: string };
         return { affected: 1, id: mutation.op === "rename" || mutation.op === "copy" ? (mutation.to ?? null) : null };
       }
+      case "kv_command_help":
+        if (args.name === "hget") return { name: "HGET", summary: "Returns the value of a field in a hash.", since: "2.0.0", group: "hash", complexity: "O(1)", syntax: "HGET key field" };
+        throw "Redis no tiene ayuda para esa orden.";
       case "kv_bulk_preview":
         return { count: 2, capped: false, sample: ["user:1", "user:2"], max: 10000 };
       case "kv_bulk_delete":
@@ -2315,6 +2318,27 @@ describe("Redis", () => {
     // La flecha hacia arriba recupera la última orden.
     await user.keyboard("{ArrowUp}");
     expect((screen.getByLabelText("Orden de Redis") as HTMLInputElement).value).toBe("FLUSHALL");
+  });
+
+  it("la consola completa órdenes y claves con Tab y muestra la sintaxis de la orden", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getAllByTitle("Abrir consola")[0]);
+    const input = (await screen.findByLabelText("Orden de Redis")) as HTMLInputElement;
+    await user.type(input, "hg");
+    const list = await screen.findByRole("listbox");
+    expect(within(list).getByText("HGETALL")).toBeTruthy();
+    await user.keyboard("{Tab}");
+    expect(input.value).toBe("HGET ");
+    // La sintaxis sale del servidor (COMMAND DOCS).
+    expect(await screen.findByText("HGET key field")).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "kv_command_help").pop()?.args).toEqual({ id: "r1", db: 0, name: "hget" });
+    // Las claves salen de una muestra leída con SCAN.
+    await user.type(input, "gre");
+    await user.keyboard("{Tab}");
+    expect(input.value).toBe("HGET greeting ");
+    await user.type(input, "name{Enter}");
+    expect(calls.filter((c) => c.cmd === "kv_command").pop()?.args).toEqual({ id: "r1", db: 0, line: "HGET greeting name" });
   });
 
   it("en producción, habilitar la escritura pide escribir la dirección del servidor", async () => {
