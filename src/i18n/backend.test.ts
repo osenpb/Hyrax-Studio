@@ -15,6 +15,8 @@ function backendMessages(): { file: string; text: string }[] {
   for (const [path, src] of Object.entries(sources)) {
     // testing.rs son ayudas de las pruebas de Rust: nunca llegan al usuario
     if (path.endsWith("testing.rs") || path.endsWith("_tests.rs")) continue;
+    // src/bin/hyrax-mcp.rs habla con el cliente de IA, en inglés a propósito: no es texto de la interfaz
+    if (path.includes("/bin/")) continue;
     const cut = src.indexOf("#[cfg(test)]");
     const body = cut < 0 ? src : src.slice(0, cut);
     for (const line of body.split("\n")) {

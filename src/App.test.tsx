@@ -177,6 +177,8 @@ vi.mock("@tauri-apps/api/core", () => ({
       }
       case "kv_geo_positions":
         return [{ lon: -3.7038, lat: 40.4168 }, null];
+      case "mcp_info":
+        return { path: "C:\Hyrax\hyrax-mcp.exe", exists: true };
       case "mcp_status":
         return aiGrants;
       case "mcp_audit":
@@ -257,7 +259,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         return pickedSqlite;
       case "list_profiles": {
         if (profilesCleared) return [];
-        const list: unknown[] = [{ ...profile, production: productionProfile, hasPassword: true, caCertPath: null }];
+        const list: unknown[] = [{ ...profile, engine: "postgres", production: productionProfile, hasPassword: true, caCertPath: null }];
         if (withMongoProfile) {
           list.push({
             ...profile,
@@ -1975,7 +1977,7 @@ describe("menú contextual y eliminar", () => {
     const user = userEvent.setup();
     render(<App />);
     await inSidebar().findByText("dev_erp");
-    await user.click(inSidebar().getAllByTitle("Acceso para IA")[0]);
+    await user.click(inSidebar().getAllByTitle("Acceso para IA")[1]);
     const dlg = await screen.findByRole("dialog", { name: "Acceso para IA" });
     expect(within(dlg).getByText(/pasa por el proveedor del modelo/)).toBeTruthy();
     await user.selectOptions(within(dlg).getByLabelText("Nivel de acceso"), "structure");
@@ -1996,7 +1998,7 @@ describe("menú contextual y eliminar", () => {
     const user = userEvent.setup();
     render(<App />);
     await inSidebar().findByText("dev_erp");
-    await user.click(inSidebar().getAllByTitle("Acceso para IA")[0]);
+    await user.click(inSidebar().getAllByTitle("Acceso para IA")[1]);
     const dlg = await screen.findByRole("dialog", { name: "Acceso para IA" });
     expect(within(dlg).getByText(/Es una conexión de producción/)).toBeTruthy();
     const give = within(dlg).getByRole("button", { name: "Dar acceso" }) as HTMLButtonElement;
@@ -2005,6 +2007,31 @@ describe("menú contextual y eliminar", () => {
     expect(give.disabled).toBe(false);
     await user.click(give);
     await waitFor(() => expect(calls.filter((c) => c.cmd === "mcp_grant").pop()?.args).toMatchObject({ id: "p1", level: "data", confirm: "dev_erp" }));
+  });
+
+  it("el panel de acceso para IA muestra el comando de registro y el estado de cada conexión, y abre su configuración", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(screen.getAllByRole("button", { name: "Acceso para IA" })[0]);
+    const panel = await screen.findByRole("dialog", { name: "Acceso para IA" });
+    expect((await within(panel).findByLabelText("Comando para registrar el servidor MCP")).textContent).toBe('claude mcp add hyrax --scope user -- "C:\Hyrax\hyrax-mcp.exe"');
+    expect(within(panel).getByText("Apagado")).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Configurar el acceso de dev_erp" }));
+    expect((await screen.findAllByRole("dialog", { name: "Acceso para IA" })).length).toBe(2);
+  });
+
+  it("el panel de acceso para IA muestra los accesos activos y permite revocarlos", async () => {
+    aiGrants = [{ id: "p1", alias: "erp", level: "data", production: false, engine: "postgres", secondsLeft: 1800 }];
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(screen.getAllByRole("button", { name: "Acceso para IA" })[0]);
+    const panel = await screen.findByRole("dialog", { name: "Acceso para IA" });
+    expect(await within(panel).findByText("Estructura y datos")).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Revocar el acceso de dev_erp" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "mcp_revoke" && (c.args as { id: string }).id === "p1")).toBe(true));
+    expect(await within(panel).findByText("Apagado")).toBeTruthy();
   });
 
   it("en producción no se ofrece eliminar tablas ni bases de datos", async () => {

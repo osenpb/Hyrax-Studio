@@ -889,6 +889,7 @@ export const api = {
     invoke<string>("mongo_drop_collection", { id, database, collection, confirm, confirmDatabase }),
   mcpGrant: (id: string, level: AiLevel, minutes: number, alias: string | null, confirm: string | null) =>
     invoke<AiGrant>("mcp_grant", { id, level, minutes, alias, confirm }),
+  mcpInfo: () => invoke<{ path: string; exists: boolean }>("mcp_info"),
   mcpRevoke: (id: string) => invoke<boolean>("mcp_revoke", { id }),
   mcpStatus: () => invoke<AiGrant[]>("mcp_status"),
   mcpAudit: (limit: number) => invoke<AiAuditEntry[]>("mcp_audit", { limit }),

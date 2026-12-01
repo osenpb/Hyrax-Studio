@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager, State};
 use super::audit::Entry;
 use super::channel::Gateway;
 use super::grants::{GrantInfo, Level};
+use crate::models::Engine;
 use crate::profiles;
 
 #[tauri::command]
@@ -21,6 +22,9 @@ pub async fn mcp_grant(
 ) -> Result<GrantInfo, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let profile = profiles::find(&dir, &id)?;
+    if !matches!(profile.engine, Engine::Postgres | Engine::Mongodb) {
+        return Err("Esta conexión es de un motor que todavía no admite acceso para la IA (por ahora PostgreSQL y MongoDB).".to_string());
+    }
     let alias = alias.filter(|a| !a.trim().is_empty()).unwrap_or_else(|| profile.name.clone());
     // En producción se escribe el nombre de la conexión, igual para todos los motores.
     let info = gateway
@@ -33,6 +37,21 @@ pub async fn mcp_grant(
         return Err(e);
     }
     Ok(info)
+}
+
+/// Dónde está el servidor MCP (`hyrax-mcp`, junto a la app) para mostrar el comando que lo registra en el cliente de IA.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpInfo {
+    pub path: String,
+    pub exists: bool,
+}
+
+#[tauri::command]
+pub fn mcp_info() -> McpInfo {
+    let name = if cfg!(windows) { "hyrax-mcp.exe" } else { "hyrax-mcp" };
+    let path = std::env::current_exe().map(|exe| exe.with_file_name(name)).unwrap_or_else(|_| name.into());
+    McpInfo { exists: path.is_file(), path: path.to_string_lossy().into_owned() }
 }
 
 #[tauri::command]

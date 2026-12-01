@@ -20,6 +20,7 @@ import { type Capability, categoryOf, engineCan, loadEngineCatalog } from "./eng
 import Sidebar from "./components/Sidebar";
 import ConnectionDialog from "./components/ConnectionDialog";
 import AiAccessDialog from "./components/AiAccessDialog";
+import AiAccessPanel from "./components/AiAccessPanel";
 import TableTab from "./components/TableTab";
 import SqlTab from "./components/SqlTab";
 import DdlView from "./components/DdlView";
@@ -144,6 +145,7 @@ export default function App() {
   const [openRequest, setOpenRequest] = useState<{ id: string; n: number } | null>(null);
   const [toDelete, setToDelete] = useState<ConnectionProfile | null>(null);
   const [aiProfile, setAiProfile] = useState<ConnectionProfile | null>(null);
+  const [aiPanel, setAiPanel] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1039,6 +1041,7 @@ export default function App() {
         onOpenShell={openShell}
         onEdit={(profile) => setDialog({ profile })}
         onAiAccess={setAiProfile}
+        onAiPanel={() => setAiPanel(true)}
         onDelete={setToDelete}
         onOpenSql={(connId, sql) => openSql(connId, sql)}
         onOpenOps={openOps}
@@ -1443,6 +1446,7 @@ export default function App() {
           onClose={() => setDialog(null)}
         />
       )}
+      {aiPanel && <AiAccessPanel profiles={profiles} onConfigure={setAiProfile} onClose={() => setAiPanel(false)} />}
       {aiProfile && <AiAccessDialog profile={aiProfile} onClose={() => setAiProfile(null)} />}
       {toDelete && (
         <div className="modal-backdrop" onMouseDown={() => setToDelete(null)}>

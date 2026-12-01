@@ -508,6 +508,10 @@ const RULES: [string, string][] = [
   ["No se pudo crear el token: {}", "Could not create the token: {1}"],
   ["No se pudo abrir el canal local: {}", "Could not open the local channel: {1}"],
   ["No se pudo escribir el archivo del canal: {}", "Could not write the channel file: {1}"],
+  [
+    "Esta conexión es de un motor que todavía no admite acceso para la IA (por ahora PostgreSQL y MongoDB).",
+    "This connection uses an engine that does not support AI access yet (for now PostgreSQL and MongoDB only).",
+  ],
   ["La consulta está vacía.", "The query is empty."],
   ["Solo se admite una sentencia por consulta.", "Only one statement per query is allowed."],
   [

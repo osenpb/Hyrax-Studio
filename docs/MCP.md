@@ -60,6 +60,11 @@ How reads are enforced:
 - **Masking**: columns and fields whose name looks like a secret (`password`, `token`, `secret`, `hash`, `api_key`, `card_number`, `ssn`, `dni`...) come back as `«oculto»`, also inside JSON cells. Hiding the output is not enough, because `WHERE password LIKE 'a%'` would let the AI deduce the value, so **a query, filter, sort, projection or pipeline that names such a word is refused**. `SELECT *` is allowed and comes back masked. It is a safety net, not a guarantee: a secret in a column with an innocent name, or reached through `SELECT t FROM users t` (the whole row as one value), is not caught. A database user without access to those columns is the real protection.
 - The AI connection is separate from the editor's, closes on revoke or expiry, and an error opening it never reveals host, user or paths.
 
+## Where to configure it in Hyrax
+
+- The **lock button in the sidebar header** opens the AI access panel: the command that registers the server in Claude Code (with a copy button), every connection with its state (off, structure only, structure and data, time left) and buttons to give, change or revoke access, and the latest requests.
+- The **lock button on a PostgreSQL or MongoDB connection** opens the same configuration for that one connection. Redis and SQLite do not have it yet (the backend also refuses to grant them).
+
 ## Register it in Claude Code
 
 `hyrax-mcp` is built next to the app (`target/release/hyrax-mcp.exe`). Then:

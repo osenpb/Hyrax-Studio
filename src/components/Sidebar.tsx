@@ -119,6 +119,8 @@ interface Props {
   onEdit: (profile: ConnectionProfile) => void;
   /** Abre el diálogo de acceso para IA de una conexión. */
   onAiAccess?: (profile: ConnectionProfile) => void;
+  /** Abre la visión general del acceso para IA. */
+  onAiPanel?: () => void;
   onDelete: (profile: ConnectionProfile) => void;
   onOpenSql: (connId: string, sql?: string) => void;
   /** Abre el monitor de operaciones de una sesión de PostgreSQL. */
@@ -667,6 +669,11 @@ export default function Sidebar(props: Props) {
         <button className="ghost icon-btn" title={t("Nueva conexión")} onClick={props.onNew}>
           <Icon name="plus" size={15} />
         </button>
+        {props.onAiPanel && (
+          <button className="ghost icon-btn" title={t("Acceso para IA")} aria-label={t("Acceso para IA")} onClick={props.onAiPanel}>
+            <Icon name="lock" size={15} />
+          </button>
+        )}
         <button className="ghost icon-btn" title={t("Ajustes")} aria-label={t("Ajustes")} onClick={props.onSettings}>
           <Icon name="settings" size={15} />
         </button>
@@ -754,7 +761,6 @@ export default function Sidebar(props: Props) {
                 onDisconnect={props.onDisconnect}
                 onReconnect={props.onReconnect}
                 onEdit={props.onEdit}
-                onAiAccess={props.onAiAccess}
                 onDelete={props.onDelete}
                 onOpenKey={props.onOpenKey}
                 onOpenConsole={props.onOpenKvConsole}
@@ -842,7 +848,7 @@ export default function Sidebar(props: Props) {
                         <ActionButton title={t("Desconectar")} icon="power" onClick={() => props.onDisconnect(id)} />
                       </>
                     )}
-                    {props.onAiAccess && <ActionButton title={t("Acceso para IA")} icon="lock" onClick={() => props.onAiAccess?.(profile)} />}
+                    {props.onAiAccess && profile.engine === "postgres" && <ActionButton title={t("Acceso para IA")} icon="lock" onClick={() => props.onAiAccess?.(profile)} />}
                     <ActionButton title={t("Editar")} icon="edit" onClick={() => props.onEdit(profile)} />
                     <ActionButton title={t("Eliminar")} icon="trash" danger onClick={() => props.onDelete(profile)} />
                   </>
