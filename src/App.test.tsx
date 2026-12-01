@@ -2362,7 +2362,7 @@ describe("Redis", () => {
     await inSidebar().findByText("greeting");
     fireEvent.contextMenu(inSidebar().getByText("db0"));
     await user.click(await screen.findByText("Exportar las claves…"));
-    expect(await screen.findByText(/3 claves \(2 KB\) listas para guardar/)).toBeTruthy();
+    expect(await screen.findByText(/3 claves \(2\.0 KB\) listas para guardar/)).toBeTruthy();
     expect(calls.filter((c) => c.cmd === "kv_export").pop()?.args).toEqual({ id: "r1", db: 0, pattern: "", kind: null });
     expect(screen.getByText(/1 claves se omitieron/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /Guardar…/ }));
