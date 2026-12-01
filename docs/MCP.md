@@ -65,7 +65,7 @@ How reads are enforced:
 `hyrax-mcp` is built next to the app (`target/release/hyrax-mcp.exe`). Then:
 
 ```
-claude mcp add hyrax -- "C:\path	o\hyrax-mcp.exe"
+claude mcp add hyrax -- "C:\Hyrax\hyrax-mcp.exe"
 ```
 
 It finds Hyrax's data folder by itself (`%APPDATA%\dev.osen.hyrax`); pass `--config-dir <folder>` or set `HYRAX_CONFIG_DIR` for another one. In Hyrax, use the lock button on a connection to give access. With no access active there is no channel and every tool answers that Hyrax is not open.
