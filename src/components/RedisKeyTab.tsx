@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { api, errorText, type KvKey, type KvKeyInfo, type KvMutation, type KvValue } from "../api";
 import { copyText } from "../clipboard";
 import KvTable from "./KvTable";
+import { RedisExportDialog } from "./RedisTransferDialogs";
+import { escapeGlob } from "../redisTree";
 import RedisStreamGroups from "./RedisStreamGroups";
 import { formatBytes, formatJsonForSave, formatTtl, hexLines, isCompactJson, parseFieldLines, parseJsonContainer, parseSeconds, prettyJson } from "../kv";
 import Icon from "./Icon";
@@ -84,6 +86,7 @@ export default function RedisKeyTab(props: Props) {
   const [loading, setLoading] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [mode, setMode] = useState<StringMode | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   /** Cada cuántos segundos se vuelve a leer la clave (0 = no). Vuelve a la primera página del valor. */
   const [auto, setAuto] = useState(0);
@@ -558,6 +561,9 @@ export default function RedisKeyTab(props: Props) {
           <option value={15}>{t("Cada 15 s")}</option>
           <option value={60}>{t("Cada 60 s")}</option>
         </select>
+        <button onClick={() => setExporting(true)} disabled={gone || !!props.keyHex} title={props.keyHex ? t("El nombre no es texto: usa el menú de la base para exportar") : t("Exportar esta clave como JSON")}>
+          <Icon name="download" size={13} /> {t("Exportar")}
+        </button>
         <button onClick={rename} disabled={!canWrite || gone} title={canWrite ? undefined : writeTitle}>
           {t("Renombrar…")}
         </button>
@@ -604,6 +610,7 @@ export default function RedisKeyTab(props: Props) {
         </div>
       )}
       {dialog && <KvPrompt {...dialog} onClose={() => setDialog(null)} />}
+      {exporting && <RedisExportDialog profileId={profileId} db={db} pattern={escapeGlob(keyName)} kind={null} onClose={() => setExporting(false)} />}
     </div>
   );
 }

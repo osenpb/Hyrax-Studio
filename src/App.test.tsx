@@ -164,6 +164,12 @@ vi.mock("@tauri-apps/api/core", () => ({
         const mutation = args.mutation as { op: string; to?: string };
         return { affected: 1, id: mutation.op === "rename" || mutation.op === "copy" ? (mutation.to ?? null) : null };
       }
+      case "kv_export":
+        return { json: '{"format":"hyrax-redis-export"}', exported: 3, bytes: 2048, skipped: [{ key: "huge", reason: "tiene 200000 elementos" }], truncated: false };
+      case "kv_import_preview":
+        return { keys: 2, valid: 2, existing: 1, by_type: [["hash", 1], ["string", 1]], invalid: [] };
+      case "kv_import":
+        return { imported: 2, skippedExisting: 1 };
       case "kv_server_summary":
         return {
           version: "Redis 7.2.4", mode: "standalone", os: "Linux", role: "master", uptimeSeconds: 3700, connectedClients: 3, blockedClients: 0,
@@ -2347,6 +2353,70 @@ describe("Redis", () => {
     // La flecha hacia arriba recupera la última orden.
     await user.keyboard("{ArrowUp}");
     expect((screen.getByLabelText("Orden de Redis") as HTMLInputElement).value).toBe("FLUSHALL");
+  });
+
+  it("exportar claves muestra cuántas son y las omitidas, y guarda el JSON con un nombre propio", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByText("db0"));
+    await inSidebar().findByText("greeting");
+    fireEvent.contextMenu(inSidebar().getByText("db0"));
+    await user.click(await screen.findByText("Exportar las claves…"));
+    expect(await screen.findByText(/3 claves \(2 KB\) listas para guardar/)).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "kv_export").pop()?.args).toEqual({ id: "r1", db: 0, pattern: "", kind: null });
+    expect(screen.getByText(/1 claves se omitieron/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Guardar…/ }));
+    await waitFor(() => {
+      const save = calls.filter((c) => c.cmd === "save_text_file").pop();
+      expect(save?.args.content).toBe('{"format":"hyrax-redis-export"}');
+      expect(String(save?.args.defaultName)).toMatch(/^redis-db0-.*\.json$/);
+    });
+  });
+
+  it("importar claves muestra la vista previa y solo importa con la escritura habilitada", async () => {
+    openedFile = { path: "C:/x/claves.json", name: "claves.json", content: '{"format":"hyrax-redis-export","version":1,"keys":[]}' };
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByText("db0"));
+    await inSidebar().findByText("greeting");
+    fireEvent.contextMenu(inSidebar().getByText("db0"));
+    await user.click(await screen.findByText("Importar claves…"));
+    expect(await screen.findByText(/2 claves válidas de 2/)).toBeTruthy();
+    expect(screen.getByText(/1 ya existen en esta base/)).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "kv_import_preview").pop()?.args).toMatchObject({ id: "r1", db: 0 });
+    const run = screen.getByRole("button", { name: "Importar 2 claves" }) as HTMLButtonElement;
+    expect(run.disabled).toBe(true);
+    expect(screen.getByText("Habilita la escritura para importar.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Solo lectura/ }));
+    await user.click(screen.getByRole("button", { name: "Habilitar escritura" }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Importar 2 claves" }) as HTMLButtonElement).disabled).toBe(false));
+    // Reemplazar es una opción aparte, no la de por defecto.
+    expect((screen.getByLabelText(/No pisar las que ya existen/) as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Importar 2 claves" }));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_import").pop()?.args).toMatchObject({ id: "r1", db: 0, mode: "skip", confirm: null }));
+    expect(await screen.findByText(/Se importaron 2 claves/)).toBeTruthy();
+  });
+
+  it("en producción importar pide escribir «importar N»", async () => {
+    redisProduction = true;
+    openedFile = { path: "C:/x/claves.json", name: "claves.json", content: "{}" };
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByText("db0"));
+    await inSidebar().findByText("greeting");
+    fireEvent.contextMenu(inSidebar().getByText("db0"));
+    await user.click(await screen.findByText("Importar claves…"));
+    await screen.findByText(/2 claves válidas de 2/);
+    await user.click(screen.getByRole("button", { name: /Solo lectura/ }));
+    await user.type(screen.getByLabelText("Dirección del servidor para confirmar"), "127.0.0.1:6379");
+    await user.click(screen.getByRole("button", { name: "Habilitar escritura" }));
+    const run = await screen.findByRole("button", { name: "Importar 2 claves" });
+    await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(true));
+    await user.click(screen.getByLabelText(/Reemplazar las que ya existen/));
+    await user.type(screen.getByLabelText("Confirmación de la importación"), "importar 2");
+    await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
+    await user.click(run);
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_import").pop()?.args).toMatchObject({ mode: "overwrite", confirm: "importar 2" }));
   });
 
   it("el panel del servidor muestra el resumen, los clientes (sin cerrar en solo lectura), las consultas lentas y analiza las claves", async () => {

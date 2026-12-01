@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, KV_KINDS, type ConnectionProfile, type KvDbInfo, type KvKeyItem, type KvKind } from "../api";
 import RedisNewKeyDialog from "./RedisNewKeyDialog";
 import RedisBulkDeleteDialog from "./RedisBulkDeleteDialog";
+import { RedisExportDialog, RedisImportDialog } from "./RedisTransferDialogs";
 import { copyText } from "../clipboard";
 import { ActionButton, Row } from "./TreeRow";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
@@ -62,6 +63,8 @@ export default function RedisNode(props: Props) {
   const [listings, setListings] = useState<Record<number, Listing>>({});
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [creatingIn, setCreatingIn] = useState<number | null>(null);
+  const [exporting, setExporting] = useState<{ db: number; pattern: string; kind: KvKind | null } | null>(null);
+  const [importingTo, setImportingTo] = useState<number | null>(null);
   const [bulk, setBulk] = useState<{ db: number; pattern: string; kind: KvKind | null } | null>(null);
   /** Carpetas abiertas por base (la ruta completa, p. ej. `user:1`). */
   const [openFolders, setOpenFolders] = useState<Record<number, Set<string>>>({});
@@ -166,6 +169,7 @@ export default function RedisNode(props: Props) {
       y: e.clientY,
       items: [
         { key: "pattern", label: t("Copiar patrón ({pattern})", { pattern: folderPattern(path) }), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(folderPattern(path)) },
+        { key: "export", label: t("Exportar la carpeta…"), icon: <Icon name="download" size={13} />, onClick: () => setExporting({ db, pattern: folderPattern(path), kind: null }) },
         { key: "delete", label: t("Eliminar las claves de la carpeta…"), icon: <Icon name="trash" size={13} />, danger: true, onClick: () => setBulk({ db, pattern: folderPattern(path), kind: null }) },
       ],
     });
@@ -181,6 +185,8 @@ export default function RedisNode(props: Props) {
         { key: "new", label: t("Nueva clave…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreatingIn(db) },
         { key: "console", label: t("Abrir consola"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenConsole(id, db) },
         { key: "reload", label: t("Recargar claves"), icon: <Icon name="refresh" size={13} />, onClick: () => void loadKeys(db, true) },
+        { key: "export", label: listings[db]?.pattern.trim() || listings[db]?.kind ? t("Exportar las claves del filtro…") : t("Exportar las claves…"), icon: <Icon name="download" size={13} />, onClick: () => setExporting({ db, pattern: listings[db]?.pattern ?? "", kind: listings[db]?.kind || null }) },
+        { key: "import", label: t("Importar claves…"), icon: <Icon name="upload" size={13} />, onClick: () => setImportingTo(db) },
         ...(listings[db]?.pattern.trim()
           ? [{ key: "bulk", label: t("Borrar las claves que coinciden con el filtro…"), icon: <Icon name="trash" size={13} />, danger: true, onClick: () => setBulk({ db, pattern: listings[db].pattern, kind: listings[db].kind || null }) }]
           : []),
@@ -369,6 +375,23 @@ export default function RedisNode(props: Props) {
           label={showEmpty ? t("Ocultar bases vacías") : t("Mostrar bases vacías ({n})", { n: hiddenCount })}
           muted
           onClick={() => setShowEmpty((v) => !v)}
+        />
+      )}
+      {exporting && <RedisExportDialog profileId={id} db={exporting.db} pattern={exporting.pattern} kind={exporting.kind} onClose={() => setExporting(null)} />}
+      {importingTo !== null && (
+        <RedisImportDialog
+          profileId={id}
+          db={importingTo}
+          production={!!profile.production}
+          serverLabel={`${profile.host.trim()}:${profile.port}`}
+          readOnly={props.readOnly ?? true}
+          onSetReadOnly={(ro, confirm) => (props.onSetReadOnly ? props.onSetReadOnly(id, ro, confirm) : Promise.resolve())}
+          onClose={() => setImportingTo(null)}
+          onImported={() => {
+            const db = importingTo;
+            void loadDatabases();
+            void loadKeys(db, true, "", "");
+          }}
         />
       )}
       {bulk && (

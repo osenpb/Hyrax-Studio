@@ -666,6 +666,22 @@ export interface KvStreamPending {
   deliveries: number;
 }
 
+export interface KvExported {
+  json: string;
+  exported: number;
+  bytes: number;
+  skipped: { key: string; reason: string }[];
+  truncated: boolean;
+}
+
+export interface KvImportPreview {
+  keys: number;
+  valid: number;
+  existing: number;
+  by_type: [string, number][];
+  invalid: { key: string; reason: string }[];
+}
+
 export interface KvBulkPreview {
   count: number;
   /** Hay más claves que `max` (o el recorrido se cortó): `count` es solo un mínimo y no se puede borrar. */
@@ -706,6 +722,11 @@ export const api = {
   kvApply: (id: string, db: number, key: KvKey, mutation: KvMutation) =>
     invoke<{ affected: number; id: string | null }>("kv_apply", { id, db, key, mutation }),
   kvCommand: (id: string, db: number, line: string) => invoke<KvConsoleOutput>("kv_command", { id, db, line }),
+  kvExport: (id: string, db: number, pattern: string, kind: KvKind | null) =>
+    invoke<KvExported>("kv_export", { id, db, pattern, kind }),
+  kvImportPreview: (id: string, db: number, json: string) => invoke<KvImportPreview>("kv_import_preview", { id, db, json }),
+  kvImport: (id: string, db: number, json: string, mode: "skip" | "overwrite", confirm?: string) =>
+    invoke<{ imported: number; skippedExisting: number }>("kv_import", { id, db, json, mode, confirm: confirm ?? null }),
   kvServerSummary: (id: string) => invoke<KvServerSummary>("kv_server_summary", { id }),
   kvClients: (id: string) => invoke<KvClientInfo[]>("kv_clients", { id }),
   kvKillClient: (id: string, clientId: number) => invoke<void>("kv_kill_client", { id, clientId }),
