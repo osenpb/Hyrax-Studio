@@ -1,6 +1,6 @@
 # Hyrax MCP: design
 
-Status: stage M0 (design) and M1 (grants, audit and local channel inside the app). The `hyrax-mcp` executable and the database tools come in M2 and later.
+Status: M0 (design), M1 (grants, audit and local channel in the app) and M2 for **PostgreSQL and MongoDB** (the `hyrax-mcp` executable and the tools). SQLite and Redis come later.
 
 ## Goal
 
@@ -39,6 +39,36 @@ Limits the dispatcher applies to every request: 30 requests per minute per conne
 ## Audit
 
 An append-only JSON lines file, `mcp-audit.log`, in the app config directory: time, connection alias, tool, the query text (never the rows), outcome (`ok`, `denied`, `error`) and the row count. It rotates at 2 MB (one previous file is kept). The app shows the latest entries. Nothing is exported to other tools.
+
+## Tools (M2: PostgreSQL and MongoDB)
+
+All of them read. None writes, deletes or changes structure, and the executable says so in each tool's annotations (`readOnlyHint`).
+
+| Tool | Engine | Level | What it does |
+|---|---|---|---|
+| `list_connections` | any | none | The connections shared with the AI: alias, engine, production flag, level, seconds left |
+| `list_schemas`, `list_tables`, `describe_table` | PostgreSQL | structure | Schemas, tables and views, columns/keys/indexes/constraints (secret-looking columns flagged `masked`) |
+| `run_query` | PostgreSQL | data | One read statement, 200 rows, 10 s |
+| `explain` | PostgreSQL | data | The plan, never `ANALYZE` |
+| `list_databases`, `list_collections`, `describe_collection` | MongoDB | structure | Databases, collections, indexes and statistics |
+| `find`, `count`, `aggregate` | MongoDB | data | Reads, 200 documents, 10 s; `$out`, `$merge`, `$where`, `$function` and `$accumulator` refused |
+
+How reads are enforced:
+
+- **PostgreSQL**: the AI has its own connection, opened with `default_transaction_read_only = on`. Each query is one statement that starts with `SELECT`, `WITH`, `VALUES`, `TABLE`, `SHOW` or `EXPLAIN`, runs inside `BEGIN READ ONLY` and is always rolled back. A short list of functions that change settings, end sessions or read server files is refused (`set_config`, `pg_terminate_backend`, `pg_read_file`, `dblink`...). A `WITH ... DELETE` passes the scanner and is stopped by the database itself (tested).
+- **MongoDB** has no read-only mode per session. Only the read tools exist, the pipeline validator refuses the stages that write or run code, and the real barrier is a MongoDB user with the `read` role.
+- **Masking**: columns and fields whose name looks like a secret (`password`, `token`, `secret`, `hash`, `api_key`, `card_number`, `ssn`, `dni`...) come back as `«oculto»`, also inside JSON cells. Hiding the output is not enough, because `WHERE password LIKE 'a%'` would let the AI deduce the value, so **a query, filter, sort, projection or pipeline that names such a word is refused**. `SELECT *` is allowed and comes back masked. It is a safety net, not a guarantee: a secret in a column with an innocent name, or reached through `SELECT t FROM users t` (the whole row as one value), is not caught. A database user without access to those columns is the real protection.
+- The AI connection is separate from the editor's, closes on revoke or expiry, and an error opening it never reveals host, user or paths.
+
+## Register it in Claude Code
+
+`hyrax-mcp` is built next to the app (`target/release/hyrax-mcp.exe`). Then:
+
+```
+claude mcp add hyrax -- "C:\path	o\hyrax-mcp.exe"
+```
+
+It finds Hyrax's data folder by itself (`%APPDATA%\dev.osen.hyrax`); pass `--config-dir <folder>` or set `HYRAX_CONFIG_DIR` for another one. In Hyrax, use the lock button on a connection to give access. With no access active there is no channel and every tool answers that Hyrax is not open.
 
 ## Rules for the tools (M2 and later)
 

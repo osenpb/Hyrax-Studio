@@ -273,6 +273,26 @@ mod tests {
     }
 
     #[test]
+    fn the_stdio_server_offers_exactly_the_tools_the_app_implements() {
+        let source = include_str!("../bin/hyrax-mcp.rs");
+        let mut offered: Vec<String> = source
+            .match_indices("tool(")
+            .filter_map(|(i, _)| {
+                let rest = source[i + 5..].trim_start();
+                rest.strip_prefix('"').map(|r| r.split('"').next().unwrap_or("").to_string())
+            })
+            .collect();
+        offered.sort();
+        let mut implemented: Vec<String> = ["list_schemas", "list_tables", "describe_table", "run_query", "explain", "list_databases", "list_collections", "describe_collection", "find", "count", "aggregate"].map(String::from).to_vec();
+        implemented.push("list_connections".to_string());
+        implemented.sort();
+        assert_eq!(offered, implemented);
+        for name in &offered {
+            assert!(is_tool(name) || name == "list_connections", "{name}");
+        }
+    }
+
+    #[test]
     fn text_arguments_are_trimmed_and_required() {
         let args = json!({ "sql": "  SELECT 1  ", "empty": "   ", "n": 3 });
         assert_eq!(text_arg(&args, "sql").unwrap(), "SELECT 1");

@@ -291,3 +291,127 @@ async fn mongo_tools_read_but_can_never_change_anything() {
     users.drop().await.unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// --- Extremo a extremo: el ejecutable real, el canal real y PostgreSQL real -------------------------
+
+fn shim_path() -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    let dir = exe.parent().unwrap().parent().unwrap();
+    let path = dir.join(if cfg!(windows) { "hyrax-mcp.exe" } else { "hyrax-mcp" });
+    assert!(path.exists(), "compila antes el ejecutable: cargo build --bins ({})", path.display());
+    path
+}
+
+/// Habla con el ejecutable por stdio: manda cada mensaje y lee una respuesta por cada uno que tenga id.
+fn talk(dir: PathBuf, messages: Vec<Value>) -> Vec<Value> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(shim_path())
+        .env("HYRAX_CONFIG_DIR", &dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut answers = Vec::new();
+    for message in messages {
+        writeln!(stdin, "{message}").unwrap();
+        stdin.flush().unwrap();
+        if message.get("id").is_some() {
+            let mut line = String::new();
+            stdout.read_line(&mut line).unwrap();
+            answers.push(serde_json::from_str(&line).unwrap_or_else(|e| panic!("respuesta ilegible {line:?}: {e}")));
+        }
+    }
+    drop(stdin);
+    let _ = child.wait();
+    answers
+}
+
+fn rpc(id: u64, method: &str, params: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+}
+
+fn call_tool(id: u64, name: &str, arguments: Value) -> Value {
+    rpc(id, "tools/call", json!({ "name": name, "arguments": arguments }))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "necesita un PostgreSQL desechable (HYRAX_WRITE_TEST_*) y el ejecutable compilado"]
+async fn the_real_stdio_server_reaches_postgres_through_the_real_channel() {
+    use crate::testing::profile;
+    use std::sync::Arc;
+    let p = profile(false);
+    let dir = temp("e2e");
+    write_profiles(
+        &dir,
+        json!([{ "id": "p1", "name": "Mi ERP", "host": p.host, "port": p.port, "database": p.database, "user": p.user, "password": p.password,
+                 "sslMode": "disable", "readOnly": false, "production": true, "engine": "postgres" }]),
+    );
+    let gateway = Arc::new(super::channel::Gateway::new(dir.clone()));
+
+    // Sin ningún acceso, no hay canal: el ejecutable dice que Hyrax no está disponible.
+    let closed = tokio::task::spawn_blocking({
+        let dir = dir.clone();
+        move || talk(dir, vec![call_tool(1, "list_connections", json!({}))])
+    })
+    .await
+    .unwrap();
+    assert_eq!(closed[0]["result"]["isError"], true);
+    assert!(closed[0]["result"]["content"][0]["text"].as_str().unwrap().contains("not open"), "{}", closed[0]);
+
+    gateway.ctx.grants.grant("p1", "erp", Engine::Postgres, true, Level::Data, 30, Some("Mi ERP"), "Mi ERP").unwrap();
+    gateway.ensure_started().await.unwrap();
+
+    let answers = tokio::task::spawn_blocking({
+        let dir = dir.clone();
+        move || {
+            talk(
+                dir,
+                vec![
+                    rpc(1, "initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "0" } })),
+                    json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+                    rpc(2, "tools/list", json!({})),
+                    call_tool(3, "list_connections", json!({})),
+                    call_tool(4, "run_query", json!({ "connection": "erp", "sql": "SELECT 41 + 1 AS answer, current_setting('transaction_read_only') AS ro" })),
+                    call_tool(5, "run_query", json!({ "connection": "erp", "sql": "DROP TABLE pg_class" })),
+                    call_tool(6, "run_query", json!({ "connection": "otra", "sql": "SELECT 1" })),
+                    call_tool(7, "insert", json!({ "connection": "erp" })),
+                ],
+            )
+        }
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(answers[0]["result"]["serverInfo"]["name"], "hyrax-mcp");
+    assert_eq!(answers[1]["result"]["tools"].as_array().unwrap().len(), 12);
+    let listed = answers[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(listed.contains("\"alias\": \"erp\"") && listed.contains("\"production\": true"), "{listed}");
+    assert!(!listed.contains("Mi ERP") && !listed.contains(&p.host) && !listed.contains(&p.password) && !listed.contains("p1"), "{listed}");
+    assert_eq!(answers[2]["result"]["isError"], false);
+    let rows: Value = serde_json::from_str(answers[3]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(rows["rows"], json!([["42", "on"]]), "{rows}");
+    assert_eq!(answers[4]["result"]["isError"], true, "{}", answers[4]);
+    assert!(answers[4]["result"]["content"][0]["text"].as_str().unwrap().contains("lectura"));
+    assert!(answers[5]["result"]["content"][0]["text"].as_str().unwrap().contains("no tiene acceso"));
+    assert_eq!(answers[6]["error"]["code"], -32602, "una herramienta que no existe es un error de protocolo");
+
+    // Lo que el ejecutable recibió del archivo del canal nunca es una credencial de la base.
+    let channel = std::fs::read_to_string(dir.join("mcp-channel.json")).unwrap();
+    assert!(!channel.contains(&p.password) && !channel.contains(&p.user), "{channel}");
+
+    // Revocar cierra el canal: la siguiente llamada ya no llega.
+    gateway.revoke("p1");
+    let after = tokio::task::spawn_blocking({
+        let dir = dir.clone();
+        move || talk(dir, vec![call_tool(1, "list_connections", json!({}))])
+    })
+    .await
+    .unwrap();
+    assert_eq!(after[0]["result"]["isError"], true);
+    assert!(after[0]["result"]["content"][0]["text"].as_str().unwrap().contains("not open"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Cliente de escritorio para PostgreSQL"
 license = "MIT"
 edition = "2021"
+default-run = "hyrax"
 
 [lib]
 name = "hyrax_lib"
