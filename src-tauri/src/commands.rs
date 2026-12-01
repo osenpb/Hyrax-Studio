@@ -1460,6 +1460,37 @@ pub async fn kv_apply(
     kv::write::apply(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &mutation).await
 }
 
+/// Exporta claves (por patrón y tipo) como JSON. No escribe nada en Redis: la interfaz guarda el archivo.
+#[tauri::command]
+pub async fn kv_export(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    pattern: String,
+    kind: Option<String>,
+) -> Result<kv::transfer::Exported, String> {
+    kv::transfer::export(kv_session(&state, &id)?.as_ref(), db, &pattern, kind.as_deref()).await
+}
+
+/// Qué traería importar este JSON a la base (cuántas claves, de qué tipo, cuántas ya existen). No escribe.
+#[tauri::command]
+pub async fn kv_import_preview(state: State<'_, Sessions>, id: String, db: i64, json: String) -> Result<kv::transfer::ImportPreview, String> {
+    kv::transfer::preview(kv_session(&state, &id)?.as_ref(), db, &json).await
+}
+
+/// Importa claves de un JSON exportado. Solo con la escritura habilitada; en producción pide escribir `importar N`.
+#[tauri::command]
+pub async fn kv_import(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    json: String,
+    mode: kv::transfer::Mode,
+    confirm: Option<String>,
+) -> Result<kv::transfer::Imported, String> {
+    kv::transfer::import(kv_session(&state, &id)?.as_ref(), db, &json, mode, confirm.as_deref()).await
+}
+
 /// Resumen del servidor (`INFO`). Solo lee.
 #[tauri::command]
 pub async fn kv_server_summary(state: State<'_, Sessions>, id: String) -> Result<kv::admin::ServerSummary, String> {

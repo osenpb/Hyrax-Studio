@@ -16,6 +16,7 @@ pub mod console;
 pub mod help;
 mod reply;
 pub mod streams;
+pub mod transfer;
 pub mod write;
 
 #[cfg(test)]

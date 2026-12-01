@@ -566,3 +566,89 @@ async fn stream_groups_are_created_read_acknowledged_and_removed_and_clients_are
     admin::kill_client(&s, victim).await.unwrap();
     assert!(admin::kill_client(&s, victim).await.unwrap_err().contains("ya no está"));
 }
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable y HYRAX_REDIS_WRITE_TEST=1"]
+async fn export_then_import_copies_every_type_including_binary_keys_and_expiry() {
+    use super::transfer::{self, Mode};
+    let s = writer();
+    let (from, to) = (7, 8);
+    let p = "hyrax-test:tr:";
+    // Siembra una clave de cada tipo en la base 7 (con nombres binarios, valores con comillas y una caducidad).
+    let mut seed = redis::pipe();
+    seed.cmd("SET").arg(format!("{p}s")).arg("a \"b\"\nSET x y").ignore();
+    seed.cmd("SET").arg(format!("{p}ttl")).arg("1").arg("PX").arg(600_000).ignore();
+    seed.cmd("SET").arg([p.as_bytes(), &[0xFF, 0x00, b'k']].concat()).arg([0xDEu8, 0xAD].as_slice()).ignore();
+    seed.cmd("HSET").arg(format!("{p}h")).arg("a").arg("1").arg("b").arg([0xFFu8].as_slice()).ignore();
+    seed.cmd("RPUSH").arg(format!("{p}l")).arg("x").arg("y").arg("x").ignore();
+    seed.cmd("SADD").arg(format!("{p}set")).arg("m1").arg("m2").ignore();
+    seed.cmd("ZADD").arg(format!("{p}z")).arg(1.5).arg("a").arg("+inf").arg("top").ignore();
+    seed.cmd("XADD").arg(format!("{p}x")).arg("1-1").arg("n").arg("1").ignore();
+    seed.cmd("XADD").arg(format!("{p}x")).arg("2-1").arg("n").arg("2").arg("m").arg("z").ignore();
+    let _: () = s.run_pipeline(from, &seed).await.unwrap();
+
+    let out = transfer::export(&s, from, &format!("{p}*"), None).await.unwrap();
+    assert_eq!((out.exported, out.truncated), (8, false), "{:?}", out.skipped);
+    assert!(out.skipped.is_empty());
+
+    // Vista previa en la base 8 (vacía): 8 válidas, ninguna existe.
+    let preview = transfer::preview(&s, to, &out.json).await.unwrap();
+    assert_eq!((preview.keys, preview.valid, preview.existing), (8, 8, 0), "{preview:?}");
+    assert_eq!(preview.by_type.iter().map(|(_, n)| n).sum::<usize>(), 8);
+
+    // Sin escritura no se importa nada.
+    s.set_writable(false);
+    assert!(transfer::import(&s, to, &out.json, Mode::Skip, None).await.unwrap_err().contains("solo lectura"));
+    s.set_writable(true);
+    let done = transfer::import(&s, to, &out.json, Mode::Skip, None).await.unwrap();
+    assert_eq!((done.imported, done.skipped_existing), (8, 0));
+
+    // Lo importado es idéntico: se exporta de nuevo y los valores coinciden (la caducidad cambia solo en milisegundos).
+    let again = transfer::export(&s, to, &format!("{p}*"), None).await.unwrap();
+    let a: transfer::Document = serde_json::from_str(&out.json).unwrap();
+    let b: transfer::Document = serde_json::from_str(&again.json).unwrap();
+    assert_eq!(a.keys.len(), b.keys.len());
+    for (x, y) in a.keys.iter().zip(&b.keys) {
+        assert_eq!((&x.key, &x.value), (&y.key, &y.value));
+        assert_eq!(x.ttl_ms.is_some(), y.ttl_ms.is_some());
+        if let (Some(t1), Some(t2)) = (x.ttl_ms, y.ttl_ms) {
+            assert!(t2 <= t1 && t1 - t2 < 5000, "{t1} {t2}");
+        }
+    }
+
+    // `skip` no pisa; `overwrite` sí. Cambia un valor en el destino y comprueba cada modo.
+    let _: () = s.run(to, redis::cmd("SET").arg(format!("{p}s")).arg("cambiado")).await.unwrap();
+    let skipped = transfer::import(&s, to, &out.json, Mode::Skip, None).await.unwrap();
+    assert_eq!((skipped.imported, skipped.skipped_existing), (0, 8));
+    let kept: String = s.run(to, redis::cmd("GET").arg(format!("{p}s"))).await.unwrap();
+    assert_eq!(kept, "cambiado");
+    let p2 = transfer::preview(&s, to, &out.json).await.unwrap();
+    assert_eq!(p2.existing, 8);
+    // Con overwrite una clave de otro tipo se reemplaza entera.
+    let _: () = s.run(to, redis::cmd("DEL").arg(format!("{p}l"))).await.unwrap();
+    let _: u64 = s.run(to, redis::cmd("SADD").arg(format!("{p}l")).arg("intruso")).await.unwrap();
+    let over = transfer::import(&s, to, &out.json, Mode::Overwrite, None).await.unwrap();
+    assert_eq!(over.imported, 8);
+    let kind: String = s.run(to, redis::cmd("TYPE").arg(format!("{p}l"))).await.unwrap();
+    assert_eq!(kind, "list");
+    let restored: String = s.run(to, redis::cmd("GET").arg(format!("{p}s"))).await.unwrap();
+    assert_eq!(restored, "a \"b\"\nSET x y");
+
+    // En producción hay que escribir «importar N».
+    let prod = KvSession { production: true, ..live() };
+    prod.set_writable(true);
+    assert!(transfer::import(&prod, to, &out.json, Mode::Skip, None).await.unwrap_err().contains("importar 8"));
+    assert!(transfer::import(&prod, to, &out.json, Mode::Skip, Some("importar 8")).await.is_ok());
+
+    // Un archivo ajeno se rechaza y no toca nada.
+    assert!(transfer::import(&s, to, "{\"a\":1}", Mode::Skip, None).await.is_err());
+
+    // Limpieza: solo las claves de prueba, por patrón.
+    for db in [from, to] {
+        let found = all_keys(&s, db, &format!("{p}*"), None, 100).await;
+        for k in found {
+            let raw = if let Some(h) = k.hex { hex_decode(&h).unwrap() } else { k.key.into_bytes() };
+            let _: u64 = s.run(db, redis::cmd("UNLINK").arg(raw.as_slice())).await.unwrap();
+        }
+    }
+}
