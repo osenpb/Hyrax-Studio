@@ -131,6 +131,34 @@ pub fn transaction_control(sql: &str) -> Option<String> {
     None
 }
 
+/// La primera sentencia destructiva del texto (DROP, TRUNCATE, DELETE, ALTER ... DROP, o un DELETE dentro de un WITH,
+/// un MERGE o un EXPLAIN), o `None`. Ignora comentarios, cadenas y bloques `$$`; no ve lo que ocurre dentro de funciones
+/// ni de `DO`, así que no es una barrera completa: complementa a los permisos de la base.
+pub fn destructive(sql: &str) -> Option<String> {
+    for statement in statements(sql) {
+        let words: Vec<String> = statement
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .filter(|w| !w.is_empty())
+            .map(|w| w.to_lowercase())
+            .collect();
+        let first = words.first().map(String::as_str).unwrap_or("");
+        let has = |w: &str| words.iter().any(|x| x == w);
+        match first {
+            "drop" => return Some("DROP".to_string()),
+            "truncate" => return Some("TRUNCATE".to_string()),
+            "delete" => return Some("DELETE".to_string()),
+            "alter" if has("drop") => return Some("ALTER ... DROP".to_string()),
+            "explain" if has("drop") => return Some("DROP".to_string()),
+            "explain" if has("truncate") => return Some("TRUNCATE".to_string()),
+            _ => {}
+        }
+        if words.windows(2).any(|w| (w[0] == "delete" && w[1] == "from") || (w[0] == "then" && w[1] == "delete")) {
+            return Some("DELETE".to_string());
+        }
+    }
+    None
+}
+
 pub fn switches_to_read_write(sql: &str) -> bool {
     let squash = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let raw = squash(&sql.to_lowercase());
@@ -164,6 +192,40 @@ mod tests {
         assert!(code.contains("SELECT"));
         assert!(code.contains("FROM t"));
         assert_eq!(code.chars().count(), sql.chars().count());
+    }
+
+    #[test]
+    fn finds_destructive_statements_and_leaves_the_rest() {
+        for sql in [
+            "DROP TABLE t",
+            "  -- nota
+ drop table t",
+            "SELECT 1; TRUNCATE t",
+            "delete from t where id = 1",
+            "ALTER TABLE t DROP COLUMN c",
+            "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
+            "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE",
+            "EXPLAIN ANALYZE DROP TABLE t",
+        ] {
+            assert!(destructive(sql).is_some(), "{sql}");
+        }
+        for sql in [
+            "SELECT * FROM t",
+            "SELECT 'DROP TABLE t; DELETE FROM t'",
+            "-- DROP TABLE t
+SELECT 1",
+            "/* DELETE FROM t */ UPDATE t SET a = 1",
+            "INSERT INTO t VALUES (1)",
+            "CREATE TABLE c (id int REFERENCES t(id) ON DELETE CASCADE)",
+            "CREATE TRIGGER x AFTER DELETE ON t FOR EACH ROW EXECUTE FUNCTION f()",
+            "ALTER TABLE t ADD COLUMN c int",
+            "SELECT \"drop\", \"delete from\" FROM t",
+            "CREATE FUNCTION f() RETURNS void AS $$ DELETE FROM t $$ LANGUAGE sql",
+            "EXPLAIN SELECT 1",
+        ] {
+            assert!(destructive(sql).is_none(), "{sql}");
+        }
+        assert_eq!(destructive("select 1; delete from t").as_deref(), Some("DELETE"));
     }
 
     #[test]

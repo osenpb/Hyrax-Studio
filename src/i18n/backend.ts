@@ -496,6 +496,10 @@ const RULES: [string, string][] = [
   // --- eliminar ---
   ["Para eliminarlo hay que escribir su nombre exacto ({}).", "To drop it you must type its exact name ({1})."],
   [
+    "Esta conexión está marcada como producción: el editor no ejecuta sentencias destructivas ({}). Hazlo desde una conexión que no sea de producción.",
+    "This connection is marked as production: the editor does not run destructive statements ({1}). Do it from a connection that is not production.",
+  ],
+  [
     "Esta conexión está marcada como producción: aquí no se pueden eliminar objetos ni borrar datos en bloque. Hazlo desde una conexión que no sea de producción.",
     "This connection is marked as production: objects cannot be dropped and data cannot be deleted in bulk here. Do it from a connection that is not production.",
   ],

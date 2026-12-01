@@ -246,6 +246,13 @@ mod tests {
             let blocked = drop_object(&prod, "hyrax_drop", "solo", "table", cascade, "solo").await.unwrap_err();
             assert!(blocked.contains("producción"), "{blocked}");
         }
+        // Lo mismo desde el editor SQL: lo destructivo se rechaza y lo demás corre.
+        for sql in ["DROP TABLE hyrax_drop.solo", "delete from hyrax_drop.solo", "TRUNCATE hyrax_drop.solo", "SELECT 1; DROP TABLE hyrax_drop.solo"] {
+            let blocked = db::run_sql(&prod, sql, 100, 0).await.unwrap_err();
+            assert!(blocked.contains("destructivas"), "{sql}: {blocked}");
+        }
+        assert_eq!(db::run_sql(&prod, "SELECT 1", 100, 0).await.unwrap().results[0].rows[0][0].as_deref(), Some("1"));
+        assert!(exists("solo").await);
         let blocked_db = drop_database(&prod_profile, "hyrax_never_exists", false, "hyrax_never_exists").await.unwrap_err();
         assert!(blocked_db.contains("producción"), "{blocked_db}");
         assert!(exists("solo").await && exists("parent").await);

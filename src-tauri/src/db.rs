@@ -300,6 +300,18 @@ pub async fn enforce_write_window(session: &Session) {
     }
 }
 
+/// En producción el editor no ejecuta sentencias destructivas (DROP, TRUNCATE, DELETE). El ensayo con ROLLBACK sí se permite.
+pub fn refuse_destructive_in_production(production: bool, sql: &str) -> Result<(), String> {
+    if production {
+        if let Some(word) = crate::sqlscan::destructive(sql) {
+            return Err(format!(
+                "Esta conexión está marcada como producción: el editor no ejecuta sentencias destructivas ({word}). Hazlo desde una conexión que no sea de producción."
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn guard_read_only(session: &Session, sql: &str) -> Result<(), String> {
     if session.read_only.load(Ordering::SeqCst) && crate::sqlscan::switches_to_read_write(sql) {
         return Err(
@@ -510,6 +522,7 @@ pub async fn run_sql(
     timeout_ms: u64,
 ) -> Result<QueryOutput, String> {
     guard_read_only(session, sql)?;
+    refuse_destructive_in_production(session.production, sql)?;
     let started = Instant::now();
     let results = run_simple(session, sql, limit, timeout_ms).await?;
     Ok(QueryOutput {

@@ -925,6 +925,7 @@ impl RelationalEngine for SqliteSession {
 
     async fn run_sql(&self, sql: &str, limit: usize, timeout_ms: u64) -> Result<QueryOutput, String> {
         check_sql(sql)?;
+        db::refuse_destructive_in_production(self.production, sql)?;
         let sql = sql.to_string();
         let started = Instant::now();
         let results = self.run_user_sql(timeout_ms, move |conn| run_statements(conn, &sql, limit)).await?;
