@@ -58,6 +58,7 @@ const RULES: [string, string][] = [
   ],
   ["No se pudo hablar con Redis: {}", "Could not talk to Redis: {1}"],
   ["Error de Redis: {}", "Redis error: {1}"],
+  ["Indica entre 1 y {} miembros.", "Give between 1 and {1} members."],
   [
     "El cliente ya no está conectado.",
     "The client is no longer connected.",

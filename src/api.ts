@@ -551,7 +551,7 @@ export interface KvPair {
 }
 
 export type KvValue =
-  | { type: "string"; text: string; bytes: number; binary: boolean; truncated: boolean; hex: string | null }
+  | { type: "string"; text: string; bytes: number; binary: boolean; truncated: boolean; hex: string | null; hyperloglog: number | null }
   | { type: "hash"; fields: KvPair[]; cursor: string; total: number }
   | { type: "list"; items: string[]; start: number; total: number }
   | { type: "set"; members: string[]; cursor: string; total: number }
@@ -764,6 +764,8 @@ export const api = {
     invoke<KvStreamConsumer[]>("kv_stream_consumers", { id, db, key, group }),
   kvStreamPending: (id: string, db: number, key: KvKey, group: string, count: number) =>
     invoke<KvStreamPending[]>("kv_stream_pending", { id, db, key, group, count }),
+  kvGeoPositions: (id: string, db: number, key: KvKey, members: string[]) =>
+    invoke<({ lon: number; lat: number } | null)[]>("kv_geo_positions", { id, db, key, members }),
   kvCommandHelp: (id: string, db: number, name: string) => invoke<KvCommandHelp>("kv_command_help", { id, db, name }),
   kvBulkPreview: (id: string, db: number, pattern: string, kind: KvKind | null) =>
     invoke<KvBulkPreview>("kv_bulk_preview", { id, db, pattern, kind }),

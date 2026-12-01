@@ -146,14 +146,18 @@ vi.mock("@tauri-apps/api/core", () => ({
             { key: "config", lossy: false, hex: null, kind: "string", ttlMs: null },
             { key: "bin\uFFFDkey", lossy: true, hex: "62696eff6b6579", kind: "string", ttlMs: null },
             { key: "jobs", lossy: false, hex: null, kind: "stream", ttlMs: null },
+            { key: "visitors", lossy: false, hex: null, kind: "string", ttlMs: null },
+            { key: "places", lossy: false, hex: null, kind: "zset", ttlMs: null },
           ],
         };
       case "kv_key_info": {
         const key = typeof args.key === "string" ? args.key : "binario";
-        return { key, hex: typeof args.key === "string" ? null : (args.key as { hex: string }).hex, kind: key === "user:1" ? "hash" : key === "jobs" ? "stream" : "string", ttlMs: key === "greeting" ? 60000 : null, length: 4, memory: 96, encoding: "embstr" };
+        return { key, hex: typeof args.key === "string" ? null : (args.key as { hex: string }).hex, kind: key === "user:1" ? "hash" : key === "jobs" ? "stream" : key === "places" ? "zset" : "string", ttlMs: key === "greeting" ? 60000 : null, length: 4, memory: 96, encoding: "embstr" };
       }
       case "kv_value": {
         if (args.key === "user:1") return { type: "hash", fields: [{ field: "name", value: "Ana" }, { field: "visits", value: "7" }], cursor: "0", total: 2 };
+        if (args.key === "visitors") return { type: "string", text: "", bytes: 16, binary: true, truncated: false, hex: "48 59 4C 4C 01 00 00 00 00 00 00 00 00 00 00 FF", hyperloglog: 3 };
+        if (args.key === "places") return { type: "zset", members: [{ member: "madrid", score: 3471579339630479 }, { member: "nave", score: 1 }], start: 0, total: 2 };
         if (args.key === "jobs") return { type: "stream", entries: [{ id: "1-0", fields: [{ field: "n", value: "1" }] }], total: 1, nextBefore: null };
         if (args.key === "config") return { type: "string", text: '{"a":1,"b":[1,2]}', bytes: 17, binary: false, truncated: false, hex: "7B 22 61 22 3A 31 7D" };
         return { type: "string", text: "hola", bytes: 4, binary: false, truncated: false, hex: "68 6F 6C 61" };
@@ -164,6 +168,8 @@ vi.mock("@tauri-apps/api/core", () => ({
         const mutation = args.mutation as { op: string; to?: string };
         return { affected: 1, id: mutation.op === "rename" || mutation.op === "copy" ? (mutation.to ?? null) : null };
       }
+      case "kv_geo_positions":
+        return [{ lon: -3.7038, lat: 40.4168 }, null];
       case "kv_subscribe":
         return { id: 1, seconds: 300 };
       case "kv_pubsub_poll":
@@ -2365,6 +2371,34 @@ describe("Redis", () => {
     // La flecha hacia arriba recupera la última orden.
     await user.keyboard("{ArrowUp}");
     expect((screen.getByLabelText("Orden de Redis") as HTMLInputElement).value).toBe("FLUSHALL");
+  });
+
+  it("un HyperLogLog muestra su estimación y cualquier texto se puede ver en bits", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "visitors");
+    expect(await screen.findByText(/HyperLogLog: unos 3 elementos distintos/)).toBeTruthy();
+    // No se ofrece como texto roto: hay vista hexadecimal y de bits.
+    await user.click(screen.getByRole("button", { name: "Bits" }));
+    const bits = await screen.findByLabelText("Bits del valor");
+    expect(bits.textContent).toContain("01001000 01011001 01001100 01001100 00000001");
+    expect(bits.textContent).toContain("11111111");
+    expect(screen.getByText(/Bits a 1 en lo mostrado: 21./)).toBeTruthy();
+  });
+
+  it("un conjunto ordenado puede verse como coordenadas de geolocalización", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "places");
+    await screen.findByText("madrid");
+    await user.click(screen.getByRole("button", { name: "Ver coordenadas" }));
+    expect(await screen.findByText("-3.70380")).toBeTruthy();
+    expect(screen.getByText("40.41680")).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "kv_geo_positions").pop()?.args).toEqual({ id: "r1", db: 0, key: "places", members: ["madrid", "nave"] });
+    // Un miembro sin coordenadas sale con un guion, y se pueden ocultar.
+    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    await user.click(screen.getByRole("button", { name: "Ocultar coordenadas" }));
+    expect(screen.queryByText("-3.70380")).toBeNull();
   });
 
   it("Pub/Sub: escucha canales con su propia suscripción, muestra los mensajes y publica solo con la escritura habilitada", async () => {

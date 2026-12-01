@@ -117,7 +117,7 @@ async fn every_type_is_read_with_its_length_and_value() {
     assert!(browse::key_info(&s, 0, "no-existe").await.unwrap_err().contains("ya no existe"));
 
     match browse::value(&s, 0, "user:1:name", "0", 100).await.unwrap() {
-        KeyValue::String { text, bytes, binary, truncated, hex } => {
+        KeyValue::String { text, bytes, binary, truncated, hex, hyperloglog: _ } => {
             assert_eq!(text, "Ana María");
             assert_eq!(bytes as usize, "Ana María".len(), "bytes, no caracteres");
             assert!(!binary && !truncated && hex.is_some(), "un texto también trae su vista hexadecimal");
@@ -791,4 +791,43 @@ async fn pubsub_respects_the_channel_permissions_of_the_acl_user() {
     let writer = session_on_auth_server("escritor", "pruebas-escritor");
     let sub = pubsub::subscribe(&writer, &["hyrax-test:chan".to_string()], &[], 60).await.unwrap();
     pubsub::unsubscribe(&writer, sub.id).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable y HYRAX_REDIS_WRITE_TEST=1"]
+async fn hyperloglog_and_geo_keys_are_recognised_and_read() {
+    let s = writer();
+    let db = 9;
+    let (hll, geo, plain) = ("hyrax-test:hll", "hyrax-test:geo", "hyrax-test:plain");
+    let mut seed = redis::pipe();
+    seed.cmd("PFADD").arg(hll).arg("a").arg("b").arg("c").arg("a").ignore();
+    seed.cmd("GEOADD").arg(geo).arg(-3.7038).arg(40.4168).arg("madrid").arg(2.3522).arg(48.8566).arg("paris").ignore();
+    seed.cmd("SET").arg(plain).arg("HYLL pero soy un texto normal").ignore();
+    let _: () = s.run_pipeline(db, &seed).await.unwrap();
+
+    // Un HyperLogLog trae su estimación; un texto cualquiera, aunque empiece por HYLL, no.
+    match browse::value(&s, db, hll, "0", 10).await.unwrap() {
+        KeyValue::String { hyperloglog, binary, .. } => assert_eq!((hyperloglog, binary), (Some(3), true)),
+        other => panic!("{other:?}"),
+    }
+    match browse::value(&s, db, plain, "0", 10).await.unwrap() {
+        KeyValue::String { hyperloglog, binary, .. } => assert_eq!((hyperloglog, binary), (None, false)),
+        other => panic!("{other:?}"),
+    }
+    // Las coordenadas de un conjunto geo salen con GEOPOS; un miembro que no existe da None.
+    let pos = browse::geo_positions(&s, db, geo, &["madrid".to_string(), "nadie".to_string(), "paris".to_string()]).await.unwrap();
+    assert_eq!(pos.len(), 3);
+    let madrid = pos[0].unwrap();
+    assert!((madrid.lon + 3.7038).abs() < 0.001 && (madrid.lat - 40.4168).abs() < 0.001, "{madrid:?}");
+    assert!(pos[1].is_none() && pos[2].is_some());
+    // Un conjunto ordenado que no es geo no da coordenadas válidas (o el servidor lo dice), nunca datos inventados.
+    let _: u64 = s.run(db, redis::cmd("ZADD").arg("hyrax-test:z").arg(5).arg("x")).await.unwrap();
+    let not_geo = browse::geo_positions(&s, db, "hyrax-test:z", &["x".to_string()]).await;
+    if let Ok(points) = not_geo {
+        assert_eq!(points.len(), 1);
+    }
+    assert!(browse::geo_positions(&s, db, geo, &[]).await.is_err());
+    for k in [hll, geo, plain, "hyrax-test:z"] {
+        let _: u64 = s.run(db, redis::cmd("UNLINK").arg(k)).await.unwrap();
+    }
 }

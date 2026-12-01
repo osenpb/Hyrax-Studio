@@ -96,6 +96,29 @@ export function formatJsonForSave(text: string, compact: boolean): string {
 }
 
 /** Hexadecimal con espacios (`DE AD BE EF`) en líneas de 16 bytes, para leerlo. */
+/** Cada byte del valor en binario (el bit 0 de un bitmap de Redis es el más significativo del primer byte), 8 bytes por línea. */
+export function bitLines(hex: string): string {
+  const bytes = hex.trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  for (let i = 0; i < bytes.length; i += 8) {
+    const bits = bytes
+      .slice(i, i + 8)
+      .map((b) => parseInt(b, 16).toString(2).padStart(8, "0"))
+      .join(" ");
+    lines.push(`${String(i * 8).padStart(6, " ")}  ${bits}`);
+  }
+  return lines.join("\n");
+}
+
+/** Cuántos bits valen 1 en los bytes dados (hexadecimal con espacios). */
+export function bitCount(hex: string): number {
+  let n = 0;
+  for (const b of hex.trim().split(/\s+/).filter(Boolean)) {
+    for (let v = parseInt(b, 16); v > 0; v >>= 1) n += v & 1;
+  }
+  return n;
+}
+
 export function hexLines(hex: string): string {
   const bytes = hex.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];

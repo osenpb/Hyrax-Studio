@@ -90,6 +90,7 @@ pub fn run() {
             commands::kv_command,
             commands::kv_bulk_preview,
             commands::kv_command_help,
+            commands::kv_geo_positions,
             commands::kv_subscribe,
             commands::kv_pubsub_poll,
             commands::kv_unsubscribe,

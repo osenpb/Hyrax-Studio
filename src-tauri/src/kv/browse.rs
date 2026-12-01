@@ -84,7 +84,8 @@ pub struct StreamEntry {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum KeyValue {
-    String { text: String, bytes: u64, binary: bool, truncated: bool, hex: Option<String> },
+    /// `hyperloglog` es la cardinalidad estimada cuando el texto es en realidad un HyperLogLog (`PFADD`).
+    String { text: String, bytes: u64, binary: bool, truncated: bool, hex: Option<String>, hyperloglog: Option<u64> },
     Hash { fields: Vec<Pair>, cursor: String, total: u64 },
     List { items: Vec<String>, start: u64, total: u64 },
     Set { members: Vec<String>, cursor: String, total: u64 },
@@ -242,6 +243,40 @@ pub fn decode_string(bytes: &[u8], truncated: bool) -> (String, bool, Option<Str
     }
 }
 
+/// Los HyperLogLog de Redis empiezan por «HYLL», un byte de codificación (0 densa, 1 dispersa) y tres de relleno a cero.
+pub fn is_hyperloglog(bytes: &[u8]) -> bool {
+    bytes.len() >= 16 && bytes.starts_with(b"HYLL") && bytes[4] <= 1 && bytes[5..8] == [0, 0, 0]
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GeoPoint {
+    pub lon: f64,
+    pub lat: f64,
+}
+
+const MAX_GEO_MEMBERS: usize = 500;
+
+/// Coordenadas de los miembros de un conjunto ordenado que sea de geolocalización (`GEOPOS`, solo lectura).
+/// Un miembro que no tiene coordenadas válidas devuelve `None`.
+pub async fn geo_positions<K: AsRef<[u8]> + ?Sized>(
+    session: &KvSession,
+    db: i64,
+    key: &K,
+    members: &[String],
+) -> Result<Vec<Option<GeoPoint>>, String> {
+    if members.is_empty() || members.len() > MAX_GEO_MEMBERS {
+        return Err(format!("Indica entre 1 y {MAX_GEO_MEMBERS} miembros."));
+    }
+    let mut cmd = redis::cmd("GEOPOS");
+    cmd.arg(key.as_ref());
+    for member in members {
+        cmd.arg(member.as_str());
+    }
+    let raw: Vec<Option<(f64, f64)>> = session.run(db, &cmd).await?;
+    Ok(raw.into_iter().map(|p| p.map(|(lon, lat)| GeoPoint { lon, lat })).collect())
+}
+
 fn pairs(flat: Vec<Vec<u8>>) -> Vec<Pair> {
     flat.chunks(2).filter(|c| c.len() == 2).map(|c| Pair { field: lossy(&c[0]), value: lossy(&c[1]) }).collect()
 }
@@ -270,7 +305,13 @@ pub async fn value<K: AsRef<[u8]> + ?Sized>(
                 .await?;
             let truncated = total as usize > MAX_STRING_BYTES;
             let (text, binary, hex) = decode_string(&bytes, truncated);
-            KeyValue::String { text, bytes: total, binary, truncated, hex }
+            // Un HyperLogLog es un texto con la cabecera «HYLL»: se lee su estimación (nunca con un valor corrupto).
+            let hyperloglog = if is_hyperloglog(&bytes) {
+                session.run::<u64>(db, redis::cmd("PFCOUNT").arg(key)).await.ok()
+            } else {
+                None
+            };
+            KeyValue::String { text, bytes: total, binary, truncated, hex, hyperloglog }
         }
         "hash" => {
             let cursor = start()?;
@@ -367,6 +408,21 @@ mod tests {
         let p = pairs(flat);
         assert_eq!(p.len(), 2);
         assert_eq!((p[1].field.as_str(), p[1].value.as_str()), ("b", "2"));
+    }
+
+    #[test]
+    fn a_hyperloglog_is_recognised_only_by_its_exact_header() {
+        let mut hll = b"HYLL".to_vec();
+        hll.extend([1, 0, 0, 0]);
+        hll.extend([0u8; 8]);
+        assert!(is_hyperloglog(&hll));
+        hll[4] = 0;
+        assert!(is_hyperloglog(&hll));
+        hll[4] = 2;
+        assert!(!is_hyperloglog(&hll), "una codificación desconocida no es un HyperLogLog");
+        assert!(!is_hyperloglog(b"HYLL texto normal que empieza igual"));
+        assert!(!is_hyperloglog(b"HYLL"), "demasiado corto");
+        assert!(!is_hyperloglog(b"hola mundo, esto es texto"));
     }
 
     #[test]

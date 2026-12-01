@@ -1575,6 +1575,18 @@ pub async fn kv_stream_pending(
     kv::streams::pending(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &group, count).await
 }
 
+/// Coordenadas de los miembros de un conjunto ordenado de geolocalización. Solo lee.
+#[tauri::command]
+pub async fn kv_geo_positions(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    key: kv::KvKey,
+    members: Vec<String>,
+) -> Result<Vec<Option<kv::browse::GeoPoint>>, String> {
+    kv::browse::geo_positions(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &members).await
+}
+
 /// Ayuda de una orden (resumen y sintaxis) a partir de `COMMAND DOCS`. Solo lee.
 #[tauri::command]
 pub async fn kv_command_help(state: State<'_, Sessions>, id: String, db: i64, name: String) -> Result<kv::help::CommandHelp, String> {

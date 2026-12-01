@@ -5,7 +5,7 @@ import KvTable from "./KvTable";
 import { RedisExportDialog } from "./RedisTransferDialogs";
 import { escapeGlob } from "../redisTree";
 import RedisStreamGroups from "./RedisStreamGroups";
-import { formatBytes, formatJsonForSave, formatTtl, hexLines, isCompactJson, parseFieldLines, parseJsonContainer, parseSeconds, prettyJson } from "../kv";
+import { bitCount, bitLines, formatBytes, formatJsonForSave, formatTtl, hexLines, isCompactJson, parseFieldLines, parseJsonContainer, parseSeconds, prettyJson } from "../kv";
 import Icon from "./Icon";
 import KvPrompt, { type PromptField } from "./KvPrompt";
 import ModeChip from "./ModeChip";
@@ -37,7 +37,7 @@ const PAGE = 100;
 /** Hasta cuántos bytes trae el visor en hexadecimal: si el valor es más largo, no se puede editar como bytes. */
 const HEX_EDIT_LIMIT = 4096;
 
-type StringMode = "text" | "json" | "hex";
+type StringMode = "text" | "json" | "hex" | "bits";
 
 interface Dialog {
   title: string;
@@ -87,6 +87,8 @@ export default function RedisKeyTab(props: Props) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [mode, setMode] = useState<StringMode | null>(null);
   const [exporting, setExporting] = useState(false);
+  /** Coordenadas de los miembros mostrados de un conjunto ordenado, si se pidieron (`null` = no se pidieron). */
+  const [geo, setGeo] = useState<Record<string, { lon: number; lat: number } | null> | null>(null);
 
   /** Cada cuántos segundos se vuelve a leer la clave (0 = no). Vuelve a la primera página del valor. */
   const [auto, setAuto] = useState(0);
@@ -100,6 +102,7 @@ export default function RedisKeyTab(props: Props) {
     try {
       const [i, v] = await Promise.all([api.kvKeyInfo(profileId, db, ref), api.kvValue(profileId, db, ref, "0", PAGE)]);
       fetchedAt.current = Date.now();
+      setGeo(null);
       setNow(fetchedAt.current);
       setInfo(i);
       setValue(v);
@@ -336,10 +339,10 @@ export default function RedisKeyTab(props: Props) {
 
   const stringBody = (v: Extract<KvValue, { type: "string" }>): ReactNode => {
     const json = v.binary || v.truncated ? null : parseJsonContainer(v.text);
-    const modes: StringMode[] = [...(v.binary ? [] : (["text"] as StringMode[])), ...(json ? (["json"] as StringMode[]) : []), "hex"];
+    const modes: StringMode[] = [...(v.binary ? [] : (["text"] as StringMode[])), ...(json ? (["json"] as StringMode[]) : []), "hex", "bits"];
     const current: StringMode = mode && modes.includes(mode) ? mode : modes[0];
     const hexComplete = v.bytes <= HEX_EDIT_LIMIT;
-    const label: Record<StringMode, string> = { text: t("Texto"), json: "JSON", hex: "Hex" };
+    const label: Record<StringMode, string> = { text: t("Texto"), json: "JSON", hex: "Hex", bits: t("Bits") };
     return (
       <div className="kv-string">
         {modes.length > 1 && (
@@ -351,7 +354,13 @@ export default function RedisKeyTab(props: Props) {
             ))}
           </div>
         )}
-        {v.binary && (
+        {v.hyperloglog != null && (
+          <div className="alert alert-info" role="note">
+            <Icon name="database" size={15} />
+            <span>{t("HyperLogLog: unos {n} elementos distintos (estimación, con un error de alrededor del 0,81 %). Se puede ampliar con PFADD desde la consola.", { n: v.hyperloglog.toLocaleString() })}</span>
+          </div>
+        )}
+        {v.binary && v.hyperloglog == null && (
           <div className="alert alert-warn">
             <Icon name="alert" size={15} />
             <span>{t("El valor no es texto ({n} bytes): se muestra en hexadecimal.", { n: v.bytes })}</span>
@@ -365,6 +374,15 @@ export default function RedisKeyTab(props: Props) {
         )}
         {current === "text" && <pre className="kv-text">{v.text}</pre>}
         {current === "json" && json !== null && <pre className="kv-text">{prettyJson(json)}</pre>}
+        {current === "bits" && (
+          <>
+            <p className="muted">
+              {t("Bit 0 = el más significativo del primer byte (como GETBIT y SETBIT). Bits a 1 en lo mostrado: {n}.", { n: bitCount(v.hex ?? "") })}
+              {!hexComplete ? " " + t("Se muestran los primeros {n} bytes.", { n: HEX_EDIT_LIMIT }) : ""}
+            </p>
+            <pre className="kv-text kv-hex" aria-label={t("Bits del valor")}>{bitLines(v.hex ?? "")}</pre>
+          </>
+        )}
         {current === "hex" && (
           <>
             {!hexComplete && <p className="muted">{t("Se muestran los primeros {n} bytes.", { n: HEX_EDIT_LIMIT })}</p>}
@@ -372,7 +390,7 @@ export default function RedisKeyTab(props: Props) {
           </>
         )}
         <div className="kv-edit-row">
-          {current === "hex" ? (
+          {current === "bits" ? null : current === "hex" ? (
             <button disabled={!canWrite || !hexComplete} title={canWrite ? (hexComplete ? undefined : t("Es demasiado grande para editarlo como bytes.")) : writeTitle} onClick={() => editHex(v.hex ?? "")}>
               <Icon name="edit" size={13} /> {t("Editar los bytes")}
             </button>
@@ -388,6 +406,17 @@ export default function RedisKeyTab(props: Props) {
         </div>
       </div>
     );
+  };
+
+  /** Pide las coordenadas de los miembros mostrados (GEOPOS): sirve si el conjunto ordenado es de geolocalización. */
+  const showCoordinates = async (members: string[]) => {
+    setError(null);
+    try {
+      const points = await api.kvGeoPositions(profileId, db, ref, members);
+      setGeo(Object.fromEntries(members.map((m, i) => [m, points[i] ?? null])));
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
 
   const body = (): ReactNode => {
@@ -460,11 +489,12 @@ export default function RedisKeyTab(props: Props) {
         );
       case "zset":
         return (
+          <>
           <KvTable
-            head={[t("Miembro"), t("Puntuación")]}
+            head={geo ? [t("Miembro"), t("Puntuación"), t("Longitud"), t("Latitud")] : [t("Miembro"), t("Puntuación")]}
             rows={value.members.map((m) => ({
               key: m.member,
-              cells: [m.member, String(m.score)],
+              cells: geo ? [m.member, String(m.score), geo[m.member] ? geo[m.member]!.lon.toFixed(5) : "—", geo[m.member] ? geo[m.member]!.lat.toFixed(5) : "—"] : [m.member, String(m.score)],
               actions: (
                 <>
                   {iconButton(t("Editar la puntuación"), "edit", () => zsetMember(m.member, m.score))}
@@ -473,11 +503,23 @@ export default function RedisKeyTab(props: Props) {
               ),
             }))}
             footer={
-              <button disabled={!canWrite} title={writeTitle} onClick={() => zsetMember("", null)}>
-                <Icon name="plus" size={13} /> {t("Añadir un miembro")}
-              </button>
+              <>
+                <button disabled={!canWrite} title={writeTitle} onClick={() => zsetMember("", null)}>
+                  <Icon name="plus" size={13} /> {t("Añadir un miembro")}
+                </button>
+                <button title={t("Si el conjunto es de geolocalización (GEOADD), muestra la longitud y la latitud de cada miembro")} onClick={() => (geo ? setGeo(null) : void showCoordinates(value.members.map((m) => m.member)))}>
+                  {geo ? t("Ocultar coordenadas") : t("Ver coordenadas")}
+                </button>
+              </>
             }
           />
+          {geo && Object.values(geo).every((p) => p === null) && (
+            <div className="alert alert-warn">
+              <Icon name="alert" size={15} />
+              <span>{t("Ningún miembro tiene coordenadas: este conjunto ordenado no parece de geolocalización.")}</span>
+            </div>
+          )}
+          </>
         );
       case "stream":
         return (
