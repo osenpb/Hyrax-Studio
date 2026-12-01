@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type KvExported, type KvImportPreview, type KvKind } from "../api";
 import { formatBytes } from "../kv";
+import { translateBackend } from "../i18n/backend";
 import Icon from "./Icon";
 import ModeChip from "./ModeChip";
 import { t } from "../i18n";
@@ -79,7 +80,7 @@ export function RedisExportDialog({ profileId, db, pattern, kind, onClose }: Exp
                   {t("{n} claves se omitieron:", { n: result.skipped.length })}{" "}
                   {result.skipped
                     .slice(0, 5)
-                    .map((s) => `${s.key} (${s.reason})`)
+                    .map((s) => `${s.key} (${translateBackend(s.reason)})`)
                     .join("; ")}
                   {result.skipped.length > 5 ? "…" : ""}
                 </span>
@@ -204,7 +205,7 @@ export function RedisImportDialog({ profileId, db, production, serverLabel, read
                   {t("{n} entradas no se pueden importar:", { n: preview.invalid.length })}{" "}
                   {preview.invalid
                     .slice(0, 4)
-                    .map((s) => `${s.key} (${s.reason})`)
+                    .map((s) => `${s.key} (${translateBackend(s.reason)})`)
                     .join("; ")}
                   {preview.invalid.length > 4 ? "…" : ""}
                 </span>

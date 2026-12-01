@@ -164,6 +164,18 @@ vi.mock("@tauri-apps/api/core", () => ({
         const mutation = args.mutation as { op: string; to?: string };
         return { affected: 1, id: mutation.op === "rename" || mutation.op === "copy" ? (mutation.to ?? null) : null };
       }
+      case "kv_subscribe":
+        return { id: 1, seconds: 300 };
+      case "kv_pubsub_poll":
+        // Como el backend real: solo lo posterior a `after`.
+        return {
+          messages: (args.after as number) < 1 ? [{ seq: 1, atMs: 1700000000000, channel: "pedidos", pattern: null, payload: "nuevo pedido #7", bytes: 15, truncated: false, binary: false }] : [],
+          lastSeq: 1, dropped: 0, ended: null, total: 1,
+        };
+      case "kv_unsubscribe":
+        return null;
+      case "kv_publish":
+        return 2;
       case "kv_export":
         return { json: '{"format":"hyrax-redis-export"}', exported: 3, bytes: 2048, skipped: [{ key: "huge", reason: "tiene 200000 elementos" }], truncated: false };
       case "kv_import_preview":
@@ -2353,6 +2365,50 @@ describe("Redis", () => {
     // La flecha hacia arriba recupera la última orden.
     await user.keyboard("{ArrowUp}");
     expect((screen.getByLabelText("Orden de Redis") as HTMLInputElement).value).toBe("FLUSHALL");
+  });
+
+  it("Pub/Sub: escucha canales con su propia suscripción, muestra los mensajes y publica solo con la escritura habilitada", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await openRedis(user);
+      await user.click(inSidebar().getByTitle("Pub/Sub"));
+      // Sin canales ni patrones no se suscribe.
+      await user.click(await screen.findByRole("button", { name: /Escuchar/ }));
+      expect(await screen.findByText("Indica al menos un canal o un patrón.")).toBeTruthy();
+      expect(calls.some((c) => c.cmd === "kv_subscribe")).toBe(false);
+
+      await user.type(screen.getByLabelText("Canales"), "pedidos, avisos");
+      await user.type(screen.getByLabelText("Patrones"), "eventos:*");
+      await user.click(screen.getByRole("button", { name: /Escuchar/ }));
+      await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_subscribe").pop()?.args).toEqual({ id: "r1", channels: ["pedidos", "avisos"], patterns: ["eventos:*"], seconds: 300 }));
+      expect(await screen.findByText(/Escuchando… 0 mensajes/)).toBeTruthy();
+      // La interfaz sondea cada poco y muestra lo recibido (pidiendo desde el último visto).
+      await vi.advanceTimersByTimeAsync(800);
+      expect(await screen.findByText("nuevo pedido #7")).toBeTruthy();
+      expect(calls.filter((c) => c.cmd === "kv_pubsub_poll")[0].args).toEqual({ id: "r1", subId: 1, after: 0 });
+      await vi.advanceTimersByTimeAsync(800);
+      await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_pubsub_poll").pop()?.args.after).toBe(1));
+
+      // En solo lectura no se publica.
+      const publish = screen.getByRole("button", { name: "Publicar" }) as HTMLButtonElement;
+      // El canal donde publicar se rellena con el primero que se escucha.
+      expect((screen.getByLabelText("Canal donde publicar") as HTMLInputElement).value).toBe("pedidos");
+      await user.type(screen.getByLabelText("Mensaje a publicar"), "hola");
+      expect(publish.disabled).toBe(true);
+      await enableWriting(user);
+      await waitFor(() => expect((screen.getByRole("button", { name: "Publicar" }) as HTMLButtonElement).disabled).toBe(false));
+      await user.click(screen.getByRole("button", { name: "Publicar" }));
+      await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_publish").pop()?.args).toEqual({ id: "r1", db: 0, channel: "pedidos", message: "hola" }));
+      expect(await screen.findByText(/2 suscriptores lo recibieron/)).toBeTruthy();
+
+      // Detener corta la suscripción en el servidor.
+      await user.click(screen.getByRole("button", { name: /Detener/ }));
+      await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_unsubscribe").pop()?.args).toEqual({ id: "r1", subId: 1 }));
+      expect(await screen.findByText(/Suscripción terminada: detenida/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("exportar claves muestra cuántas son y las omitidas, y guarda el JSON con un nombre propio", async () => {

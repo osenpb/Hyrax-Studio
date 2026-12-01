@@ -58,6 +58,226 @@ const RULES: [string, string][] = [
   ],
   ["No se pudo hablar con Redis: {}", "Could not talk to Redis: {1}"],
   ["Error de Redis: {}", "Redis error: {1}"],
+  [
+    "El cliente ya no está conectado.",
+    "The client is no longer connected.",
+  ],
+  [
+    "Ese cliente es Hyrax Studio: no se cierra desde aquí.",
+    "That client is Hyrax Studio: it cannot be closed from here.",
+  ],
+  [
+    "Escribe un patrón (por ejemplo user:*).",
+    "Type a pattern (for example user:*).",
+  ],
+  [
+    "El patrón debe incluir al menos un carácter fijo: con solo comodines borraría toda la base.",
+    "The pattern must include at least one fixed character: with wildcards only it would delete the whole database.",
+  ],
+  [
+    "No hay claves que borrar.",
+    "There are no keys to delete.",
+  ],
+  [
+    "Son demasiadas claves: se borran como mucho {} por confirmación. Afina el patrón.",
+    "Too many keys: at most {1} are deleted per confirmation. Narrow the pattern.",
+  ],
+  [
+    "En producción hay que escribir «{}» para borrar.",
+    "In production you must type “{1}” to delete.",
+  ],
+  [
+    "Las claves que coinciden cambiaron desde la vista previa: vuelve a mirarla antes de borrar.",
+    "The matching keys changed since the preview: look at it again before deleting.",
+  ],
+  [
+    "Redis no tiene ayuda para «{}».",
+    "Redis has no help for “{1}”.",
+  ],
+  [
+    "se llegó al tope de mensajes",
+    "the message limit was reached",
+  ],
+  [
+    "se llegó al tope de contenido",
+    "the content limit was reached",
+  ],
+  [
+    "Un nombre de canal o patrón es demasiado largo (máximo {} caracteres).",
+    "A channel or pattern name is too long (at most {1} characters).",
+  ],
+  [
+    "Demasiados canales o patrones (máximo {}).",
+    "Too many channels or patterns (at most {1}).",
+  ],
+  [
+    "Indica al menos un canal o un patrón.",
+    "Give at least one channel or pattern.",
+  ],
+  [
+    "Ya hay {} suscripciones activas: detén alguna.",
+    "There are already {1} active subscriptions: stop one.",
+  ],
+  [
+    "Redis cerró la conexión",
+    "Redis closed the connection",
+  ],
+  [
+    "se acabó el tiempo de la suscripción",
+    "the subscription time ran out",
+  ],
+  [
+    "La suscripción ya no existe.",
+    "The subscription no longer exists.",
+  ],
+  [
+    "El nombre del canal no es válido.",
+    "The channel name is not valid.",
+  ],
+  [
+    "El mensaje es demasiado grande (máximo {} KB).",
+    "The message is too large (at most {1} KB).",
+  ],
+  [
+    "detenida",
+    "stopped",
+  ],
+  [
+    "la puntuación no es válida",
+    "the score is not valid",
+  ],
+  [
+    "El tipo «{}» no se puede exportar.",
+    "The type “{1}” cannot be exported.",
+  ],
+  [
+    "tiene {} elementos (máximo {})",
+    "it has {1} elements (at most {2})",
+  ],
+  [
+    "el archivo llegó al tope de tamaño",
+    "the file reached the size limit",
+  ],
+  [
+    "El archivo es demasiado grande (máximo 64 MB).",
+    "The file is too large (at most 64 MB).",
+  ],
+  [
+    "El archivo no es una exportación de Hyrax: {}",
+    "The file is not a Hyrax export: {1}",
+  ],
+  [
+    "El archivo no es una exportación de claves de Redis de Hyrax.",
+    "The file is not a Hyrax Redis key export.",
+  ],
+  [
+    "La versión {} del formato no está soportada (se esperaba la {}).",
+    "Format version {1} is not supported (version {2} was expected).",
+  ],
+  [
+    "El archivo tiene {} claves; se importan como mucho {} de una vez.",
+    "The file has {1} keys; at most {2} are imported at once.",
+  ],
+  [
+    "el nombre de la clave está vacío",
+    "the key name is empty",
+  ],
+  [
+    "el nombre de la clave es demasiado largo",
+    "the key name is too long",
+  ],
+  [
+    "la caducidad no es válida (debe ser mayor que 0)",
+    "the expiry is not valid (it must be greater than 0)",
+  ],
+  [
+    "la colección está vacía (Redis no guarda colecciones vacías)",
+    "the collection is empty (Redis does not keep empty collections)",
+  ],
+  [
+    "el id de entrada «{}» no es válido",
+    "the entry id “{1}” is not valid",
+  ],
+  [
+    "la entrada {} no tiene campos",
+    "entry {1} has no fields",
+  ],
+  [
+    "No hay claves válidas que importar.",
+    "There are no valid keys to import.",
+  ],
+  [
+    "En producción hay que escribir «{}» para importar.",
+    "In production you must type “{1}” to import.",
+  ],
+  [
+    "El nombre del grupo debe tener entre 1 y 256 caracteres.",
+    "The group name must be between 1 and 256 characters.",
+  ],
+  [
+    "Indica entre 1 y {} ids para confirmar.",
+    "Give between 1 and {1} ids to acknowledge.",
+  ],
+  [
+    "Esta conexión usa un túnel SSH: se abre al conectar.",
+    "This connection uses an SSH tunnel: it is opened when connecting.",
+  ],
+  [
+    "Con un túnel SSH no se puede verificar el certificado TLS del servidor (se conecta a un puerto local). El túnel ya cifra y autentica el trayecto: elige «Desactivado» o «Cifrado sin verificar».",
+    "With an SSH tunnel the server TLS certificate cannot be verified (it connects to a local port). The tunnel already encrypts and authenticates the path: choose “Disabled” or “Encrypted without verifying”.",
+  ],
+  [
+    "Para TLS mutuo hacen falta el certificado y la clave del cliente (los dos).",
+    "Mutual TLS needs both the client certificate and the client key.",
+  ],
+  [
+    "No se pudo leer el certificado del cliente ({}).",
+    "Could not read the client certificate ({1}).",
+  ],
+  [
+    "No se pudo leer la clave del cliente ({}).",
+    "Could not read the client key ({1}).",
+  ],
+  [
+    "El certificado de la CA no es un archivo PEM válido ({}).",
+    "The CA certificate is not a valid PEM file ({1}).",
+  ],
+  [
+    "El certificado del cliente no es un archivo PEM válido ({}).",
+    "The client certificate is not a valid PEM file ({1}).",
+  ],
+  [
+    "La clave del cliente no es un archivo PEM válido ({}).",
+    "The client key is not a valid PEM file ({1}).",
+  ],
+  [
+    "El servidor exige un certificado de cliente (TLS mutuo): indica el certificado y la clave del cliente.",
+    "The server requires a client certificate (mutual TLS): give the client certificate and key.",
+  ],
+  [
+    "El servidor rechazó el certificado del cliente. ({})",
+    "The server rejected the client certificate. ({1})",
+  ],
+  [
+    "El certificado TLS del servidor no es de confianza: la CA que lo firmó no es de confianza: indica el certificado de la CA, o usa «Cifrado sin verificar» si es una red de confianza. ({})",
+    "The server TLS certificate is not trusted: the CA that signed it is not trusted: give the CA certificate, or use “Encrypted without verifying” on a trusted network. ({1})",
+  ],
+  [
+    "El certificado TLS del servidor no es de confianza: no es válido para el nombre con el que te conectas (usa el nombre que figura en el certificado). ({})",
+    "The server TLS certificate is not trusted: it is not valid for the name you connect with (use the name in the certificate). ({1})",
+  ],
+  [
+    "El certificado TLS del servidor no es de confianza: está caducado. ({})",
+    "The server TLS certificate is not trusted: it has expired. ({1})",
+  ],
+  [
+    "El certificado TLS del servidor no es de confianza: todavía no es válido (revisa la fecha del equipo). ({})",
+    "The server TLS certificate is not trusted: it is not valid yet (check the computer date). ({1})",
+  ],
+  [
+    "El certificado TLS del servidor no es de confianza: no se pudo verificar. ({})",
+    "The server TLS certificate is not trusted: it could not be verified. ({1})",
+  ],
   ["Error de Redis", "Redis error"],
   ["El túnel SSH para Redis todavía no está disponible.", "The SSH tunnel for Redis is not available yet."],
   ["El host de Redis no es válido.", "The Redis host is not valid."],

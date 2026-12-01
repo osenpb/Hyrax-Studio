@@ -155,25 +155,25 @@ fn now_ms() -> u64 {
 }
 
 /// Valida y limpia los nombres de canales o patrones.
-pub fn check_names(kind: &str, names: &[String]) -> Result<Vec<String>, String> {
+pub fn check_names(names: &[String]) -> Result<Vec<String>, String> {
     let mut clean: Vec<String> = Vec::new();
     for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
         if name.len() > MAX_NAME_LEN {
-            return Err(format!("El nombre del {kind} es demasiado largo (máximo {MAX_NAME_LEN} caracteres)."));
+            return Err(format!("Un nombre de canal o patrón es demasiado largo (máximo {MAX_NAME_LEN} caracteres)."));
         }
         if !clean.iter().any(|c| c == name) {
             clean.push(name.to_string());
         }
     }
     if clean.len() > MAX_NAMES {
-        return Err(format!("Demasiados {kind}s (máximo {MAX_NAMES})."));
+        return Err(format!("Demasiados canales o patrones (máximo {MAX_NAMES})."));
     }
     Ok(clean)
 }
 
 pub async fn subscribe(session: &KvSession, channels: &[String], patterns: &[String], seconds: u64) -> Result<Subscribed, String> {
-    let channels = check_names("canal", channels)?;
-    let patterns = check_names("patrón", patterns)?;
+    let channels = check_names(channels)?;
+    let patterns = check_names(patterns)?;
     if channels.is_empty() && patterns.is_empty() {
         return Err("Indica al menos un canal o un patrón.".to_string());
     }
@@ -279,11 +279,11 @@ mod tests {
     #[test]
     fn names_are_trimmed_deduplicated_and_bounded() {
         let names = vec![" a ".to_string(), "b".to_string(), "a".to_string(), "  ".to_string()];
-        assert_eq!(check_names("canal", &names).unwrap(), vec!["a", "b"]);
-        assert!(check_names("canal", &["x".repeat(MAX_NAME_LEN + 1)]).unwrap_err().contains("largo"));
+        assert_eq!(check_names(&names).unwrap(), vec!["a", "b"]);
+        assert!(check_names(&["x".repeat(MAX_NAME_LEN + 1)]).unwrap_err().contains("largo"));
         let many: Vec<String> = (0..=MAX_NAMES).map(|i| i.to_string()).collect();
-        assert!(check_names("canal", &many).unwrap_err().contains("Demasiados"));
-        assert!(check_names("canal", &[]).unwrap().is_empty());
+        assert!(check_names(&many).unwrap_err().contains("Demasiados"));
+        assert!(check_names(&[]).unwrap().is_empty());
     }
 
     #[test]

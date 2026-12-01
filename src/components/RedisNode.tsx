@@ -24,6 +24,8 @@ interface Props {
   onOpenConsole: (profileId: string, db?: number) => void;
   /** Abre el panel del servidor (resumen, clientes, consultas lentas, análisis de claves). */
   onOpenServer?: (profileId: string) => void;
+  /** Abre la pestaña de Pub/Sub. */
+  onOpenPubSub?: (profileId: string) => void;
   /** La pantalla de inicio pide abrir esta conexión (n cambia en cada petición). */
   openRequestN?: number;
   /** Cambia cuando el conjunto de claves cambió desde fuera (renombrar, duplicar, eliminar): se vuelve a leer lo abierto. */
@@ -253,6 +255,7 @@ export default function RedisNode(props: Props) {
               <>
                 <ActionButton title={t("Abrir consola")} icon="terminal" onClick={() => props.onOpenConsole(id)} />
                 {props.onOpenServer && <ActionButton title={t("Panel del servidor")} icon="settings" onClick={() => props.onOpenServer?.(id)} />}
+                {props.onOpenPubSub && <ActionButton title={t("Pub/Sub")} icon="sequence" onClick={() => props.onOpenPubSub?.(id)} />}
                 <ActionButton title={t("Recargar bases de datos")} icon="refresh" onClick={() => void loadDatabases()} />
                 <ActionButton
                   title={t("Reconectar (usa las credenciales guardadas)")}

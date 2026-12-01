@@ -669,6 +669,25 @@ export interface KvStreamPending {
   deliveries: number;
 }
 
+export interface KvPubSubMessage {
+  seq: number;
+  atMs: number;
+  channel: string;
+  pattern: string | null;
+  payload: string;
+  bytes: number;
+  truncated: boolean;
+  binary: boolean;
+}
+
+export interface KvPubSubPolled {
+  messages: KvPubSubMessage[];
+  lastSeq: number;
+  dropped: number;
+  ended: string | null;
+  total: number;
+}
+
 export interface KvExported {
   json: string;
   exported: number;
@@ -725,6 +744,11 @@ export const api = {
   kvApply: (id: string, db: number, key: KvKey, mutation: KvMutation) =>
     invoke<{ affected: number; id: string | null }>("kv_apply", { id, db, key, mutation }),
   kvCommand: (id: string, db: number, line: string) => invoke<KvConsoleOutput>("kv_command", { id, db, line }),
+  kvSubscribe: (id: string, channels: string[], patterns: string[], seconds: number) =>
+    invoke<{ id: number; seconds: number }>("kv_subscribe", { id, channels, patterns, seconds }),
+  kvPubsubPoll: (id: string, subId: number, after: number) => invoke<KvPubSubPolled>("kv_pubsub_poll", { id, subId, after }),
+  kvUnsubscribe: (id: string, subId: number) => invoke<void>("kv_unsubscribe", { id, subId }),
+  kvPublish: (id: string, db: number, channel: string, message: string) => invoke<number>("kv_publish", { id, db, channel, message }),
   kvExport: (id: string, db: number, pattern: string, kind: KvKind | null) =>
     invoke<KvExported>("kv_export", { id, db, pattern, kind }),
   kvImportPreview: (id: string, db: number, json: string) => invoke<KvImportPreview>("kv_import_preview", { id, db, json }),
