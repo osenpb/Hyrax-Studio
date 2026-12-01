@@ -318,6 +318,7 @@ export const en: Record<string, string> = {
   "Ocultar bases vacías": "Hide empty databases",
   "Mostrar bases vacías ({n})": "Show empty databases ({n})",
   "Habilita la escritura para hacer cambios": "Enable writing to make changes",
+  "No disponible en producción": "Not available in production",
   "Caducidad": "Expiry",
   "Segundos hasta que caduque": "Seconds until it expires",
   "Vacío = sin caducidad.": "Empty = no expiry.",

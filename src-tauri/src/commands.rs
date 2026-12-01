@@ -966,6 +966,7 @@ pub async fn drop_database(
     }
 
     let mut profile = profiles::find(&config_dir(&app)?, &id)?;
+    dropping::refuse_in_production(profile.production)?;
     load_secrets(&mut profile)?;
     // Se cierra nuestra propia sesión a esa base: si no, ella misma impediría eliminarla.
     let own = state.pg_remove(&format!("{id}::{database}"));
@@ -1225,6 +1226,7 @@ pub async fn mongo_delete_many(
     confirm_all: String,
 ) -> Result<String, String> {
     let s = mongo_session(&state, &id).await?;
+    dropping::refuse_in_production(s.production)?;
     mongo_gate(&s, &database, &confirm)?;
     let filter = mongo::query::parse_document(&filter, "El filtro")?;
     if filter.is_empty() && confirm_all != collection {
@@ -1268,6 +1270,7 @@ pub async fn mongo_drop_collection(
     confirm_database: String,
 ) -> Result<String, String> {
     let s = mongo_session(&state, &id).await?;
+    dropping::refuse_in_production(s.production)?;
     mongo_gate(&s, &database, &confirm_database)?;
     if confirm != collection {
         return Err("Escribe el nombre de la colección para confirmar.".to_string());
@@ -1283,6 +1286,7 @@ pub async fn mongo_drop_database(
     confirm: String,
 ) -> Result<String, String> {
     let s = mongo_session(&state, &id).await?;
+    dropping::refuse_in_production(s.production)?;
     mongo_gate(&s, &database, &database)?;
     if confirm != database {
         return Err("Escribe el nombre de la base de datos para confirmar.".to_string());
@@ -1315,6 +1319,7 @@ pub async fn mongo_drop_index(
     confirm: String,
 ) -> Result<String, String> {
     let s = mongo_session(&state, &id).await?;
+    dropping::refuse_in_production(s.production)?;
     mongo_gate(&s, &database, &confirm)?;
     mongo::write::drop_index(&s.client, &database, &collection, &name).await
 }

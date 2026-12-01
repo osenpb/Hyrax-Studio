@@ -447,13 +447,15 @@ async fn bulk_delete_previews_caps_confirms_and_only_touches_the_pattern() {
     assert_eq!(bulk::delete(&s, db, "hyrax-test:bulk:*", Some("hash"), 5, None).await.unwrap().deleted, 5);
     assert_eq!(bulk::preview(&s, db, "hyrax-test:bulk:*", None).await.unwrap().count, 30);
 
-    // En producción hace falta escribir el patrón y el número.
+    // En producción el borrado en bloque no existe: ni con la confirmación correcta, y no se borra nada.
     let prod = KvSession { production: true, ..live() };
     prod.set_writable(true);
-    let denied = bulk::delete(&prod, db, "hyrax-test:bulk:*", None, 30, Some("no")).await.unwrap_err();
-    assert!(denied.contains("hyrax-test:bulk:* 30"), "{denied}");
-    assert!(bulk::delete(&prod, db, "hyrax-test:bulk:*", None, 30, None).await.is_err());
-    assert_eq!(bulk::delete(&prod, db, "hyrax-test:bulk:*", None, 30, Some("hyrax-test:bulk:* 30")).await.unwrap().deleted, 30);
+    for confirm in [None, Some("no"), Some("hyrax-test:bulk:* 30")] {
+        let denied = bulk::delete(&prod, db, "hyrax-test:bulk:*", None, 30, confirm).await.unwrap_err();
+        assert!(denied.contains("producción"), "{denied}");
+    }
+    assert_eq!(bulk::preview(&s, db, "hyrax-test:bulk:*", None).await.unwrap().count, 30, "nada se borró");
+    assert_eq!(bulk::delete(&s, db, "hyrax-test:bulk:*", None, 30, None).await.unwrap().deleted, 30);
 
     // Lo que no coincidía con el patrón sigue ahí.
     let left: u64 = s.run(db, redis::cmd("EXISTS").arg("hyrax-test:other")).await.unwrap();

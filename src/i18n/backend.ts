@@ -495,6 +495,10 @@ const RULES: [string, string][] = [
   ],
   // --- eliminar ---
   ["Para eliminarlo hay que escribir su nombre exacto ({}).", "To drop it you must type its exact name ({1})."],
+  [
+    "Esta conexión está marcada como producción: aquí no se pueden eliminar objetos ni borrar datos en bloque. Hazlo desde una conexión que no sea de producción.",
+    "This connection is marked as production: objects cannot be dropped and data cannot be deleted in bulk here. Do it from a connection that is not production.",
+  ],
   ["Falta el nombre del objeto.", "The object name is missing."],
   ["Los objetos del sistema no se pueden eliminar.", "System objects cannot be dropped."],
   ["Tipo de objeto no válido.", "Invalid object type."],

@@ -13,6 +13,18 @@ pub fn check_confirm(expected: &str, confirm: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// En una conexión marcada como producción no hay acciones destructivas (eliminar objetos o bases, borrados en bloque):
+/// no se pueden habilitar con ninguna confirmación. Lo exige el backend aunque la interfaz ya oculte la acción.
+pub fn refuse_in_production(production: bool) -> Result<(), String> {
+    if production {
+        return Err(
+            "Esta conexión está marcada como producción: aquí no se pueden eliminar objetos ni borrar datos en bloque. Hazlo desde una conexión que no sea de producción."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 fn is_system_schema(schema: &str) -> bool {
     schema.starts_with("pg_") || schema == "information_schema"
 }
@@ -76,6 +88,7 @@ pub async fn drop_object(
     cascade: bool,
     confirm: &str,
 ) -> Result<String, String> {
+    refuse_in_production(session.production)?;
     check_confirm(name, confirm)?;
     let sql = drop_object_sql(schema, name, kind, cascade)?;
     if db::is_read_only(&session.client).await? {
@@ -104,6 +117,7 @@ pub async fn drop_object(
 
 /// Elimina una base de datos desde una sesión de mantenimiento propia (nunca desde la base que se elimina).
 pub async fn drop_database(profile: &ConnectionProfile, database: &str, force: bool, confirm: &str) -> Result<String, String> {
+    refuse_in_production(profile.production)?;
     check_confirm(database, confirm)?;
     let sql = drop_database_sql(database, force)?;
     let mut maintenance = profile.clone();
@@ -138,6 +152,12 @@ mod tests {
         assert!(check_confirm("orders", "").is_err());
         assert!(check_confirm("", "").is_err());
         assert!(check_confirm("orders", "orders").is_ok());
+    }
+
+    #[test]
+    fn production_refuses_destructive_actions() {
+        assert!(refuse_in_production(false).is_ok());
+        assert!(refuse_in_production(true).unwrap_err().contains("producción"));
     }
 
     #[test]
@@ -217,6 +237,18 @@ mod tests {
         let refused = drop_object(&read_only, "hyrax_drop", "solo", "table", false, "solo").await.unwrap_err();
         assert!(refused.contains("solo lectura"), "{refused}");
         assert!(exists("solo").await);
+
+        // En producción no se elimina nada: ni con el nombre exacto, ni con la escritura habilitada.
+        let mut prod_profile = profile(false);
+        prod_profile.production = true;
+        let prod = db::connect(&prod_profile).await.unwrap();
+        for cascade in [false, true] {
+            let blocked = drop_object(&prod, "hyrax_drop", "solo", "table", cascade, "solo").await.unwrap_err();
+            assert!(blocked.contains("producción"), "{blocked}");
+        }
+        let blocked_db = drop_database(&prod_profile, "hyrax_never_exists", false, "hyrax_never_exists").await.unwrap_err();
+        assert!(blocked_db.contains("producción"), "{blocked_db}");
+        assert!(exists("solo").await && exists("parent").await);
 
         // Sin CASCADE, si algo depende, falla y no se borra nada.
         let blocked = drop_object(&session, "hyrax_drop", "parent", "table", false, "parent").await.unwrap_err();

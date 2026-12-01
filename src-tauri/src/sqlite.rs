@@ -1108,6 +1108,7 @@ impl RelationalEngine for SqliteSession {
         _cascade: bool,
         confirm: &str,
     ) -> Result<String, String> {
+        crate::dropping::refuse_in_production(self.production)?;
         check_schema(schema)?;
         crate::dropping::check_confirm(name, confirm)?;
         if is_internal(name) {

@@ -126,6 +126,7 @@ pub async fn delete(
     expected: usize,
     confirm: Option<&str>,
 ) -> Result<Deleted, String> {
+    crate::dropping::refuse_in_production(session.production)?;
     session.require_writable()?;
     let pattern = check_pattern(pattern)?;
     if expected == 0 {

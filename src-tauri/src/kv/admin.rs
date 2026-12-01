@@ -164,6 +164,7 @@ pub async fn clients(session: &KvSession) -> Result<Vec<ClientInfo>, String> {
 
 /// Cierra un cliente por su id. Solo con la escritura habilitada, y nunca esta misma aplicación.
 pub async fn kill_client(session: &KvSession, id: u64) -> Result<(), String> {
+    crate::dropping::refuse_in_production(session.production)?;
     session.require_writable()?;
     let list: String = session.run(session.default_db, redis::cmd("CLIENT").arg("LIST").arg("ID").arg(id)).await?;
     let found = parse_clients(&list).into_iter().find(|c| c.id == id).ok_or_else(|| "El cliente ya no está conectado.".to_string())?;
