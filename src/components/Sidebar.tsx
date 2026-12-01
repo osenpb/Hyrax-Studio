@@ -609,14 +609,18 @@ export default function Sidebar(props: Props) {
                   props.onOpenSql(id, `SELECT *\nFROM ${quoteIdent(schema)}.${quoteIdent(rel.name)}\nLIMIT 100;`),
               },
               { key: "copy", label: t("Copiar nombre"), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(`${schema}.${rel.name}`) },
-              { key: "sep", label: "", separator: true },
-              {
-                key: "drop",
-                label: t(DROP_LABEL[rel.kind]),
-                icon: <Icon name="trash" size={13} />,
-                danger: true,
-                onClick: () => setDrop({ type: "object", connId: id, schema, name: rel.name, kind: rel.kind }),
-              },
+              ...(profiles.find((p) => p.id === profileOfSession(id))?.production
+                ? []
+                : [
+                    { key: "sep", label: "", separator: true },
+                    {
+                      key: "drop",
+                      label: t(DROP_LABEL[rel.kind]),
+                      icon: <Icon name="trash" size={13} />,
+                      danger: true,
+                      onClick: () => setDrop({ type: "object", connId: id, schema, name: rel.name, kind: rel.kind }),
+                    },
+                  ]),
             ])
           }
           actions={
@@ -879,6 +883,9 @@ export default function Sidebar(props: Props) {
                             ...(can(id, "database_admin")
                               ? [
                                   { key: "create", label: t("Crear base de datos…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreating(profile) },
+                                  ...(profile.production
+                                    ? []
+                                    : [
                                   { key: "sep", label: "", separator: true },
                                   {
                                     key: "drop",
@@ -887,6 +894,7 @@ export default function Sidebar(props: Props) {
                                     danger: true,
                                     onClick: () => setDrop({ type: "database", profile, database }),
                                   },
+                                      ]),
                                 ]
                               : []),
                           ])

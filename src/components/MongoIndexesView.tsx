@@ -144,6 +144,7 @@ export default function MongoIndexesView({ profileId, database, collection, prod
                     {!readOnly && (
                       <td>
                         {i.name !== "_id_" &&
+                          !production &&
                           (dropping === i.name ? (
                             <>
                               {production && (

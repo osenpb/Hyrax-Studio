@@ -111,7 +111,7 @@ export default function MongoNode(props: Props) {
           icon: <Icon name="refresh" size={13} />,
           onClick: () => void loadCollections(database),
         },
-        ...(SYSTEM_DATABASES.has(database)
+        ...(SYSTEM_DATABASES.has(database) || profile.production
           ? []
           : [
               { key: "sep", label: "", separator: true },
@@ -136,14 +136,18 @@ export default function MongoNode(props: Props) {
       items: [
         { key: "open", label: t("Ver documentos"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenCollection(id, database, collection, kind) },
         { key: "shell", label: t("Abrir shell"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenShell(id, database) },
-        { key: "sep", label: "", separator: true },
-        {
-          key: "drop",
-          label: t("Eliminar colección…"),
-          icon: <Icon name="trash" size={13} />,
-          danger: true,
-          onClick: () => setDropping({ database, collection }),
-        },
+        ...(profile.production
+          ? []
+          : [
+              { key: "sep", label: "", separator: true },
+              {
+                key: "drop",
+                label: t("Eliminar colección…"),
+                icon: <Icon name="trash" size={13} />,
+                danger: true,
+                onClick: () => setDropping({ database, collection }),
+              },
+            ]),
       ],
     });
   };

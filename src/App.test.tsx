@@ -1954,22 +1954,19 @@ describe("menú contextual y eliminar", () => {
     expect(dropButton().disabled).toBe(false);
   });
 
-  it("en producción, habilitar la escritura desde el diálogo pide el nombre de la base", async () => {
+  it("en producción no se ofrece eliminar tablas ni bases de datos", async () => {
     productionProfile = true;
+    readOnlyState = false;
     const user = userEvent.setup();
     render(<App />);
     fireEvent.contextMenu(await showOrders(user));
-    await user.click(await screen.findByRole("menuitem", { name: /Eliminar tabla/ }));
-
-    const enable = within(dialog()).getByText("Habilitar escritura") as HTMLButtonElement;
-    expect(enable.disabled).toBe(true);
-    await user.type(within(dialog()).getByLabelText("Nombre de la base erp_db"), "erp_db");
-    expect(enable.disabled).toBe(false);
-    await user.click(enable);
-    await waitFor(() => {
-      const set = calls.filter((c) => c.cmd === "set_read_only").pop();
-      expect(set?.args).toMatchObject({ id: "p1::erp_db", enabled: false, confirm: "erp_db" });
-    });
+    expect(await screen.findByRole("menuitem", { name: /Copiar nombre/ })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /Eliminar tabla/ })).toBeNull();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.contextMenu(await screen.findByText("erp_db"));
+    expect(await screen.findByRole("menuitem", { name: /Copiar nombre/ })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /Eliminar base de datos/ })).toBeNull();
+    expect(calls.some((c) => c.cmd === "drop_object" || c.cmd === "drop_database")).toBe(false);
   });
 
   it("eliminar una base de datos pide el nombre y la saca del árbol", async () => {
@@ -2349,23 +2346,15 @@ describe("Redis", () => {
     );
   });
 
-  it("en producción el borrado masivo pide escribir el patrón y el número de claves", async () => {
+  it("en producción no se ofrece el borrado masivo de claves", async () => {
     redisProduction = true;
     const user = userEvent.setup();
     await openRedis(user);
     await user.click(inSidebar().getByText("db0"));
     fireEvent.contextMenu(await inSidebar().findByText("user"));
-    await user.click(await screen.findByText("Eliminar las claves de la carpeta…"));
-    await screen.findByText("Coinciden 2 claves.");
-    await user.click(screen.getByRole("button", { name: /Solo lectura/ }));
-    await user.type(screen.getByLabelText("Dirección del servidor para confirmar"), "127.0.0.1:6379");
-    await user.click(screen.getByRole("button", { name: "Habilitar escritura" }));
-    const remove = await screen.findByRole("button", { name: "Borrar 2 claves" });
-    await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(true));
-    await user.type(screen.getByLabelText("Confirmación del borrado"), "user:* 2");
-    await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(false));
-    await user.click(remove);
-    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_bulk_delete").pop()?.args).toMatchObject({ confirm: "user:* 2" }));
+    expect(await screen.findByText(/Exportar la carpeta/)).toBeTruthy();
+    expect(screen.queryByText("Eliminar las claves de la carpeta…")).toBeNull();
+    expect(calls.some((c) => c.cmd === "kv_bulk_delete" || c.cmd === "kv_bulk_preview")).toBe(false);
   });
 
   it("la consola ejecuta órdenes y muestra el rechazo de las bloqueadas como respuesta", async () => {

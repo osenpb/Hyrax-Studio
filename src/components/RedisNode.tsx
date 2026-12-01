@@ -172,7 +172,9 @@ export default function RedisNode(props: Props) {
       items: [
         { key: "pattern", label: t("Copiar patrón ({pattern})", { pattern: folderPattern(path) }), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(folderPattern(path)) },
         { key: "export", label: t("Exportar la carpeta…"), icon: <Icon name="download" size={13} />, onClick: () => setExporting({ db, pattern: folderPattern(path), kind: null }) },
-        { key: "delete", label: t("Eliminar las claves de la carpeta…"), icon: <Icon name="trash" size={13} />, danger: true, onClick: () => setBulk({ db, pattern: folderPattern(path), kind: null }) },
+        ...(profile.production
+          ? []
+          : [{ key: "delete", label: t("Eliminar las claves de la carpeta…"), icon: <Icon name="trash" size={13} />, danger: true, onClick: () => setBulk({ db, pattern: folderPattern(path), kind: null }) }]),
       ],
     });
   };
@@ -189,7 +191,7 @@ export default function RedisNode(props: Props) {
         { key: "reload", label: t("Recargar claves"), icon: <Icon name="refresh" size={13} />, onClick: () => void loadKeys(db, true) },
         { key: "export", label: listings[db]?.pattern.trim() || listings[db]?.kind ? t("Exportar las claves del filtro…") : t("Exportar las claves…"), icon: <Icon name="download" size={13} />, onClick: () => setExporting({ db, pattern: listings[db]?.pattern ?? "", kind: listings[db]?.kind || null }) },
         { key: "import", label: t("Importar claves…"), icon: <Icon name="upload" size={13} />, onClick: () => setImportingTo(db) },
-        ...(listings[db]?.pattern.trim()
+        ...(listings[db]?.pattern.trim() && !profile.production
           ? [{ key: "bulk", label: t("Borrar las claves que coinciden con el filtro…"), icon: <Icon name="trash" size={13} />, danger: true, onClick: () => setBulk({ db, pattern: listings[db].pattern, kind: listings[db].kind || null }) }]
           : []),
       ],

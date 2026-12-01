@@ -249,8 +249,8 @@ export default function RedisServerTab({ profileId, db: initialDb, production, s
             actions: (
               <button
                 className="ghost icon-btn danger-hover"
-                disabled={readOnly || c.isSelf}
-                title={c.isSelf ? t("Es esta aplicación") : readOnly ? t("Habilita la escritura para hacer cambios") : t("Cerrar la conexión de este cliente")}
+                disabled={readOnly || c.isSelf || production}
+                title={c.isSelf ? t("Es esta aplicación") : production ? t("No disponible en producción") : readOnly ? t("Habilita la escritura para hacer cambios") : t("Cerrar la conexión de este cliente")}
                 aria-label={t("Cerrar el cliente {id}", { id: c.id })}
                 onClick={() => void kill(c)}
               >

@@ -60,6 +60,16 @@ No exploitable vulnerabilities were found in the dependencies (as of the origina
 - **Process incident, same day:** the first real-app run was not isolated (the app did not see the test `profiles.json` and copied the old PgDesk profile list), and a script opened three connections to `localhost:5432` that only ran `SELECT version()`; nothing was written and the credential store was not changed. The isolated runs now check that the app sees only the test profile before doing anything, and abort otherwise.
 - **Residual risks:** a SQLite file from someone else is untrusted input to a C parser (keep the bundled SQLite updated with the app); anyone who can write to the folder of an open database can replace the file between sessions; the write window protects against slips, not against a malicious SQL script run with writing enabled.
 
+## Update (2026-12-01, later): no destructive actions on production connections
+
+Connections marked as production no longer offer destructive actions at all; no confirmation unlocks them. The backend refuses them (`dropping::refuse_in_production`) and the interface hides them:
+
+- PostgreSQL and SQLite: drop table, view, materialized view, foreign table, index or trigger, and drop database.
+- MongoDB: drop database, collection and index, and delete by filter (`deleteMany`). Deleting one document and updating stay behind the normal production confirmation.
+- Redis: bulk delete by pattern and `CLIENT KILL` (the console already blocks `FLUSH*`).
+
+Verified against a disposable PostgreSQL 16 container (real `DROP TABLE ... CASCADE` and `DROP DATABASE` work on a normal connection, and both are refused on a production one without deleting anything) and a disposable Redis 7 container (bulk delete refused in production even with the right typed confirmation, nothing deleted). The MongoDB commands carry the same one-line guard but were not run against a live server. **Not covered:** statements typed in the SQL editor (`DROP`, `TRUNCATE`, `DELETE`) still run on a production connection once writing is enabled; closing that needs a statement classifier.
+
 ## Update (2026-12-01): Redis, stages R2 to R5
 
 New surface added to the Redis adapter, with what was done to contain it and how it was verified (against disposable Redis 7 servers, a Redis Stack server, TLS and mutual-TLS servers and a temporary local `sshd`; none of the user's servers was touched).

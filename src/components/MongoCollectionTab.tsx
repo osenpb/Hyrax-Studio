@@ -317,9 +317,11 @@ export default function MongoCollectionTab({ profileId, database, collection, pr
             <button onClick={() => setWriting({ kind: "many", many: "update" })} title={t("Actualiza todos los documentos del filtro")}>
               <Icon name="edit" size={13} /> {t("Actualizar filtrados…")}
             </button>
-            <button className="danger" onClick={() => setWriting({ kind: "many", many: "delete" })} title={t("Elimina todos los documentos del filtro")}>
-              <Icon name="trash" size={13} /> {t("Eliminar filtrados…")}
-            </button>
+            {!production && (
+              <button className="danger" onClick={() => setWriting({ kind: "many", many: "delete" })} title={t("Elimina todos los documentos del filtro")}>
+                <Icon name="trash" size={13} /> {t("Eliminar filtrados…")}
+              </button>
+            )}
           </>
         )}
         {section === "documents" && (
