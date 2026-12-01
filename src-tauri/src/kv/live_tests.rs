@@ -896,3 +896,127 @@ async fn redis_works_through_an_ssh_tunnel_and_pins_the_host_key() {
         assert!(v.starts_with("Redis 7"), "{v}");
     }
 }
+
+/// Sesión hacia el Redis Stack desechable (con los módulos JSON, TimeSeries, Bloom y Search).
+fn stack() -> KvSession {
+    let mut p: ConnectionProfile = serde_json::from_str(
+        r#"{"id":"r","name":"r","host":"127.0.0.1","port":1,"database":"","user":"","engine":"redis"}"#,
+    )
+    .unwrap();
+    p.port = var("HYRAX_REDIS_STACK_PORT").parse().unwrap();
+    session(&p).unwrap()
+}
+
+#[tokio::test]
+#[ignore = "necesita un Redis Stack desechable (HYRAX_REDIS_STACK_PORT) y HYRAX_REDIS_WRITE_TEST=1"]
+async fn module_types_are_read_edited_and_searched_on_redis_stack() {
+    use super::modules;
+    assert_eq!(std::env::var("HYRAX_REDIS_WRITE_TEST").as_deref(), Ok("1"));
+    let s = stack();
+    let db = 0;
+    let p = "hyrax-test:mod:";
+    // Una ejecución anterior que falló a medias no debe impedir esta: se parte siempre de cero.
+    s.set_writable(true);
+    let _: Result<String, _> = s.run(db, &redis::cmd("FT.DROPINDEX").arg("hyrax-test-idx")).await;
+    for k in ["doc", "ts", "bf", "tk", "d1", "d2"] {
+        let _: u64 = s.run(db, redis::cmd("UNLINK").arg(format!("{p}{k}"))).await.unwrap();
+    }
+    s.set_writable(false);
+    let mut seed = redis::pipe();
+    seed.cmd("JSON.SET").arg(format!("{p}doc")).arg("$").arg(r#"{"name":"Ana","tags":["a","b"],"n":1}"#).ignore();
+    seed.cmd("TS.CREATE").arg(format!("{p}ts")).arg("LABELS").arg("room").arg("kitchen").ignore();
+    for (t, v) in [(1_700_000_000_000i64, 21.5), (1_700_000_060_000, 22.0), (1_700_000_120_000, 22.4)] {
+        seed.cmd("TS.ADD").arg(format!("{p}ts")).arg(t).arg(v).ignore();
+    }
+    seed.cmd("BF.RESERVE").arg(format!("{p}bf")).arg(0.01).arg(1000).ignore();
+    seed.cmd("BF.ADD").arg(format!("{p}bf")).arg("a").ignore();
+    seed.cmd("TOPK.RESERVE").arg(format!("{p}tk")).arg(3).ignore();
+    seed.cmd("TOPK.ADD").arg(format!("{p}tk")).arg("x").arg("x").arg("y").ignore();
+    seed.cmd("HSET").arg(format!("{p}d1")).arg("title").arg("hola mundo").arg("price").arg(10).ignore();
+    seed.cmd("HSET").arg(format!("{p}d2")).arg("title").arg("adiós mundo").arg("price").arg(20).ignore();
+    let _: () = s.run_pipeline(db, &seed).await.unwrap();
+    let _: Result<String, _> = s
+        .run(db, &redis::cmd("FT.CREATE").arg("hyrax-test-idx").arg("ON").arg("HASH").arg("PREFIX").arg(1).arg(format!("{p}d")).arg("SCHEMA").arg("title").arg("TEXT").arg("price").arg("NUMERIC"))
+        .await;
+
+    // RedisJSON: el documento y el tipo de su raíz.
+    match browse::value(&s, db, format!("{p}doc").as_str(), "0", 10).await.unwrap() {
+        KeyValue::Json { text, root, truncated, .. } => {
+            assert_eq!((root.as_str(), truncated), ("object", false));
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap()["tags"][1], "b");
+        }
+        other => panic!("{other:?}"),
+    }
+    // TimeSeries: total, etiquetas y las muestras más nuevas primero.
+    match browse::value(&s, db, format!("{p}ts").as_str(), "0", 10).await.unwrap() {
+        KeyValue::TimeSeries { info, samples, total } => {
+            assert_eq!((total, samples.len()), (3, 3));
+            assert_eq!((samples[0].ts, samples[0].value), (1_700_000_120_000, 22.4));
+            assert_eq!(info.iter().find(|p| p.field == "labels").unwrap().value, "room=kitchen");
+        }
+        other => panic!("{other:?}"),
+    }
+    // Probabilísticos: Bloom con su capacidad y Top-K con los más frecuentes.
+    match browse::value(&s, db, format!("{p}bf").as_str(), "0", 10).await.unwrap() {
+        KeyValue::Probabilistic { name, info, .. } => {
+            assert_eq!(name, "Bloom");
+            assert_eq!(info.iter().find(|p| p.field == "Capacity").unwrap().value, "1000");
+        }
+        other => panic!("{other:?}"),
+    }
+    match browse::value(&s, db, format!("{p}tk").as_str(), "0", 10).await.unwrap() {
+        KeyValue::Probabilistic { name, top, .. } => {
+            assert_eq!(name, "Top-K");
+            assert_eq!((top[0].field.as_str(), top[0].value.as_str()), ("x", "2"));
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // Escribir JSON y series exige la escritura, valida y solo vale sobre claves de ese tipo.
+    let doc = format!("{p}doc");
+    assert!(apply(&s, db, doc.as_str(), &Mutation::JsonSet { json: "{}".into() }).await.unwrap_err().contains("solo lectura"));
+    s.set_writable(true);
+    assert!(apply(&s, db, doc.as_str(), &Mutation::JsonSet { json: "{no es json".into() }).await.unwrap_err().contains("JSON no es válido"));
+    apply(&s, db, doc.as_str(), &Mutation::JsonSet { json: r#"{"name":"Luis"}"#.into() }).await.unwrap();
+    match browse::value(&s, db, doc.as_str(), "0", 10).await.unwrap() {
+        KeyValue::Json { text, .. } => assert!(text.contains("Luis") && !text.contains("Ana")),
+        other => panic!("{other:?}"),
+    }
+    let wrong = apply(&s, db, format!("{p}bf").as_str(), &Mutation::JsonSet { json: "{}".into() }).await.unwrap_err();
+    assert!(wrong.contains("no es de tipo ReJSON-RL"), "{wrong}");
+    let ts_key = format!("{p}ts");
+    let added = apply(&s, db, ts_key.as_str(), &Mutation::TsAdd { timestamp: Some(1_700_000_180_000), value: 23.0 }).await.unwrap();
+    assert_eq!(added.id.as_deref(), Some("1700000180000"));
+    assert!(apply(&s, db, ts_key.as_str(), &Mutation::TsAdd { timestamp: None, value: f64::NAN }).await.is_err());
+    assert!(apply(&s, db, doc.as_str(), &Mutation::TsAdd { timestamp: None, value: 1.0 }).await.unwrap_err().contains("TSDB-TYPE"));
+    match browse::value(&s, db, ts_key.as_str(), "0", 10).await.unwrap() {
+        KeyValue::TimeSeries { total, samples, .. } => assert_eq!((total, samples[0].value), (4, 23.0)),
+        other => panic!("{other:?}"),
+    }
+
+    // La consola deja leer con JSON.GET en solo lectura y rechaza JSON.SET.
+    s.set_writable(false);
+    let out = console::run(&s, db, &format!("JSON.GET {doc} $.name")).await.unwrap();
+    assert!(!out.is_error && out.text.contains("Luis"), "{}", out.text);
+    assert!(console::run(&s, db, &format!("JSON.SET {doc} $ {{}}")).await.unwrap_err().contains("solo lectura"));
+
+    // RediSearch: el índice se lista con sus documentos, prefijos y campos, y se busca sin pegar texto en la orden.
+    let indexes = modules::search_indexes(&s).await.unwrap();
+    let idx = indexes.iter().find(|i| i.name == "hyrax-test-idx").expect("el índice de prueba");
+    assert_eq!((idx.docs, idx.on.as_str()), (2, "HASH"));
+    assert_eq!(idx.prefixes, vec![format!("{p}d")]);
+    assert!(idx.attributes.iter().any(|a| a.starts_with("title") && a.contains("TEXT")), "{:?}", idx.attributes);
+    let found = modules::search(&s, db, "hyrax-test-idx", "mundo", 10).await.unwrap();
+    assert!(found.contains("hola mundo") && found.contains("adiós mundo"), "{found}");
+    let one = modules::search(&s, db, "hyrax-test-idx", "@price:[15 25]", 10).await.unwrap();
+    assert!(one.contains("adiós mundo") && !one.contains("hola mundo"), "{one}");
+    assert!(modules::search(&s, db, "no-existe", "x", 10).await.is_err());
+    assert!(modules::search(&s, db, "hyrax-test-idx", "  ", 10).await.is_err());
+
+    // Limpieza (solo lo de la prueba).
+    s.set_writable(true);
+    let _: Result<String, _> = s.run(db, &redis::cmd("FT.DROPINDEX").arg("hyrax-test-idx")).await;
+    for k in ["doc", "ts", "bf", "tk", "d1", "d2"] {
+        let _: u64 = s.run(db, redis::cmd("UNLINK").arg(format!("{p}{k}"))).await.unwrap();
+    }
+}

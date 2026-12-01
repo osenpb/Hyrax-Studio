@@ -14,6 +14,7 @@ pub mod browse;
 pub mod bulk;
 pub mod console;
 pub mod help;
+pub mod modules;
 pub mod pubsub;
 mod reply;
 pub mod streams;

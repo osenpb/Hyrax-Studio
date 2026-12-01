@@ -98,6 +98,8 @@ pub fn run() {
             commands::kv_export,
             commands::kv_import_preview,
             commands::kv_import,
+            commands::kv_search_indexes,
+            commands::kv_search,
             commands::kv_server_summary,
             commands::kv_clients,
             commands::kv_kill_client,

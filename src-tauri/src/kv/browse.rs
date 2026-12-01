@@ -91,6 +91,12 @@ pub enum KeyValue {
     Set { members: Vec<String>, cursor: String, total: u64 },
     Zset { members: Vec<Scored>, start: u64, total: u64 },
     Stream { entries: Vec<StreamEntry>, total: u64, next_before: Option<String> },
+    /// RedisJSON: el documento tal como lo devuelve `JSON.GET` y el tipo de su raíz (`object`, `array`…).
+    Json { text: String, bytes: u64, truncated: bool, root: String },
+    /// RedisTimeSeries: la información de la serie y sus muestras más recientes (la más nueva primero).
+    TimeSeries { info: Vec<Pair>, samples: Vec<super::modules::Sample>, total: u64 },
+    /// Bloom, Cuckoo, Count-Min, Top-K o t-digest: su información (y los elementos más frecuentes en Top-K).
+    Probabilistic { name: String, info: Vec<Pair>, top: Vec<Pair> },
     Other { kind: String },
 }
 
@@ -359,7 +365,7 @@ pub async fn value<K: AsRef<[u8]> + ?Sized>(
                 next_before,
             }
         }
-        other => KeyValue::Other { kind: other.to_string() },
+        other => super::modules::read(session, db, key, other).await?,
     })
 }
 

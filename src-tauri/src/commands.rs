@@ -1519,6 +1519,25 @@ pub async fn kv_import(
     kv::transfer::import(kv_session(&state, &id)?.as_ref(), db, &json, mode, confirm.as_deref()).await
 }
 
+/// Índices de búsqueda de RediSearch (si el servidor tiene el módulo). Solo lee.
+#[tauri::command]
+pub async fn kv_search_indexes(state: State<'_, Sessions>, id: String) -> Result<Vec<kv::modules::SearchIndex>, String> {
+    kv::modules::search_indexes(kv_session(&state, &id)?.as_ref()).await
+}
+
+/// Busca en un índice (`FT.SEARCH`). Solo lee; la consulta viaja como argumento, nunca pegada a una orden.
+#[tauri::command]
+pub async fn kv_search(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    index: String,
+    query: String,
+    limit: u32,
+) -> Result<String, String> {
+    kv::modules::search(kv_session(&state, &id)?.as_ref(), db, &index, &query, limit).await
+}
+
 /// Resumen del servidor (`INFO`). Solo lee.
 #[tauri::command]
 pub async fn kv_server_summary(state: State<'_, Sessions>, id: String) -> Result<kv::admin::ServerSummary, String> {

@@ -106,6 +106,13 @@ const READ: &[&str] = &[
     "ZREVRANGE", "ZREVRANGEBYSCORE", "ZREVRANGEBYLEX", "ZSCORE", "ZMSCORE", "ZRANK", "ZREVRANK", "ZCOUNT", "ZLEXCOUNT",
     "ZRANDMEMBER", "ZUNION", "ZINTER", "ZDIFF", "ZINTERCARD", "XLEN", "XRANGE", "XREVRANGE", "XPENDING", "GETBIT",
     "BITCOUNT", "BITPOS", "PFCOUNT", "GEOPOS", "GEODIST", "GEOHASH", "GEOSEARCH", "GEORADIUS_RO",
+    // Módulos de Redis Stack (solo lectura).
+    "JSON.GET", "JSON.MGET", "JSON.TYPE", "JSON.STRLEN", "JSON.ARRLEN", "JSON.OBJLEN", "JSON.OBJKEYS", "JSON.RESP",
+    "TS.GET", "TS.RANGE", "TS.REVRANGE", "TS.MGET", "TS.INFO", "TS.QUERYINDEX",
+    "BF.EXISTS", "BF.MEXISTS", "BF.INFO", "BF.CARD", "CF.EXISTS", "CF.MEXISTS", "CF.COUNT", "CF.INFO",
+    "CMS.QUERY", "CMS.INFO", "TOPK.QUERY", "TOPK.COUNT", "TOPK.LIST", "TOPK.INFO",
+    "TDIGEST.CDF", "TDIGEST.QUANTILE", "TDIGEST.MIN", "TDIGEST.MAX", "TDIGEST.INFO", "TDIGEST.RANK", "TDIGEST.REVRANK",
+    "FT.SEARCH", "FT.INFO", "FT._LIST", "FT.EXPLAIN", "FT.TAGVALS", "FT.SPELLCHECK",
     "GEORADIUSBYMEMBER_RO", "SORT_RO", "INFO", "TIME", "PING", "ECHO", "LASTSAVE", "RANDOMKEY",
 ];
 
@@ -456,5 +463,16 @@ mod tests {
         assert!(write.contains("solo lectura"), "{write}");
         assert!(run(&session, 0, "").await.unwrap_err().contains("Escribe"));
         assert!(run(&session, 0, "G;ET k").await.unwrap_err().contains("no es válido"));
+    }
+
+    #[test]
+    fn module_reads_are_reads_and_module_writes_are_writes() {
+        let class = |line: &str| classify(&tokenize(line).unwrap());
+        for read in ["JSON.GET doc $.name", "ts.range temp - +", "BF.EXISTS seen a", "TOPK.LIST tk WITHCOUNT", "FT.SEARCH idx hola", "FT._LIST", "TDIGEST.QUANTILE td 0.5"] {
+            assert_eq!(class(read), Class::Read, "{read}");
+        }
+        for write in ["JSON.SET doc $ {}", "JSON.DEL doc", "TS.ADD temp * 1", "TS.CREATE temp", "BF.ADD seen a", "FT.CREATE idx ON HASH SCHEMA t TEXT", "FT.DROPINDEX idx", "FT.ALTER idx SCHEMA ADD x TEXT"] {
+            assert_eq!(class(write), Class::Write, "{write}");
+        }
     }
 }

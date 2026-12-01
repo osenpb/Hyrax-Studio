@@ -51,6 +51,10 @@ pub enum Mutation {
     StreamConsumerDelete { group: String, consumer: String },
     /// Confirma entradas pendientes (`XACK`).
     StreamAck { group: String, ids: Vec<String> },
+    /// Reemplaza un documento RedisJSON entero (la clave debe ser de ese tipo). El JSON se valida antes de enviarlo.
+    JsonSet { json: String },
+    /// Añade una muestra a una serie de RedisTimeSeries; sin marca de tiempo usa la hora del servidor.
+    TsAdd { timestamp: Option<i64>, value: f64 },
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -298,6 +302,27 @@ pub fn plan<K: AsRef<[u8]> + ?Sized>(key: &K, mutation: &Mutation) -> Result<Cmd
             cmd = redis::cmd("XGROUP");
             cmd.arg("DELCONSUMER").arg(key).arg(group).arg(consumer);
         }
+        Mutation::JsonSet { json } => {
+            check_value(json)?;
+            serde_json::from_str::<serde_json::Value>(json).map_err(|e| format!("El JSON no es válido: {e}"))?;
+            cmd = redis::cmd("JSON.SET");
+            cmd.arg(key).arg("$").arg(json);
+        }
+        Mutation::TsAdd { timestamp, value } => {
+            if !value.is_finite() {
+                return Err("El valor debe ser un número finito.".to_string());
+            }
+            if timestamp.is_some_and(|t| t < 0) {
+                return Err("La marca de tiempo no puede ser negativa.".to_string());
+            }
+            cmd = redis::cmd("TS.ADD");
+            cmd.arg(key);
+            match timestamp {
+                Some(t) => cmd.arg(*t),
+                None => cmd.arg("*"),
+            };
+            cmd.arg(*value);
+        }
         Mutation::StreamAck { group, ids } => {
             check_group(group)?;
             if ids.is_empty() || ids.len() > MAX_STREAM_FIELDS {
@@ -346,6 +371,14 @@ pub async fn apply<K: AsRef<[u8]> + ?Sized>(
         }
         return Ok(ApplyResult { affected: 1, id: Some(to.clone()) });
     }
+    // Estas dos solo valen sobre una clave que ya es de ese tipo de módulo (no crean ni reemplazan otra cosa).
+    if let Mutation::JsonSet { .. } | Mutation::TsAdd { .. } = mutation {
+        let wanted = if matches!(mutation, Mutation::JsonSet { .. }) { "ReJSON-RL" } else { "TSDB-TYPE" };
+        let kind: String = session.run(db, redis::cmd("TYPE").arg(key)).await?;
+        if kind != wanted {
+            return Err(format!("La clave no es de tipo {wanted} (es {kind})."));
+        }
+    }
     if let Mutation::SetString { .. } | Mutation::SetBytes { .. } = mutation {
         // `SET` reemplaza la clave sea del tipo que sea: no se deja pisar un hash o una lista sin querer.
         let kind: String = session.run(db, redis::cmd("TYPE").arg(key)).await?;
@@ -362,9 +395,13 @@ pub async fn apply<K: AsRef<[u8]> + ?Sized>(
             let _: String = session.run(db, &cmd).await?;
             ApplyResult { affected: 1, id: None }
         }
-        Mutation::ListSet { .. } | Mutation::StreamGroupCreate { .. } | Mutation::StreamGroupSetId { .. } => {
+        Mutation::ListSet { .. } | Mutation::StreamGroupCreate { .. } | Mutation::StreamGroupSetId { .. } | Mutation::JsonSet { .. } => {
             let _: String = session.run(db, &cmd).await?;
             ApplyResult { affected: 1, id: None }
+        }
+        Mutation::TsAdd { .. } => {
+            let ts: i64 = session.run(db, &cmd).await?;
+            ApplyResult { affected: 1, id: Some(ts.to_string()) }
         }
         Mutation::SetTtl { .. } => {
             let changed: u64 = session.run(db, &cmd).await?;
