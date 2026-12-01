@@ -107,7 +107,7 @@ export default function RedisServerTab({ profileId, db: initialDb, production, s
         <ModeChip readOnly={readOnly} production={production} database={serverLabel} target="server" onSet={onSetReadOnly} onError={setError} />
         <span className="spacer" />
         {(section === "summary" || section === "clients") && (
-          <label className="inline-select">
+          <label className="inline-select kv-nowrap">
             <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> {t("Actualizar cada 5 s")}
           </label>
         )}

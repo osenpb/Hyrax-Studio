@@ -2066,3 +2066,6 @@ button.engine-card:hover {
   padding-top: 4px;
   border-top: 1px solid var(--border);
 }
+.kv-nowrap {
+  white-space: nowrap;
+}
