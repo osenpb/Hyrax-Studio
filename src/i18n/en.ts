@@ -113,6 +113,7 @@ export const en: Record<string, string> = {
   "{key} · el nombre no es texto válido: solo se puede ver": "{key} · the name is not valid text: it can only be viewed",
   "Cargar más claves…": "Load more keys…",
   "Copiar patrón ({pattern})": "Copy pattern ({pattern})",
+  "Con un túnel SSH no se puede verificar el certificado TLS de Redis: el túnel ya cifra y autentica el trayecto. Elige «Desactivado» o «Cifrado sin verificar».": "With an SSH tunnel the Redis TLS certificate cannot be verified: the tunnel already encrypts and authenticates the path. Choose “Disabled” or “Encrypted without verifying”.",
   "Exportar claves": "Export keys",
   "Leyendo las claves…": "Reading the keys…",
   "{n} claves ({size}) listas para guardar.": "{n} keys ({size}) ready to save.",

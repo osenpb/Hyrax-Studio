@@ -126,7 +126,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
         done(!!fields.password, notes);
       } else if (engine === "redis") {
         const { fields, db, notes } = parseRedisUri(text);
-        setP((prev) => ({ ...prev, ...fields, engine: "redis", ssh: noSsh(), database: "", redis: { db: db ?? 0 } }));
+        setP((prev) => ({ ...prev, ...fields, engine: "redis", ssh: engineCan("redis", "ssh_tunnel") ? prev.ssh : noSsh(), database: "", redis: { db: db ?? 0 } }));
         done(!!fields.password, notes);
       } else {
         const { fields, notes } = parseConnectionString(text);
@@ -466,6 +466,13 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
           <div className="alert alert-warn">
             <span>
               {t("Sin verificar el certificado, la conexión va cifrada pero no se comprueba con quién hablas: un intermediario podría suplantar al servidor. Úsalo solo en redes de confianza.")}
+            </span>
+          </div>
+        )}
+        {p.sslMode === "verify" && p.engine === "redis" && p.ssh.enabled && (
+          <div className="alert alert-error">
+            <span>
+              {t("Con un túnel SSH no se puede verificar el certificado TLS de Redis: el túnel ya cifra y autentica el trayecto. Elige «Desactivado» o «Cifrado sin verificar».")}
             </span>
           </div>
         )}

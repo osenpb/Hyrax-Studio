@@ -1375,7 +1375,7 @@ pub async fn kv_connect(app: AppHandle, state: State<'_, Sessions>, id: String) 
         return Err("La conexión no es de Redis.".to_string());
     }
     load_secrets(&mut profile)?;
-    let session = kv::session(&profile)?;
+    let session = kv::open(&profile).await?;
     let version = kv::version(&session).await?;
     state.insert(&id, Arc::new(session));
     // Siempre se abre en solo lectura: la escritura se habilita después y vence sola.

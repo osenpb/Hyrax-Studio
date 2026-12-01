@@ -50,6 +50,8 @@ pub struct KvSession {
     base: ConnectionInfo,
     tls: Option<TlsCertificates>,
     conns: tokio::sync::Mutex<HashMap<i64, MultiplexedConnection>>,
+    /// El túnel SSH, si lo hay: mientras la sesión exista el puerto local reenvía al servidor.
+    _tunnel: Option<crate::tunnel::Tunnel>,
     pub production: bool,
     /// Base que se abre al conectar.
     pub default_db: i64,
@@ -193,13 +195,21 @@ pub fn describe(e: &redis::RedisError) -> String {
     }
 }
 
-/// Dirección, credenciales y TLS del perfil (la base se pone al abrir cada conexión).
-fn build_info(profile: &ConnectionProfile) -> Result<(ConnectionInfo, Option<TlsCertificates>), String> {
+/// Dirección, credenciales y TLS del perfil (la base se pone al abrir cada conexión). `local` es el puerto del túnel SSH,
+/// si lo hay: se conecta a `127.0.0.1:<puerto>` en vez de al servidor.
+fn build_info(profile: &ConnectionProfile, local: Option<u16>) -> Result<(ConnectionInfo, Option<TlsCertificates>), String> {
     if profile.engine != Engine::Redis {
         return Err("La conexión no es de Redis.".to_string());
     }
-    if profile.ssh.enabled {
-        return Err("El túnel SSH para Redis todavía no está disponible.".to_string());
+    if profile.ssh.enabled && local.is_none() {
+        return Err("Esta conexión usa un túnel SSH: se abre al conectar.".to_string());
+    }
+    if profile.ssh.enabled && profile.ssl_mode == SslMode::Verify {
+        return Err(
+            "Con un túnel SSH no se puede verificar el certificado TLS del servidor (se conecta a un puerto local). \
+             El túnel ya cifra y autentica el trayecto: elige «Desactivado» o «Cifrado sin verificar»."
+                .to_string(),
+        );
     }
     let host = profile.host.trim();
     if host.is_empty() || host.contains(char::is_whitespace) || host.contains('/') {
@@ -209,10 +219,15 @@ fn build_info(profile: &ConnectionProfile) -> Result<(ConnectionInfo, Option<Tls
         return Err("El puerto de Redis no es válido.".to_string());
     }
 
+    // Con túnel se conecta al puerto local; el host real solo sirve de etiqueta y para validar lo escrito.
+    let (connect_host, connect_port) = match local {
+        Some(port) => ("127.0.0.1".to_string(), port),
+        None => (host.to_string(), profile.port),
+    };
     let mut certs = None;
     let addr = match profile.ssl_mode {
-        SslMode::Disable => ConnectionAddr::Tcp(host.to_string(), profile.port),
-        SslMode::Require => ConnectionAddr::TcpTls { host: host.to_string(), port: profile.port, insecure: true, tls_params: None },
+        SslMode::Disable => ConnectionAddr::Tcp(connect_host, connect_port),
+        SslMode::Require => ConnectionAddr::TcpTls { host: connect_host, port: connect_port, insecure: true, tls_params: None },
         SslMode::Verify => {
             if let Some(path) = profile.ca_cert_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
                 let path = PathBuf::from(path);
@@ -235,13 +250,30 @@ fn build_info(profile: &ConnectionProfile) -> Result<(ConnectionInfo, Option<Tls
     Ok((info, certs))
 }
 
-/// Abre la sesión (no hace ninguna orden: la primera conexión de red se abre al usarla; ver `connect_and_check`).
+/// Abre la sesión sin túnel (no hace ninguna orden: la primera conexión de red se abre al usarla).
 pub fn session(profile: &ConnectionProfile) -> Result<KvSession, String> {
-    let (base, tls) = build_info(profile)?;
+    build_session(profile, None, None)
+}
+
+/// Abre la sesión; si el perfil usa túnel SSH, lo abre primero (la huella del servidor SSH debe estar fijada).
+pub async fn open(profile: &ConnectionProfile) -> Result<KvSession, String> {
+    if !profile.ssh.enabled {
+        return session(profile);
+    }
+    // Se valida todo lo que no necesita red antes de abrir el túnel.
+    build_info(profile, Some(0))?;
+    let tunnel = crate::tunnel::open(&profile.ssh, profile.host.trim(), profile.port).await?;
+    let port = tunnel.local_port;
+    build_session(profile, Some(port), Some(tunnel))
+}
+
+fn build_session(profile: &ConnectionProfile, local: Option<u16>, tunnel: Option<crate::tunnel::Tunnel>) -> Result<KvSession, String> {
+    let (base, tls) = build_info(profile, local)?;
     Ok(KvSession {
         base,
         tls,
         conns: tokio::sync::Mutex::new(HashMap::new()),
+        _tunnel: tunnel,
         production: profile.production,
         default_db: i64::from(profile.redis.db),
         label: format!("{}:{}", profile.host.trim(), profile.port),
@@ -272,7 +304,7 @@ pub fn parse_version(info: &str) -> String {
 
 /// Conecta, comprueba que el servidor responde y devuelve su versión.
 pub async fn test(profile: &ConnectionProfile) -> Result<String, String> {
-    version(&session(profile)?).await
+    version(&open(profile).await?).await
 }
 
 #[cfg(test)]
@@ -295,9 +327,19 @@ mod tests {
         p.engine = Engine::Postgres;
         assert!(session(&p).err().unwrap().contains("no es de Redis"));
 
+        // Con túnel SSH la sesión se abre con `open` (el túnel va primero); `session` solo sirve sin túnel.
         let mut p = profile(SslMode::Disable, None);
         p.ssh.enabled = true;
         assert!(session(&p).err().unwrap().contains("túnel SSH"));
+        // Con túnel no se puede verificar el certificado: se explica antes de abrir nada.
+        p.ssl_mode = SslMode::Verify;
+        assert!(build_info(&p, Some(2222)).err().unwrap().contains("verificar el certificado"));
+        // Cifrado sin verificar y sin cifrar sí se admiten, y se conectan al puerto local del túnel.
+        for mode in [SslMode::Disable, SslMode::Require] {
+            p.ssl_mode = mode;
+            let (info, _) = build_info(&p, Some(2222)).unwrap();
+            assert!(info.addr().to_string().contains("127.0.0.1:2222"), "{}", info.addr());
+        }
 
         for bad in ["", "  ", "host con espacio", "a/b"] {
             let mut p = profile(SslMode::Disable, None);

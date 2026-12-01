@@ -127,7 +127,7 @@ vi.mock("@tauri-apps/api/core", () => ({
             category: "relational",
             capabilities: ["sql", "row_editing", "import", "export", "read_only_session", "cancel"],
           },
-          { id: "redis", category: "keyvalue", capabilities: ["shell"] },
+          { id: "redis", category: "keyvalue", capabilities: ["shell", "ssh_tunnel"] },
         ];
       case "kv_connect":
         return { version: "Redis 7.2.4", readOnly: true };
@@ -2523,7 +2523,8 @@ describe("formulario de conexión de Redis", () => {
     expect(within(screen.getByRole("radiogroup", { name: "Motor" })).getByRole("radio", { name: "Redis" })).toBeTruthy();
     expect((screen.getByLabelText("Puerto") as HTMLInputElement).value).toBe("6379");
     expect(screen.queryByLabelText("Base de datos")).toBeNull();
-    expect(screen.queryByLabelText(/Conectar por un túnel SSH/)).toBeNull();
+    // Redis admite túnel SSH.
+    expect(screen.getByLabelText(/Conectar por un túnel SSH/)).toBeTruthy();
     expect(screen.getByLabelText("Base numerada (0 por omisión)")).toBeTruthy();
     expect(screen.getByLabelText("Usuario (opcional)")).toBeTruthy();
 
@@ -2532,6 +2533,12 @@ describe("formulario de conexión de Redis", () => {
     expect((screen.getByLabelText("Puerto") as HTMLInputElement).value).toBe("6380");
     expect((screen.getByLabelText("Usuario (opcional)") as HTMLInputElement).value).toBe("lector");
     expect((screen.getByLabelText("Base numerada (0 por omisión)") as HTMLInputElement).value).toBe("3");
+
+    // Con túnel SSH no se puede verificar el certificado TLS: se avisa y se pide otra opción.
+    await user.click(screen.getByLabelText(/Conectar por un túnel SSH/));
+    expect(await screen.findByText(/Con un túnel SSH no se puede verificar el certificado TLS de Redis/)).toBeTruthy();
+    await user.click(screen.getByLabelText(/Conectar por un túnel SSH/));
+    expect(screen.queryByText(/Con un túnel SSH no se puede verificar el certificado TLS de Redis/)).toBeNull();
 
     await user.click(screen.getByText("Probar"));
     await waitFor(() => expect(calls.some((c) => c.cmd === "test_connection")).toBe(true));

@@ -91,8 +91,8 @@ pub fn capabilities(engine: Engine) -> Vec<Capability> {
         // revisión y comparación) y el plan de ejecución llegan cuando tengan implementación propia.
         Engine::Sqlite => vec![Sql, RowEditing, Import, Export, ReadOnlySession, Cancel],
         // Redis: navegador de claves y consola de comandos. No tiene solo lectura por sesión (la barrera real es un
-        // usuario ACL con `+@read`), ni túnel SSH todavía.
-        Engine::Redis => vec![Shell],
+        // usuario ACL con `+@read`). Admite túnel SSH (con TLS solo sin verificar: el túnel ya cifra y autentica).
+        Engine::Redis => vec![Shell, SshTunnel],
     }
 }
 
