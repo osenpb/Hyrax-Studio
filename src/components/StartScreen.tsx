@@ -1,5 +1,6 @@
 import type { ConnectionProfile, Engine } from "../api";
-import { ENGINES, engineSpec } from "../engines";
+import { categoryLabel, ENGINES, engineSpec, UPCOMING_ENGINES } from "../engines";
+import EngineLogo from "./EngineLogo";
 import { t } from "../i18n";
 import { recentIds, sortByRecent } from "../recent";
 import Icon from "./Icon";
@@ -25,12 +26,38 @@ export default function StartScreen({ profiles, onNew, onImport, onOpen, logo }:
         </div>
       </div>
 
-      <div className="start-new">
-        {ENGINES.map((e, i) => (
-          <button key={e.id} className={i === 0 ? "primary" : undefined} onClick={() => onNew(e.id)}>
-            <Icon name="plus" size={13} /> {t("Nueva conexión {engine}", { engine: e.label })}
-          </button>
+      <h2 className="start-title">{t("Bases de datos")}</h2>
+      <ul className="engine-grid" aria-label={t("Bases de datos")}>
+        {ENGINES.map((e) => (
+          <li key={e.id}>
+            <button
+              className="engine-card"
+              onClick={() => onNew(e.id)}
+              aria-label={t("Nueva conexión {engine}", { engine: e.label })}
+              title={t("Nueva conexión {engine}", { engine: e.label })}
+            >
+              <EngineLogo id={e.id} />
+              <span className="engine-card-text">
+                <strong>{e.label}</strong>
+                <small>{t(categoryLabel(e.category))}</small>
+              </span>
+              <Icon name="plus" size={14} />
+            </button>
+          </li>
         ))}
+        {UPCOMING_ENGINES.map((e) => (
+          <li key={e.id}>
+            <div className="engine-card soon" aria-disabled="true" title={t("{engine} llegará en una próxima versión", { engine: e.label })}>
+              <EngineLogo id={e.id} muted />
+              <span className="engine-card-text">
+                <strong>{e.label}</strong>
+                <small>{t("Próximamente")}</small>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="start-new">
         <button onClick={onImport} title={t("Lee un data-sources.json de DBeaver o un servers.json de pgAdmin. No importa contraseñas.")}>
           <Icon name="download" size={13} /> {t("Importar de DBeaver o pgAdmin…")}
         </button>

@@ -2580,6 +2580,26 @@ describe("pantalla de inicio", () => {
     expect((screen.getByLabelText(/^Puerto/) as HTMLInputElement).value).toBe("27017");
   });
 
+  it("muestra las bases de datos con su logo y las que aún no existen como «Próximamente», sin acción", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const grid = await screen.findByRole("list", { name: "Bases de datos" });
+    for (const name of ["PostgreSQL", "MongoDB", "SQLite", "Redis"]) {
+      expect(within(grid).getByRole("button", { name: new RegExp("Nueva conexión " + name) }), name).toBeTruthy();
+    }
+    for (const name of ["MySQL", "MariaDB", "SQL Server"]) {
+      expect(within(grid).getByText(name), name).toBeTruthy();
+      expect(within(grid).queryByRole("button", { name: new RegExp(name) }), name).toBeNull();
+    }
+    expect(within(grid).getAllByText("Próximamente")).toHaveLength(3);
+    // Cada motor con logo lleva su dibujo; los que no, un monograma.
+    expect(grid.querySelectorAll("svg path").length).toBeGreaterThanOrEqual(6);
+    expect(within(grid).getByText("SQL")).toBeTruthy();
+
+    await user.click(within(grid).getByRole("button", { name: /Nueva conexión Redis/ }));
+    expect((await screen.findByLabelText("Puerto") as HTMLInputElement).value).toBe("6379");
+  });
+
   it("Nueva conexión PostgreSQL abre el formulario de PostgreSQL", async () => {
     const user = userEvent.setup();
     render(<App />);

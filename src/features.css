@@ -701,7 +701,7 @@ select.small {
   width: 64px;
   height: 64px;
   border-radius: 14px;
-  image-rendering: auto;
+  image-rendering: pixelated;
 }
 .start h1 {
   margin: 0;
@@ -1920,4 +1920,74 @@ button.link code {
 .kv-console-input input {
   flex: 1;
   font-family: var(--mono);
+}
+
+/* ---- Pantalla de inicio: bases de datos con su logo ------------------------------------------ */
+
+.engine-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+.engine-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: left;
+  color: var(--text);
+}
+button.engine-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}
+.engine-card-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.engine-card-text strong {
+  font-weight: 600;
+}
+.engine-card-text small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.engine-card.soon {
+  opacity: 0.7;
+  cursor: default;
+  border-style: dashed;
+}
+.engine-card.soon .engine-card-text small {
+  color: var(--accent);
+  font-weight: 600;
+}
+.engine-logo {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #eef0f3;
+  vertical-align: middle;
+}
+.engine-logo.muted {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.engine-logo-mono {
+  font-weight: 700;
+  color: #44505e;
+  letter-spacing: 0.3px;
+}
+.engine-pick .engine-logo {
+  border-radius: 6px;
+  margin-right: 2px;
 }

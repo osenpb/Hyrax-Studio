@@ -93,6 +93,22 @@ export const ENGINES: EngineSpec[] = [
   },
 ];
 
+/** Motores que todavía no se pueden usar pero están en el plan: la pantalla de inicio los muestra como «Próximamente». */
+export interface UpcomingEngine {
+  id: "mysql" | "mariadb" | "sqlserver";
+  label: string;
+  category: EngineCategory;
+}
+
+export const UPCOMING_ENGINES: UpcomingEngine[] = [
+  { id: "mysql", label: "MySQL", category: "relational" },
+  { id: "mariadb", label: "MariaDB", category: "relational" },
+  { id: "sqlserver", label: "SQL Server", category: "relational" },
+];
+
+/** El nombre de una categoría (clave de traducción: se pasa por `t()` al dibujarlo). */
+export const categoryLabel = (id: EngineCategory): string => CATEGORIES.find((c) => c.id === id)?.label ?? id;
+
 /** Los perfiles guardados antes de existir el campo `engine` son PostgreSQL. */
 export const engineSpec = (engine: Engine | undefined): EngineSpec =>
   ENGINES.find((e) => e.id === engine) ?? ENGINES[0];

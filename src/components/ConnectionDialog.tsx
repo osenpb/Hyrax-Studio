@@ -3,6 +3,7 @@ import { api, errorText, MAX_SSH_JUMPS, noMongo, noSsh, type ConnectionProfile, 
 import { detectEngine, parseConnectionString, parseMongoUri, parseRedisUri } from "../connstring";
 import { CATEGORIES, categoryOf, engineCan, enginesOf, engineSpec, type EngineCategory } from "../engines";
 import { t } from "../i18n";
+import EngineLogo from "./EngineLogo";
 import SshHopFields from "./SshHopFields";
 
 interface Props {
@@ -346,7 +347,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
                   className={p.engine === e.id ? "active" : ""}
                   onClick={() => chooseEngine(e.id)}
                 >
-                  {e.label}
+                  <EngineLogo id={e.id} size={20} /> {e.label}
                 </button>
               ))}
             </div>
