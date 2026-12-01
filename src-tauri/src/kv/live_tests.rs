@@ -831,3 +831,68 @@ async fn hyperloglog_and_geo_keys_are_recognised_and_read() {
         let _: u64 = s.run(db, redis::cmd("UNLINK").arg(k)).await.unwrap();
     }
 }
+
+/// Perfil de Redis por un túnel SSH hacia el sshd desechable (`HYRAX_SSH_PORT`, `HYRAX_SSH_USER`, `HYRAX_SSH_KEY`).
+fn ssh_profile(target_port: u16, fingerprint: Option<&str>, mode: SslMode) -> ConnectionProfile {
+    let mut p: ConnectionProfile = serde_json::from_str(
+        r#"{"id":"r","name":"r","host":"127.0.0.1","port":6379,"database":"","user":"","engine":"redis"}"#,
+    )
+    .unwrap();
+    p.port = target_port;
+    p.ssl_mode = mode;
+    p.ssh = serde_json::from_value(serde_json::json!({
+        "enabled": true,
+        "host": "127.0.0.1",
+        "port": var("HYRAX_SSH_PORT").parse::<u16>().unwrap(),
+        "user": var("HYRAX_SSH_USER"),
+        "keyPath": var("HYRAX_SSH_KEY"),
+        "fingerprint": fingerprint,
+    }))
+    .unwrap();
+    p
+}
+
+#[tokio::test]
+#[ignore = "necesita un sshd desechable (HYRAX_SSH_PORT, HYRAX_SSH_USER, HYRAX_SSH_KEY, HYRAX_SSH_FP) y los Redis de prueba"]
+async fn redis_works_through_an_ssh_tunnel_and_pins_the_host_key() {
+    let real_fp = var("HYRAX_SSH_FP");
+    let plain = var("HYRAX_REDIS_TEST_PORT").parse::<u16>().unwrap();
+
+    // Sin huella fijada, la primera vez se pide confirmarla (y se dice cuál es).
+    let unknown = test(&ssh_profile(plain, None, SslMode::Disable)).await.unwrap_err();
+    assert!(unknown.contains("HYRAX_SSH_UNKNOWN_KEY") && unknown.contains(&real_fp), "{unknown}");
+    // Con otra huella fijada se rechaza como «cambió» (posible suplantación).
+    let changed = test(&ssh_profile(plain, Some("SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), SslMode::Disable)).await.unwrap_err();
+    assert!(changed.contains("HYRAX_SSH_CHANGED_KEY"), "{changed}");
+
+    // Con la huella buena el túnel abre y Redis responde.
+    let version = test(&ssh_profile(plain, Some(&real_fp), SslMode::Disable)).await.unwrap();
+    assert!(version.starts_with("Redis 7"), "{version}");
+
+    // La sesión completa funciona por el túnel (lectura y escritura) y al soltarla se cierra el puerto local.
+    let profile = ssh_profile(plain, Some(&real_fp), SslMode::Disable);
+    let s = open(&profile).await.unwrap();
+    assert_eq!(s.label, "127.0.0.1:56379", "la etiqueta de producción es la del servidor real, no la del puerto local");
+    let dbs = browse::databases(&s).await.unwrap();
+    assert_eq!(dbs.len(), 16);
+    s.set_writable(true);
+    let key = "hyrax-test:ssh";
+    apply(&s, 0, key, &Mutation::SetString { value: "por el túnel".into(), keep_ttl: false }).await.unwrap();
+    let got: String = s.run(0, redis::cmd("GET").arg(key)).await.unwrap();
+    assert_eq!(got, "por el túnel");
+    apply(&s, 0, key, &Mutation::Delete).await.unwrap();
+    // Pub/Sub también va por el túnel (su conexión aparte usa el mismo puerto local).
+    let sub = super::pubsub::subscribe(&s, &["hyrax-test:sshchan".to_string()], &[], 30).await.unwrap();
+    assert_eq!(super::pubsub::publish(&s, 0, "hyrax-test:sshchan", "x").await.unwrap(), 1);
+    super::pubsub::unsubscribe(&s, sub.id).unwrap();
+    drop(s);
+
+    // Verificar el certificado TLS no se admite con túnel: se explica antes de abrir nada.
+    let verify = test(&ssh_profile(plain, Some(&real_fp), SslMode::Verify)).await.unwrap_err();
+    assert!(verify.contains("verificar el certificado"), "{verify}");
+    // Cifrado sin verificar a través del túnel hacia el Redis con TLS funciona.
+    if let Ok(tls_port) = std::env::var("HYRAX_REDIS_TLS_PORT") {
+        let v = test(&ssh_profile(tls_port.parse().unwrap(), Some(&real_fp), SslMode::Require)).await.unwrap();
+        assert!(v.starts_with("Redis 7"), "{v}");
+    }
+}
