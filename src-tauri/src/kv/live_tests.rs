@@ -408,3 +408,74 @@ async fn credentials_are_enforced_and_a_read_only_acl_user_is_the_real_barrier()
     let admin = session_on_auth_server("", "admin-pw-desechable");
     assert!(version(&admin).await.unwrap().starts_with("Redis 7"));
 }
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable y HYRAX_REDIS_WRITE_TEST=1"]
+async fn bulk_delete_previews_caps_confirms_and_only_touches_the_pattern() {
+    use super::bulk;
+    let s = writer();
+    let db = 5;
+    // 30 claves de texto, 5 hashes y una clave fuera del patrón.
+    let mut pipe = redis::pipe();
+    for i in 0..30 {
+        pipe.cmd("SET").arg(format!("hyrax-test:bulk:s{i}")).arg("x").ignore();
+    }
+    for i in 0..5 {
+        pipe.cmd("HSET").arg(format!("hyrax-test:bulk:h{i}")).arg("f").arg("v").ignore();
+    }
+    pipe.cmd("SET").arg("hyrax-test:other").arg("x").ignore();
+    let _: () = s.run_pipeline(db, &pipe).await.unwrap();
+
+    let preview = bulk::preview(&s, db, "hyrax-test:bulk:*", None).await.unwrap();
+    assert_eq!((preview.count, preview.capped, preview.sample.len()), (35, false, 20));
+    let only_hashes = bulk::preview(&s, db, "hyrax-test:bulk:*", Some("hash")).await.unwrap();
+    assert_eq!(only_hashes.count, 5);
+    // La vista previa no necesita escritura; los comodines solos no se aceptan.
+    s.set_writable(false);
+    assert!(bulk::preview(&s, db, "hyrax-test:bulk:*", None).await.is_ok());
+    assert!(bulk::preview(&s, db, "*", None).await.is_err());
+
+    // Sin escritura no se borra; con un número que no coincide tampoco; ni con 0.
+    assert!(bulk::delete(&s, db, "hyrax-test:bulk:*", None, 35, None).await.unwrap_err().contains("solo lectura"));
+    s.set_writable(true);
+    let stale = bulk::delete(&s, db, "hyrax-test:bulk:*", None, 34, None).await.unwrap_err();
+    assert!(stale.contains("cambiaron"), "{stale}");
+    assert!(bulk::delete(&s, db, "hyrax-test:bulk:*", None, 0, None).await.is_err());
+    assert_eq!(bulk::preview(&s, db, "hyrax-test:bulk:*", None).await.unwrap().count, 35, "nada se borró");
+
+    // Borra solo los hashes (filtro por tipo); el resto sigue.
+    assert_eq!(bulk::delete(&s, db, "hyrax-test:bulk:*", Some("hash"), 5, None).await.unwrap().deleted, 5);
+    assert_eq!(bulk::preview(&s, db, "hyrax-test:bulk:*", None).await.unwrap().count, 30);
+
+    // En producción hace falta escribir el patrón y el número.
+    let prod = KvSession { production: true, ..live() };
+    prod.set_writable(true);
+    let denied = bulk::delete(&prod, db, "hyrax-test:bulk:*", None, 30, Some("no")).await.unwrap_err();
+    assert!(denied.contains("hyrax-test:bulk:* 30"), "{denied}");
+    assert!(bulk::delete(&prod, db, "hyrax-test:bulk:*", None, 30, None).await.is_err());
+    assert_eq!(bulk::delete(&prod, db, "hyrax-test:bulk:*", None, 30, Some("hyrax-test:bulk:* 30")).await.unwrap().deleted, 30);
+
+    // Lo que no coincidía con el patrón sigue ahí.
+    let left: u64 = s.run(db, redis::cmd("EXISTS").arg("hyrax-test:other")).await.unwrap();
+    assert_eq!(left, 1);
+    let _: u64 = s.run(db, redis::cmd("UNLINK").arg("hyrax-test:other")).await.unwrap();
+
+    // El tope: más de MAX_DELETE coincidencias se marcan y no se borran.
+    let mut big = redis::pipe();
+    for i in 0..(bulk::MAX_DELETE + 5) {
+        big.cmd("SET").arg(format!("hyrax-test:big:{i}")).arg("1").ignore();
+    }
+    let _: () = s.run_pipeline(db, &big).await.unwrap();
+    let capped = bulk::preview(&s, db, "hyrax-test:big:*", None).await.unwrap();
+    assert!(capped.capped && capped.count == bulk::MAX_DELETE, "{capped:?}");
+    assert!(bulk::delete(&s, db, "hyrax-test:big:*", None, bulk::MAX_DELETE, None).await.unwrap_err().contains("cambiaron"));
+    // Se limpia por tandas de 10 000: afinando el patrón por la mitad, como lo haría una persona.
+    assert_eq!(bulk::delete(&s, db, "hyrax-test:big:1*", None, bulk::preview(&s, db, "hyrax-test:big:1*", None).await.unwrap().count, None).await.is_ok(), true);
+    loop {
+        let p = bulk::preview(&s, db, "hyrax-test:big:*", None).await.unwrap();
+        if p.count == 0 {
+            break;
+        }
+        bulk::delete(&s, db, "hyrax-test:big:*", None, p.count, None).await.unwrap();
+    }
+}

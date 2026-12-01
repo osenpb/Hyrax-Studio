@@ -1460,6 +1460,32 @@ pub async fn kv_apply(
     kv::write::apply(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &mutation).await
 }
 
+/// Cuántas claves coinciden con un patrón y una muestra. No escribe: sirve también en solo lectura.
+#[tauri::command]
+pub async fn kv_bulk_preview(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    pattern: String,
+    kind: Option<String>,
+) -> Result<kv::bulk::Preview, String> {
+    kv::bulk::preview(kv_session(&state, &id)?.as_ref(), db, &pattern, kind.as_deref()).await
+}
+
+/// Borra por patrón (con `UNLINK`), con el número de la vista previa y, en producción, el texto de confirmación.
+#[tauri::command]
+pub async fn kv_bulk_delete(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    pattern: String,
+    kind: Option<String>,
+    expected: usize,
+    confirm: Option<String>,
+) -> Result<kv::bulk::Deleted, String> {
+    kv::bulk::delete(kv_session(&state, &id)?.as_ref(), db, &pattern, kind.as_deref(), expected, confirm.as_deref()).await
+}
+
 #[tauri::command]
 pub async fn kv_command(
     state: State<'_, Sessions>,

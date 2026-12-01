@@ -10,6 +10,7 @@
 //! (`+@read`).
 
 pub mod browse;
+pub mod bulk;
 pub mod console;
 pub mod write;
 
