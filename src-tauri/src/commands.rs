@@ -1460,6 +1460,62 @@ pub async fn kv_apply(
     kv::write::apply(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &mutation).await
 }
 
+/// Resumen del servidor (`INFO`). Solo lee.
+#[tauri::command]
+pub async fn kv_server_summary(state: State<'_, Sessions>, id: String) -> Result<kv::admin::ServerSummary, String> {
+    kv::admin::server_summary(kv_session(&state, &id)?.as_ref()).await
+}
+
+#[tauri::command]
+pub async fn kv_clients(state: State<'_, Sessions>, id: String) -> Result<Vec<kv::admin::ClientInfo>, String> {
+    kv::admin::clients(kv_session(&state, &id)?.as_ref()).await
+}
+
+/// Cierra un cliente por su id: solo con la escritura habilitada.
+#[tauri::command]
+pub async fn kv_kill_client(state: State<'_, Sessions>, id: String, client_id: u64) -> Result<(), String> {
+    kv::admin::kill_client(kv_session(&state, &id)?.as_ref(), client_id).await
+}
+
+#[tauri::command]
+pub async fn kv_slowlog(state: State<'_, Sessions>, id: String, count: usize) -> Result<Vec<kv::admin::SlowEntry>, String> {
+    kv::admin::slowlog(kv_session(&state, &id)?.as_ref(), count).await
+}
+
+/// Muestreo de claves de una base: las más grandes, las que no caducan y el reparto por tipo.
+#[tauri::command]
+pub async fn kv_analyze_keys(state: State<'_, Sessions>, id: String, db: i64, sample: usize) -> Result<kv::admin::Analysis, String> {
+    kv::admin::analyze(kv_session(&state, &id)?.as_ref(), db, sample).await
+}
+
+#[tauri::command]
+pub async fn kv_stream_groups(state: State<'_, Sessions>, id: String, db: i64, key: kv::KvKey) -> Result<Vec<kv::streams::GroupInfo>, String> {
+    kv::streams::groups(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?).await
+}
+
+#[tauri::command]
+pub async fn kv_stream_consumers(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    key: kv::KvKey,
+    group: String,
+) -> Result<Vec<kv::streams::ConsumerInfo>, String> {
+    kv::streams::consumers(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &group).await
+}
+
+#[tauri::command]
+pub async fn kv_stream_pending(
+    state: State<'_, Sessions>,
+    id: String,
+    db: i64,
+    key: kv::KvKey,
+    group: String,
+    count: usize,
+) -> Result<Vec<kv::streams::PendingEntry>, String> {
+    kv::streams::pending(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &group, count).await
+}
+
 /// Ayuda de una orden (resumen y sintaxis) a partir de `COMMAND DOCS`. Solo lee.
 #[tauri::command]
 pub async fn kv_command_help(state: State<'_, Sessions>, id: String, db: i64, name: String) -> Result<kv::help::CommandHelp, String> {

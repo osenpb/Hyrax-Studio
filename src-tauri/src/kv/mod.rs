@@ -9,10 +9,13 @@
 //! escritura sale mientras la sesión esté en solo lectura). La barrera real es un usuario ACL restringido a lectura
 //! (`+@read`).
 
+pub mod admin;
 pub mod browse;
 pub mod bulk;
 pub mod console;
 pub mod help;
+mod reply;
+pub mod streams;
 pub mod write;
 
 #[cfg(test)]
@@ -220,7 +223,7 @@ fn build_info(profile: &ConnectionProfile) -> Result<(ConnectionInfo, Option<Tls
         }
     };
 
-    let mut settings = RedisConnectionInfo::default().set_lib_name("Hyrax Studio", env!("CARGO_PKG_VERSION"));
+    let mut settings = RedisConnectionInfo::default().set_lib_name("hyrax-studio", env!("CARGO_PKG_VERSION"));
     if !profile.user.trim().is_empty() {
         settings = settings.set_username(profile.user.trim());
     }

@@ -43,6 +43,14 @@ pub enum Mutation {
     /// Crea una clave nueva con un primer elemento: falla si la clave ya existe. `name` es el campo (hash y stream) o el
     /// miembro (conjunto ordenado); `value` es el valor, o la puntuación en un conjunto ordenado.
     Create { kind: String, name: Option<String>, value: String, seconds: Option<u64> },
+    /// Crea un grupo de consumidores; `id` es `$` (solo lo nuevo), `0` (todo) o un id concreto. La clave debe existir.
+    StreamGroupCreate { group: String, id: String },
+    StreamGroupDestroy { group: String },
+    /// Mueve el punto de lectura del grupo.
+    StreamGroupSetId { group: String, id: String },
+    StreamConsumerDelete { group: String, consumer: String },
+    /// Confirma entradas pendientes (`XACK`).
+    StreamAck { group: String, ids: Vec<String> },
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -79,6 +87,21 @@ fn check_seconds(seconds: u64) -> Result<(), String> {
         return Err("La caducidad es demasiado larga.".to_string());
     }
     Ok(())
+}
+
+fn check_group(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.len() > 256 {
+        return Err("El nombre del grupo debe tener entre 1 y 256 caracteres.".to_string());
+    }
+    Ok(())
+}
+
+/// `$`, `0`, `1700000000000-0`… (con `$` solo vale al crear o mover un grupo).
+fn check_group_id(id: &str) -> Result<(), String> {
+    if id == "$" {
+        return Ok(());
+    }
+    check_id(id)
 }
 
 fn check_id(id: &str) -> Result<(), String> {
@@ -252,6 +275,41 @@ pub fn plan<K: AsRef<[u8]> + ?Sized>(key: &K, mutation: &Mutation) -> Result<Cmd
             cmd = redis::cmd("XDEL");
             cmd.arg(key).arg(id);
         }
+        Mutation::StreamGroupCreate { group, id } => {
+            check_group(group)?;
+            check_group_id(id)?;
+            cmd = redis::cmd("XGROUP");
+            cmd.arg("CREATE").arg(key).arg(group).arg(id);
+        }
+        Mutation::StreamGroupDestroy { group } => {
+            check_group(group)?;
+            cmd = redis::cmd("XGROUP");
+            cmd.arg("DESTROY").arg(key).arg(group);
+        }
+        Mutation::StreamGroupSetId { group, id } => {
+            check_group(group)?;
+            check_group_id(id)?;
+            cmd = redis::cmd("XGROUP");
+            cmd.arg("SETID").arg(key).arg(group).arg(id);
+        }
+        Mutation::StreamConsumerDelete { group, consumer } => {
+            check_group(group)?;
+            check_group(consumer)?;
+            cmd = redis::cmd("XGROUP");
+            cmd.arg("DELCONSUMER").arg(key).arg(group).arg(consumer);
+        }
+        Mutation::StreamAck { group, ids } => {
+            check_group(group)?;
+            if ids.is_empty() || ids.len() > MAX_STREAM_FIELDS {
+                return Err(format!("Indica entre 1 y {MAX_STREAM_FIELDS} ids para confirmar."));
+            }
+            cmd = redis::cmd("XACK");
+            cmd.arg(key).arg(group);
+            for id in ids {
+                check_id(id)?;
+                cmd.arg(id);
+            }
+        }
     }
     Ok(cmd)
 }
@@ -304,7 +362,7 @@ pub async fn apply<K: AsRef<[u8]> + ?Sized>(
             let _: String = session.run(db, &cmd).await?;
             ApplyResult { affected: 1, id: None }
         }
-        Mutation::ListSet { .. } => {
+        Mutation::ListSet { .. } | Mutation::StreamGroupCreate { .. } | Mutation::StreamGroupSetId { .. } => {
             let _: String = session.run(db, &cmd).await?;
             ApplyResult { affected: 1, id: None }
         }
@@ -396,6 +454,28 @@ mod tests {
         // Una clave con bytes que no son UTF-8 también se construye.
         let binary_key: &[u8] = &[b'k', 0xFF];
         assert!(plan(binary_key, &Mutation::Delete).is_ok());
+    }
+
+    #[test]
+    fn consumer_group_operations_build_their_commands_and_reject_bad_input() {
+        let a = |m: &Mutation| args(&plan("s", m).unwrap());
+        assert_eq!(a(&Mutation::StreamGroupCreate { group: "g".into(), id: "$".into() }), ["XGROUP", "CREATE", "s", "g", "$"]);
+        assert_eq!(a(&Mutation::StreamGroupSetId { group: "g".into(), id: "5-0".into() }), ["XGROUP", "SETID", "s", "g", "5-0"]);
+        assert_eq!(a(&Mutation::StreamGroupDestroy { group: "g".into() }), ["XGROUP", "DESTROY", "s", "g"]);
+        assert_eq!(a(&Mutation::StreamConsumerDelete { group: "g".into(), consumer: "c".into() }), ["XGROUP", "DELCONSUMER", "s", "g", "c"]);
+        assert_eq!(a(&Mutation::StreamAck { group: "g".into(), ids: vec!["1-0".into(), "2-0".into()] }), ["XACK", "s", "g", "1-0", "2-0"]);
+        for bad in [
+            Mutation::StreamGroupCreate { group: String::new(), id: "0".into() },
+            Mutation::StreamGroupCreate { group: "g".into(), id: "$; FLUSHALL".into() },
+            Mutation::StreamGroupSetId { group: "g".into(), id: "".into() },
+            Mutation::StreamAck { group: "g".into(), ids: vec![] },
+            Mutation::StreamAck { group: "g".into(), ids: vec!["1-0".into(), "$".into()] },
+            Mutation::StreamConsumerDelete { group: "g".into(), consumer: String::new() },
+        ] {
+            assert!(plan("s", &bad).is_err(), "{bad:?}");
+        }
+        let json: Mutation = serde_json::from_str(r#"{"op":"streamAck","group":"g","ids":["1-0"]}"#).unwrap();
+        assert!(matches!(json, Mutation::StreamAck { .. }));
     }
 
     #[test]

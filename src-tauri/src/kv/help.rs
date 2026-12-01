@@ -3,6 +3,7 @@
 use redis::Value;
 use serde::Serialize;
 
+use super::reply::{field, items, pairs, text};
 use super::KvSession;
 
 const MAX_DEPTH: usize = 6;
@@ -17,35 +18,6 @@ pub struct CommandHelp {
     pub complexity: Option<String>,
     /// `GET key`, `SET key value [NX | XX] [GET]`…
     pub syntax: String,
-}
-
-fn text(value: &Value) -> Option<String> {
-    match value {
-        Value::BulkString(bytes) => Some(String::from_utf8_lossy(bytes).into_owned()),
-        Value::SimpleString(s) => Some(s.clone()),
-        Value::Int(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
-
-/// Los pares clave-valor de una respuesta, sea un mapa (RESP3) o una lista plana (RESP2).
-fn pairs(value: &Value) -> Vec<(String, &Value)> {
-    match value {
-        Value::Map(entries) => entries.iter().filter_map(|(k, v)| text(k).map(|k| (k, v))).collect(),
-        Value::Array(items) => items.chunks(2).filter(|c| c.len() == 2).filter_map(|c| text(&c[0]).map(|k| (k, &c[1]))).collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn field<'a>(entries: &[(String, &'a Value)], name: &str) -> Option<&'a Value> {
-    entries.iter().find(|(k, _)| k == name).map(|(_, v)| *v)
-}
-
-fn items(value: &Value) -> &[Value] {
-    match value {
-        Value::Array(items) | Value::Set(items) => items,
-        _ => &[],
-    }
 }
 
 /// La sintaxis de un argumento tal como se escribe en la documentación de Redis.

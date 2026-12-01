@@ -491,3 +491,78 @@ async fn command_help_reads_the_real_docs() {
     assert!(super::help::command_help(&s, 0, "nocomando").await.is_err());
     assert!(super::help::command_help(&s, 0, "set; flushall").await.unwrap_err().contains("no es válido"));
 }
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable"]
+async fn the_server_panel_reads_info_clients_slowlog_and_samples_keys() {
+    use super::admin;
+    let s = live();
+    let summary = admin::server_summary(&s).await.unwrap();
+    assert!(summary.version.starts_with("Redis 7"), "{}", summary.version);
+    assert!(summary.connected_clients >= 1 && summary.used_memory > 0 && summary.uptime_seconds < 10 * 24 * 3600);
+    // Esta aplicación aparece en la lista de clientes y se reconoce (no se podrá cerrar desde el panel).
+    let clients = admin::clients(&s).await.unwrap();
+    assert!(!clients.is_empty());
+    assert!(clients.iter().any(|c| c.is_self), "esta aplicación se anuncia como hyrax-studio y se reconoce");
+    let slow = admin::slowlog(&s, 10).await.unwrap();
+    assert!(slow.len() <= 10);
+    let analysis = admin::analyze(&s, 0, 500).await.unwrap();
+    assert!(analysis.sampled > 0 && analysis.total_bytes > 0 && !analysis.biggest.is_empty());
+    assert!(analysis.biggest.windows(2).all(|w| w[0].bytes >= w[1].bytes), "ordenadas de mayor a menor");
+    assert_eq!(analysis.by_kind.iter().map(|k| k.keys).sum::<u64>(), analysis.sampled);
+}
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable y HYRAX_REDIS_WRITE_TEST=1"]
+async fn stream_groups_are_created_read_acknowledged_and_removed_and_clients_are_killed_only_with_writing() {
+    use super::admin;
+    use super::streams;
+    let s = writer();
+    let db = 6;
+    let key = "hyrax-test:stream";
+    let _: u64 = s.run(db, redis::cmd("UNLINK").arg(key)).await.unwrap();
+    for n in 0..3 {
+        apply(&s, db, key, &Mutation::StreamAdd { fields: vec![("n".into(), n.to_string())] }).await.unwrap();
+    }
+    // Crear un grupo desde el principio y leer dos entradas con un consumidor (queda pendiente).
+    apply(&s, db, key, &Mutation::StreamGroupCreate { group: "g1".into(), id: "0".into() }).await.unwrap();
+    let _: redis::Value = s
+        .run(db, redis::cmd("XREADGROUP").arg("GROUP").arg("g1").arg("c1").arg("COUNT").arg(2).arg("STREAMS").arg(key).arg(">"))
+        .await
+        .unwrap();
+    let groups = streams::groups(&s, db, key.as_bytes()).await.unwrap();
+    assert_eq!((groups.len(), groups[0].name.as_str(), groups[0].consumers, groups[0].pending), (1, "g1", 1, 2));
+    let consumers = streams::consumers(&s, db, key.as_bytes(), "g1").await.unwrap();
+    assert_eq!((consumers[0].name.as_str(), consumers[0].pending), ("c1", 2));
+    let pending = streams::pending(&s, db, key.as_bytes(), "g1", 50).await.unwrap();
+    assert_eq!(pending.len(), 2);
+    assert!(pending.iter().all(|p| p.consumer == "c1" && p.deliveries == 1));
+    // Confirmar una; queda una pendiente. Un grupo repetido y un id no válido se rechazan.
+    let acked = apply(&s, db, key, &Mutation::StreamAck { group: "g1".into(), ids: vec![pending[0].id.clone()] }).await.unwrap();
+    assert_eq!(acked.affected, 1);
+    assert_eq!(streams::pending(&s, db, key.as_bytes(), "g1", 50).await.unwrap().len(), 1);
+    assert!(apply(&s, db, key, &Mutation::StreamGroupCreate { group: "g1".into(), id: "0".into() }).await.is_err());
+    assert!(apply(&s, db, key, &Mutation::StreamAck { group: "g1".into(), ids: vec!["x;y".into()] }).await.is_err());
+    apply(&s, db, key, &Mutation::StreamGroupSetId { group: "g1".into(), id: "$".into() }).await.unwrap();
+    apply(&s, db, key, &Mutation::StreamConsumerDelete { group: "g1".into(), consumer: "c1".into() }).await.unwrap();
+    apply(&s, db, key, &Mutation::StreamGroupDestroy { group: "g1".into() }).await.unwrap();
+    assert!(streams::groups(&s, db, key.as_bytes()).await.unwrap().is_empty());
+    let _: u64 = s.run(db, redis::cmd("UNLINK").arg(key)).await.unwrap();
+
+    // Cerrar un cliente: nunca esta aplicación y nunca en solo lectura.
+    let mut other = redis::Client::open(format!("redis://{}:{}/", var("HYRAX_REDIS_TEST_HOST"), var("HYRAX_REDIS_TEST_PORT")))
+        .unwrap()
+        .get_multiplexed_async_connection()
+        .await
+        .unwrap();
+    let _: String = redis::cmd("CLIENT").arg("SETNAME").arg("hyrax-test-victim").query_async(&mut other).await.unwrap();
+    let list = admin::clients(&s).await.unwrap();
+    let victim = list.iter().find(|c| c.name == "hyrax-test-victim").expect("el cliente de prueba aparece").id;
+    let mine = list.iter().find(|c| c.is_self).map(|c| c.id).expect("esta aplicación aparece en la lista");
+    s.set_writable(false);
+    assert!(admin::kill_client(&s, victim).await.unwrap_err().contains("solo lectura"));
+    s.set_writable(true);
+    assert!(admin::kill_client(&s, mine).await.unwrap_err().contains("Hyrax Studio"));
+    admin::kill_client(&s, victim).await.unwrap();
+    assert!(admin::kill_client(&s, victim).await.unwrap_err().contains("ya no está"));
+}
