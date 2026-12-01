@@ -557,6 +557,9 @@ export type KvValue =
   | { type: "set"; members: string[]; cursor: string; total: number }
   | { type: "zset"; members: { member: string; score: number }[]; start: number; total: number }
   | { type: "stream"; entries: { id: string; fields: KvPair[] }[]; total: number; nextBefore: string | null }
+  | { type: "json"; text: string; bytes: number; truncated: boolean; root: string }
+  | { type: "timeSeries"; info: KvPair[]; samples: { ts: number; value: number }[]; total: number }
+  | { type: "probabilistic"; name: string; info: KvPair[]; top: KvPair[] }
   | { type: "other"; kind: string };
 
 /** Cambio que se aplica a una clave; debe coincidir con `Mutation` de `src-tauri/src/kv/write.rs`. */
@@ -583,7 +586,9 @@ export type KvMutation =
   | { op: "streamGroupDestroy"; group: string }
   | { op: "streamGroupSetId"; group: string; id: string }
   | { op: "streamConsumerDelete"; group: string; consumer: string }
-  | { op: "streamAck"; group: string; ids: string[] };
+  | { op: "streamAck"; group: string; ids: string[] }
+  | { op: "jsonSet"; json: string }
+  | { op: "tsAdd"; timestamp: number | null; value: number };
 
 export interface KvServerSummary {
   version: string;
@@ -688,6 +693,14 @@ export interface KvPubSubPolled {
   total: number;
 }
 
+export interface KvSearchIndex {
+  name: string;
+  docs: number;
+  on: string;
+  prefixes: string[];
+  attributes: string[];
+}
+
 export interface KvExported {
   json: string;
   exported: number;
@@ -749,6 +762,9 @@ export const api = {
   kvPubsubPoll: (id: string, subId: number, after: number) => invoke<KvPubSubPolled>("kv_pubsub_poll", { id, subId, after }),
   kvUnsubscribe: (id: string, subId: number) => invoke<void>("kv_unsubscribe", { id, subId }),
   kvPublish: (id: string, db: number, channel: string, message: string) => invoke<number>("kv_publish", { id, db, channel, message }),
+  kvSearchIndexes: (id: string) => invoke<KvSearchIndex[]>("kv_search_indexes", { id }),
+  kvSearch: (id: string, db: number, index: string, query: string, limit: number) =>
+    invoke<string>("kv_search", { id, db, index, query, limit }),
   kvExport: (id: string, db: number, pattern: string, kind: KvKind | null) =>
     invoke<KvExported>("kv_export", { id, db, pattern, kind }),
   kvImportPreview: (id: string, db: number, json: string) => invoke<KvImportPreview>("kv_import_preview", { id, db, json }),

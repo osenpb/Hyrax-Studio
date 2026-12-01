@@ -258,6 +258,42 @@ export default function RedisKeyTab(props: Props) {
       },
     });
 
+  /** Reemplaza el documento RedisJSON entero; el JSON se comprueba aquí y otra vez en el backend. */
+  const editJson = (current: string) =>
+    ask({
+      title: t("Editar el JSON"),
+      note: t("Reemplaza el documento entero. Puede ser cualquier valor JSON."),
+      fields: [{ name: "json", label: t("Documento"), value: current, multiline: true }],
+      submit: t("Guardar"),
+      onSubmit: (v) => {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(v.json);
+        } catch (e) {
+          throw new Error(t("El JSON no es válido: {error}", { error: e instanceof Error ? e.message : String(e) }));
+        }
+        return apply({ op: "jsonSet", json: JSON.stringify(parsed) });
+      },
+    });
+
+  const addSample = () =>
+    ask({
+      title: t("Añadir una muestra"),
+      note: t("Sin marca de tiempo se usa la hora del servidor."),
+      fields: [
+        { name: "value", label: t("Valor") },
+        { name: "timestamp", label: t("Marca de tiempo (ms desde 1970, opcional)") },
+      ],
+      submit: t("Añadir"),
+      onSubmit: (v) => {
+        const value = Number(v.value);
+        if (v.value.trim() === "" || !Number.isFinite(value)) throw new Error(t("El valor debe ser un número."));
+        const stamp = v.timestamp.trim() === "" ? null : Number(v.timestamp);
+        if (stamp !== null && (!Number.isInteger(stamp) || stamp < 0)) throw new Error(t("La marca de tiempo debe ser un entero positivo."));
+        return apply({ op: "tsAdd", timestamp: stamp, value });
+      },
+    });
+
   const editHex = (hex: string) =>
     ask({
       title: t("Editar los bytes"),
@@ -424,6 +460,68 @@ export default function RedisKeyTab(props: Props) {
     switch (value.type) {
       case "string":
         return stringBody(value);
+      case "json": {
+        let shown = value.text;
+        if (!value.truncated) {
+          try {
+            shown = JSON.stringify(JSON.parse(value.text), null, 2);
+          } catch {
+            // se muestra tal cual
+          }
+        }
+        return (
+          <div className="kv-string">
+            <div className="alert alert-info" role="note">
+              <Icon name="database" size={15} />
+              <span>{t("Documento RedisJSON ({root}, {size}).", { root: value.root || "—", size: formatBytes(value.bytes) ?? "" })}</span>
+            </div>
+            {value.truncated && (
+              <div className="alert alert-warn">
+                <Icon name="alert" size={15} />
+                <span>{t("El documento es muy grande: se muestra solo el principio y no se puede editar aquí.")}</span>
+              </div>
+            )}
+            <pre className="kv-text" aria-label={t("Documento JSON")}>{shown}</pre>
+            <div className="kv-edit-row">
+              <button disabled={!canWrite || value.truncated} title={canWrite ? undefined : writeTitle} onClick={() => editJson(shown)}>
+                <Icon name="edit" size={13} /> {t("Editar el JSON")}
+              </button>
+            </div>
+          </div>
+        );
+      }
+      case "timeSeries":
+        return (
+          <div className="kv-string">
+            <KvTable head={[t("Campo"), t("Valor")]} rows={value.info.map((p) => ({ key: p.field, cells: [p.field, p.value] }))} />
+            <h3>{t("Muestras más recientes ({n} de {total})", { n: value.samples.length, total: value.total })}</h3>
+            <KvTable
+              head={[t("Fecha"), t("Marca de tiempo"), t("Valor")]}
+              rows={value.samples.map((s) => ({ key: String(s.ts), cells: [new Date(s.ts).toLocaleString(), String(s.ts), String(s.value)] }))}
+              footer={
+                <button disabled={!canWrite} title={writeTitle} onClick={addSample}>
+                  <Icon name="plus" size={13} /> {t("Añadir una muestra")}
+                </button>
+              }
+            />
+          </div>
+        );
+      case "probabilistic":
+        return (
+          <div className="kv-string">
+            <div className="alert alert-info" role="note">
+              <Icon name="database" size={15} />
+              <span>{t("Estructura probabilística: {name}. Se consulta y se modifica desde la consola (por ejemplo con BF.ADD o TOPK.ADD).", { name: value.name })}</span>
+            </div>
+            <KvTable head={[t("Campo"), t("Valor")]} rows={value.info.map((p) => ({ key: p.field, cells: [p.field, p.value] }))} />
+            {value.top.length > 0 && (
+              <>
+                <h3>{t("Los más frecuentes")}</h3>
+                <KvTable head={[t("Elemento"), t("Recuento")]} rows={value.top.map((p) => ({ key: p.field, cells: [p.field, p.value] }))} />
+              </>
+            )}
+          </div>
+        );
       case "hash":
         return (
           <KvTable

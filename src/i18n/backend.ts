@@ -58,6 +58,11 @@ const RULES: [string, string][] = [
   ],
   ["No se pudo hablar con Redis: {}", "Could not talk to Redis: {1}"],
   ["Error de Redis: {}", "Redis error: {1}"],
+  ["El JSON no es válido: {}", "The JSON is not valid: {1}"],
+  ["El valor debe ser un número finito.", "The value must be a finite number."],
+  ["La marca de tiempo no puede ser negativa.", "The timestamp cannot be negative."],
+  ["La clave no es de tipo {} (es {}).", "The key is not of type {1} (it is {2})."],
+  ["La consulta debe tener entre 1 y {} caracteres.", "The query must be between 1 and {1} characters."],
   ["Indica entre 1 y {} miembros.", "Give between 1 and {1} members."],
   [
     "El cliente ya no está conectado.",

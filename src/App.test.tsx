@@ -148,14 +148,20 @@ vi.mock("@tauri-apps/api/core", () => ({
             { key: "jobs", lossy: false, hex: null, kind: "stream", ttlMs: null },
             { key: "visitors", lossy: false, hex: null, kind: "string", ttlMs: null },
             { key: "places", lossy: false, hex: null, kind: "zset", ttlMs: null },
+            { key: "profile", lossy: false, hex: null, kind: "ReJSON-RL", ttlMs: null },
+            { key: "temperature", lossy: false, hex: null, kind: "TSDB-TYPE", ttlMs: null },
+            { key: "seen", lossy: false, hex: null, kind: "MBbloom--", ttlMs: null },
           ],
         };
       case "kv_key_info": {
         const key = typeof args.key === "string" ? args.key : "binario";
-        return { key, hex: typeof args.key === "string" ? null : (args.key as { hex: string }).hex, kind: key === "user:1" ? "hash" : key === "jobs" ? "stream" : key === "places" ? "zset" : "string", ttlMs: key === "greeting" ? 60000 : null, length: 4, memory: 96, encoding: "embstr" };
+        return { key, hex: typeof args.key === "string" ? null : (args.key as { hex: string }).hex, kind: key === "user:1" ? "hash" : key === "jobs" ? "stream" : key === "places" ? "zset" : key === "profile" ? "ReJSON-RL" : key === "temperature" ? "TSDB-TYPE" : key === "seen" ? "MBbloom--" : "string", ttlMs: key === "greeting" ? 60000 : null, length: 4, memory: 96, encoding: "embstr" };
       }
       case "kv_value": {
         if (args.key === "user:1") return { type: "hash", fields: [{ field: "name", value: "Ana" }, { field: "visits", value: "7" }], cursor: "0", total: 2 };
+        if (args.key === "profile") return { type: "json", text: '{"name":"Ana","tags":["a","b"]}', bytes: 31, truncated: false, root: "object" };
+        if (args.key === "temperature") return { type: "timeSeries", info: [{ field: "totalSamples", value: "3" }, { field: "labels", value: "room=kitchen" }], samples: [{ ts: 1700000120000, value: 22.4 }, { ts: 1700000060000, value: 22 }], total: 3 };
+        if (args.key === "seen") return { type: "probabilistic", name: "Bloom", info: [{ field: "Capacity", value: "1000" }, { field: "Number of items inserted", value: "1" }], top: [] };
         if (args.key === "visitors") return { type: "string", text: "", bytes: 16, binary: true, truncated: false, hex: "48 59 4C 4C 01 00 00 00 00 00 00 00 00 00 00 FF", hyperloglog: 3 };
         if (args.key === "places") return { type: "zset", members: [{ member: "madrid", score: 3471579339630479 }, { member: "nave", score: 1 }], start: 0, total: 2 };
         if (args.key === "jobs") return { type: "stream", entries: [{ id: "1-0", fields: [{ field: "n", value: "1" }] }], total: 1, nextBefore: null };
@@ -170,6 +176,10 @@ vi.mock("@tauri-apps/api/core", () => ({
       }
       case "kv_geo_positions":
         return [{ lon: -3.7038, lat: 40.4168 }, null];
+      case "kv_search_indexes":
+        return [{ name: "idx", docs: 12, on: "HASH", prefixes: ["doc:"], attributes: ["title (TEXT)", "price (NUMERIC)"] }];
+      case "kv_search":
+        return '1) (integer) 1\n2) "doc:1"';
       case "kv_subscribe":
         return { id: 1, seconds: 300 };
       case "kv_pubsub_poll":
@@ -2399,6 +2409,70 @@ describe("Redis", () => {
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
     await user.click(screen.getByRole("button", { name: "Ocultar coordenadas" }));
     expect(screen.queryByText("-3.70380")).toBeNull();
+  });
+
+  it("un documento RedisJSON se ve formateado y se reemplaza entero con la escritura habilitada", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "profile");
+    expect(await screen.findByText(/Documento RedisJSON \(object/)).toBeTruthy();
+    expect(screen.getByLabelText("Documento JSON").textContent).toContain('"name": "Ana"');
+    expect((screen.getByRole("button", { name: /Editar el JSON/ }) as HTMLButtonElement).disabled).toBe(true);
+    await enableWriting(user);
+    await user.click(screen.getByRole("button", { name: /Editar el JSON/ }));
+    const box = (await screen.findByLabelText("Documento")) as HTMLTextAreaElement;
+    // Un JSON roto no llega al backend.
+    await user.clear(box);
+    await user.click(box);
+    await user.paste("{roto");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText(/El JSON no es válido/)).toBeTruthy();
+    expect(calls.some((c) => c.cmd === "kv_apply" && (c.args.mutation as { op: string }).op === "jsonSet")).toBe(false);
+    await user.clear(box);
+    await user.click(box);
+    await user.paste('{"name": "Luis", "n": 2}');
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "kv_apply").pop()?.args).toMatchObject({ key: "profile", mutation: { op: "jsonSet", json: '{"name":"Luis","n":2}' } }),
+    );
+  });
+
+  it("una serie temporal muestra su información y sus muestras, y añade una muestra con la escritura habilitada", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "temperature");
+    expect(await screen.findByText("room=kitchen")).toBeTruthy();
+    expect(screen.getByText(/Muestras más recientes \(2 de 3\)/)).toBeTruthy();
+    expect(screen.getByText("22.4")).toBeTruthy();
+    await enableWriting(user);
+    await user.click(screen.getByRole("button", { name: /Añadir una muestra/ }));
+    await user.type(await screen.findByLabelText("Valor"), "23");
+    await user.click(screen.getByRole("button", { name: "Añadir" }));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_apply").pop()?.args).toMatchObject({ key: "temperature", mutation: { op: "tsAdd", timestamp: null, value: 23 } }));
+  });
+
+  it("una estructura probabilística muestra su información", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "seen");
+    expect(await screen.findByText(/Estructura probabilística: Bloom/)).toBeTruthy();
+    expect(screen.getByText("Capacity")).toBeTruthy();
+    expect(screen.getByText("1000")).toBeTruthy();
+  });
+
+  it("la búsqueda del panel lista los índices y consulta con la consulta como argumento", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByTitle("Panel del servidor"));
+    await user.click(await screen.findByRole("button", { name: "Búsqueda" }));
+    expect(await screen.findByText("title (TEXT), price (NUMERIC)")).toBeTruthy();
+    await user.click(within(screen.getByText("idx").closest("tr") as HTMLElement).getByRole("button", { name: "Buscar" }));
+    expect((screen.getByLabelText("Índice de búsqueda") as HTMLInputElement).value).toBe("idx");
+    await user.type(screen.getByLabelText("Consulta de búsqueda"), "@title:hola");
+    await user.click(screen.getAllByRole("button", { name: "Buscar" }).pop()!);
+    expect(await screen.findByLabelText("Resultado de la búsqueda")).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "kv_search").pop()?.args).toEqual({ id: "r1", db: 0, index: "idx", query: "@title:hola", limit: 20 });
+    expect(screen.getByLabelText("Resultado de la búsqueda").textContent).toContain('"doc:1"');
   });
 
   it("Pub/Sub: escucha canales con su propia suscripción, muestra los mensajes y publica solo con la escritura habilitada", async () => {

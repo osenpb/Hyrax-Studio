@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorText, type KvAnalysis, type KvClientInfo, type KvServerSummary, type KvSlowEntry } from "../api";
+import { api, errorText, type KvAnalysis, type KvClientInfo, type KvSearchIndex, type KvServerSummary, type KvSlowEntry } from "../api";
 import { formatBytes, formatDuration } from "../kv";
 import Icon from "./Icon";
 import KvTable from "./KvTable";
@@ -17,7 +17,7 @@ interface Props {
   onOpenKey: (db: number, key: string, hex?: string | null) => void;
 }
 
-type Section = "summary" | "clients" | "slowlog" | "keys";
+type Section = "summary" | "clients" | "slowlog" | "keys" | "search";
 
 const SAMPLES = [1000, 2500, 5000];
 
@@ -33,6 +33,10 @@ export default function RedisServerTab({ profileId, db: initialDb, production, s
   const [analysis, setAnalysis] = useState<KvAnalysis | null>(null);
   const [analysisDb, setAnalysisDb] = useState(initialDb);
   const [sample, setSample] = useState(SAMPLES[0]);
+  const [indexes, setIndexes] = useState<KvSearchIndex[] | null>(null);
+  const [searchIndex, setSearchIndex] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOut, setSearchOut] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [auto, setAuto] = useState(false);
   const busyRef = useRef(false);
@@ -46,6 +50,7 @@ export default function RedisServerTab({ profileId, db: initialDb, production, s
         if (which === "summary") setSummary(await api.kvServerSummary(profileId));
         else if (which === "clients") setClients(await api.kvClients(profileId));
         else if (which === "slowlog") setSlow(await api.kvSlowlog(profileId, 64));
+        else if (which === "search") setIndexes(await api.kvSearchIndexes(profileId));
       } catch (e) {
         setError(errorText(e));
       } finally {
@@ -74,6 +79,19 @@ export default function RedisServerTab({ profileId, db: initialDb, production, s
     try {
       setAnalysis(await api.kvAnalyzeKeys(profileId, analysisDb, sample));
     } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runSearch = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setSearchOut(await api.kvSearch(profileId, analysisDb, searchIndex, searchQuery, 20));
+    } catch (e) {
+      setSearchOut(null);
       setError(errorText(e));
     } finally {
       setBusy(false);
@@ -111,7 +129,7 @@ export default function RedisServerTab({ profileId, db: initialDb, production, s
             <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> {t("Actualizar cada 5 s")}
           </label>
         )}
-        {section !== "keys" && (
+        {section !== "keys" && section !== "search" && (
           <button onClick={() => void load(section)} disabled={busy}>
             <Icon name="refresh" size={13} /> {t("Actualizar")}
           </button>
@@ -122,6 +140,7 @@ export default function RedisServerTab({ profileId, db: initialDb, production, s
         {tab("clients", t("Clientes"))}
         {tab("slowlog", t("Consultas lentas"))}
         {tab("keys", t("Claves"))}
+        {tab("search", t("Búsqueda"))}
       </div>
       {error && (
         <div className="alert alert-error">
@@ -253,6 +272,47 @@ export default function RedisServerTab({ profileId, db: initialDb, production, s
             }))}
           />
         </>
+      )}
+
+      {section === "search" && (
+        <div className="kv-analysis">
+          <p className="muted">{t("Índices de RediSearch (módulo de Redis Stack). La consulta se envía como argumento y la búsqueda solo lee.")}</p>
+          {indexes && indexes.length === 0 && <p className="muted">{t("No hay índices de búsqueda.")}</p>}
+          {indexes && indexes.length > 0 && (
+            <KvTable
+              head={[t("Índice"), t("Documentos"), t("Sobre"), t("Prefijos"), t("Campos")]}
+              rows={indexes.map((i) => ({
+                key: i.name,
+                cells: [i.name, i.docs.toLocaleString(), i.on || "—", i.prefixes.join(", ") || "—", i.attributes.join(", ") || "—"],
+                actions: (
+                  <button className="ghost" onClick={() => setSearchIndex(i.name)}>
+                    {t("Buscar")}
+                  </button>
+                ),
+              }))}
+            />
+          )}
+          <form
+            className="toolbar wrap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy && searchIndex && searchQuery.trim()) void runSearch();
+            }}
+          >
+            <label className="inline-select">
+              {t("Índice")}
+              <input aria-label={t("Índice de búsqueda")} value={searchIndex} spellCheck={false} onChange={(e) => setSearchIndex(e.target.value)} />
+            </label>
+            <label className="inline-select grow">
+              {t("Consulta")}
+              <input aria-label={t("Consulta de búsqueda")} value={searchQuery} placeholder="@title:hola" spellCheck={false} onChange={(e) => setSearchQuery(e.target.value)} />
+            </label>
+            <button type="submit" className="primary" disabled={busy || !searchIndex || !searchQuery.trim()}>
+              <Icon name="search" size={12} /> {t("Buscar")}
+            </button>
+          </form>
+          {searchOut !== null && <pre className="kv-text" aria-label={t("Resultado de la búsqueda")}>{searchOut}</pre>}
+        </div>
       )}
 
       {section === "keys" && (
