@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type KvKey, type KvKeyInfo, type KvMutation, type KvValue } from "../api";
 import { copyText } from "../clipboard";
 import { formatBytes, formatJsonForSave, formatTtl, hexLines, isCompactJson, parseFieldLines, parseJsonContainer, parseSeconds, prettyJson } from "../kv";
@@ -83,11 +83,19 @@ export default function RedisKeyTab(props: Props) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [mode, setMode] = useState<StringMode | null>(null);
 
+  /** Cada cuántos segundos se vuelve a leer la clave (0 = no). Vuelve a la primera página del valor. */
+  const [auto, setAuto] = useState(0);
+  /** Cuándo se leyó la información (para que la cuenta atrás de la caducidad avance sin pedir nada). */
+  const fetchedAt = useRef(Date.now());
+  const [now, setNow] = useState(Date.now());
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const [i, v] = await Promise.all([api.kvKeyInfo(profileId, db, ref), api.kvValue(profileId, db, ref, "0", PAGE)]);
+      fetchedAt.current = Date.now();
+      setNow(fetchedAt.current);
       setInfo(i);
       setValue(v);
       setGone(false);
@@ -106,6 +114,32 @@ export default function RedisKeyTab(props: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Cuenta atrás de la caducidad: se repinta cada segundo; al llegar a cero se vuelve a leer (la clave ya no estará).
+  const ttlLeft = info?.ttlMs != null ? Math.max(0, info.ttlMs - (now - fetchedAt.current)) : null;
+  const hasTtl = info?.ttlMs != null;
+  useEffect(() => {
+    if (!hasTtl) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [hasTtl, info]);
+  const expired = hasTtl && ttlLeft === 0;
+  useEffect(() => {
+    if (!expired) return;
+    const timer = setTimeout(() => void load(), 600);
+    return () => clearTimeout(timer);
+  }, [expired, load]);
+
+  // Actualización automática: no pisa un diálogo abierto ni una lectura en curso, y se detiene con la pestaña oculta.
+  const busyRef = useRef(false);
+  busyRef.current = loading || dialog !== null;
+  useEffect(() => {
+    if (!auto) return;
+    const timer = setInterval(() => {
+      if (!busyRef.current && !document.hidden) void load();
+    }, auto * 1000);
+    return () => clearInterval(timer);
+  }, [auto, load]);
 
   const more = async () => {
     if (!value) return;
@@ -515,6 +549,12 @@ export default function RedisKeyTab(props: Props) {
         <button onClick={() => void load()} disabled={loading}>
           <Icon name="refresh" size={13} /> {t("Actualizar")}
         </button>
+        <select aria-label={t("Actualizar solo")} value={auto} onChange={(e) => setAuto(Number(e.target.value))} title={t("Vuelve a leer la clave cada cierto tiempo")}>
+          <option value={0}>{t("Manual")}</option>
+          <option value={5}>{t("Cada 5 s")}</option>
+          <option value={15}>{t("Cada 15 s")}</option>
+          <option value={60}>{t("Cada 60 s")}</option>
+        </select>
         <button onClick={rename} disabled={!canWrite || gone} title={canWrite ? undefined : writeTitle}>
           {t("Renombrar…")}
         </button>
@@ -530,7 +570,7 @@ export default function RedisKeyTab(props: Props) {
       </div>
       {info && (
         <div className="kv-info">
-          <span>{formatTtl(info.ttlMs)}</span>
+          <span>{formatTtl(ttlLeft)}</span>
           {info.length !== null && (
             <span>
               {info.kind === "string" ? t("{n} bytes", { n: info.length }) : t("{n} elementos", { n: info.length })}

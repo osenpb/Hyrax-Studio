@@ -149,7 +149,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         };
       case "kv_key_info": {
         const key = typeof args.key === "string" ? args.key : "binario";
-        return { key, hex: typeof args.key === "string" ? null : (args.key as { hex: string }).hex, kind: key === "user:1" ? "hash" : "string", ttlMs: null, length: 4, memory: 96, encoding: "embstr" };
+        return { key, hex: typeof args.key === "string" ? null : (args.key as { hex: string }).hex, kind: key === "user:1" ? "hash" : "string", ttlMs: key === "greeting" ? 60000 : null, length: 4, memory: 96, encoding: "embstr" };
       }
       case "kv_value": {
         if (args.key === "user:1") return { type: "hash", fields: [{ field: "name", value: "Ana" }, { field: "visits", value: "7" }], cursor: "0", total: 2 };
@@ -2237,6 +2237,29 @@ describe("Redis", () => {
     await user.click(await inSidebar().findByText(/^bin.key$/));
     await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_value").pop()?.args.key).toEqual({ hex: "62696eff6b6579" }));
     expect(await screen.findByText(/se abre por sus bytes/)).toBeTruthy();
+  });
+
+  it("la caducidad cuenta hacia atrás sin pedir nada y la clave se puede releer sola cada cierto tiempo", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await openRedis(user);
+      await openKey(user, "greeting");
+      expect(await screen.findByText("Caduca en 1 min")).toBeTruthy();
+      const infoCalls = () => calls.filter((c) => c.cmd === "kv_key_info").length;
+      const before = infoCalls();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await screen.findByText("Caduca en 40 s")).toBeTruthy();
+      expect(infoCalls()).toBe(before);
+
+      await user.selectOptions(screen.getByLabelText("Actualizar solo"), "5");
+      await vi.advanceTimersByTimeAsync(5_100);
+      await waitFor(() => expect(infoCalls()).toBe(before + 1));
+      // Al releer, la cuenta vuelve a partir de lo que dice el servidor.
+      expect(await screen.findByText("Caduca en 1 min")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("borrar una carpeta muestra la vista previa y no borra hasta habilitar la escritura y confirmar", async () => {
