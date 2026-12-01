@@ -33,11 +33,12 @@ export default function AiAccessDialog({ profile, onClose }: Props) {
     try {
       const all = await api.mcpStatus();
       setGrant(all.find((g) => g.id === profile.id) ?? null);
-      setAudit(await api.mcpAudit(20));
+      const mine = all.find((g) => g.id === profile.id)?.alias ?? profile.name;
+      setAudit((await api.mcpAudit(200)).filter((e) => e.connection === mine).slice(0, 20));
     } catch (e) {
       setError(errorText(e));
     }
-  }, [profile.id]);
+  }, [profile.id, profile.name]);
 
   useEffect(() => {
     void refresh();
@@ -65,7 +66,7 @@ export default function AiAccessDialog({ profile, onClose }: Props) {
   return (
     <div className="modal-backdrop" onMouseDown={() => !busy && onClose()}>
       <form
-        className="modal drop-dialog"
+        className="modal drop-dialog ai-dialog"
         role="dialog"
         aria-label={t("Acceso para IA")}
         onMouseDown={(e) => e.stopPropagation()}

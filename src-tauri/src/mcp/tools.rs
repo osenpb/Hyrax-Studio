@@ -52,8 +52,12 @@ fn doc_text(args: &Value, name: &str) -> String {
     }
 }
 
+/// El mensaje de error para la IA: sin las pistas que Hyrax escribe para personas («desactívalo desde la barra del
+/// editor…») y con un largo máximo.
 fn clip(message: String) -> String {
-    message.chars().take(500).collect()
+    let cleaned = message.split("
+Hyrax:").next().unwrap_or(&message).trim();
+    cleaned.chars().take(500).collect()
 }
 
 /// Acepta la petición si hay acceso activo con el nivel pedido y el motor correcto. Devuelve el id y el alias.
@@ -290,6 +294,15 @@ mod tests {
         for name in &offered {
             assert!(is_tool(name) || name == "list_connections", "{name}");
         }
+    }
+
+    #[test]
+    fn errors_for_the_ai_drop_the_hints_written_for_people() {
+        let raw = "ERROR: cannot execute DELETE in a read-only transaction
+Hyrax: esta sesión está en modo solo lectura. Desactívalo desde la barra del editor SQL para escribir.".to_string();
+        assert_eq!(clip(raw), "ERROR: cannot execute DELETE in a read-only transaction");
+        assert_eq!(clip("x".repeat(900)).chars().count(), 500);
+        assert_eq!(clip("Sin pista".to_string()), "Sin pista");
     }
 
     #[test]
