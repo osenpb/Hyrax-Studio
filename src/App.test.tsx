@@ -162,6 +162,10 @@ vi.mock("@tauri-apps/api/core", () => ({
         const mutation = args.mutation as { op: string; to?: string };
         return { affected: 1, id: mutation.op === "rename" || mutation.op === "copy" ? (mutation.to ?? null) : null };
       }
+      case "kv_bulk_preview":
+        return { count: 2, capped: false, sample: ["user:1", "user:2"], max: 10000 };
+      case "kv_bulk_delete":
+        return { deleted: args.expected as number };
       case "kv_command": {
         const line = String(args.line);
         if (/^flushall/i.test(line)) throw "FLUSHALL no se puede ejecutar desde la consola: borra todas las bases.";
@@ -2233,6 +2237,46 @@ describe("Redis", () => {
     await user.click(await inSidebar().findByText(/^bin.key$/));
     await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_value").pop()?.args.key).toEqual({ hex: "62696eff6b6579" }));
     expect(await screen.findByText(/se abre por sus bytes/)).toBeTruthy();
+  });
+
+  it("borrar una carpeta muestra la vista previa y no borra hasta habilitar la escritura y confirmar", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByText("db0"));
+    fireEvent.contextMenu(await inSidebar().findByText("user"));
+    await user.click(await screen.findByText("Eliminar las claves de la carpeta…"));
+    expect(await screen.findByText("Coinciden 2 claves.")).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "kv_bulk_preview").pop()?.args).toEqual({ id: "r1", db: 0, pattern: "user:*", kind: null });
+    // En solo lectura el botón de borrar sigue desactivado.
+    const remove = screen.getByRole("button", { name: "Borrar 2 claves" }) as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    expect(screen.getByText("Habilita la escritura para borrar.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Solo lectura/ }));
+    await user.click(screen.getByRole("button", { name: "Habilitar escritura" }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Borrar 2 claves" }) as HTMLButtonElement).disabled).toBe(false));
+    await user.click(screen.getByRole("button", { name: "Borrar 2 claves" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "kv_bulk_delete").pop()?.args).toEqual({ id: "r1", db: 0, pattern: "user:*", kind: null, expected: 2, confirm: null }),
+    );
+  });
+
+  it("en producción el borrado masivo pide escribir el patrón y el número de claves", async () => {
+    redisProduction = true;
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByText("db0"));
+    fireEvent.contextMenu(await inSidebar().findByText("user"));
+    await user.click(await screen.findByText("Eliminar las claves de la carpeta…"));
+    await screen.findByText("Coinciden 2 claves.");
+    await user.click(screen.getByRole("button", { name: /Solo lectura/ }));
+    await user.type(screen.getByLabelText("Dirección del servidor para confirmar"), "127.0.0.1:6379");
+    await user.click(screen.getByRole("button", { name: "Habilitar escritura" }));
+    const remove = await screen.findByRole("button", { name: "Borrar 2 claves" });
+    await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(true));
+    await user.type(screen.getByLabelText("Confirmación del borrado"), "user:* 2");
+    await waitFor(() => expect((remove as HTMLButtonElement).disabled).toBe(false));
+    await user.click(remove);
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_bulk_delete").pop()?.args).toMatchObject({ confirm: "user:* 2" }));
   });
 
   it("la consola ejecuta órdenes y muestra el rechazo de las bloqueadas como respuesta", async () => {

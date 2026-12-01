@@ -140,11 +140,14 @@ interface Props {
   onMongoConnect: (profileId: string) => Promise<boolean>;
   /** Conexiones de Redis con la sesión abierta (por id de conexión). */
   kvConnected?: Record<string, boolean>;
+  /** Conexiones de Redis con la escritura habilitada (el resto está en solo lectura). */
+  kvWritable?: Record<string, boolean>;
   onKvConnect: (profileId: string) => Promise<boolean>;
   onOpenKey: (profileId: string, db: number, key: string, hex?: string | null) => void;
   onOpenKvConsole: (profileId: string, db?: number) => void;
   /** Cambia cuando el conjunto de claves de Redis cambió desde una pestaña. */
   kvRefresh?: number;
+  onKvSetReadOnly?: (profileId: string, readOnly: boolean, confirm?: string) => Promise<void>;
   onOpenCollection: (profileId: string, database: string, collection: string, kind: "collection" | "view" | "timeseries") => void;
   /** Abre un shell de MongoDB (en la base indicada, o en la de la conexión). */
   onOpenShell: (profileId: string, database?: string) => void;
@@ -746,6 +749,8 @@ export default function Sidebar(props: Props) {
                 onOpenKey={props.onOpenKey}
                 onOpenConsole={props.onOpenKvConsole}
                 refreshN={props.kvRefresh}
+                readOnly={!props.kvWritable?.[profile.id]}
+                onSetReadOnly={props.onKvSetReadOnly}
                 openRequestN={props.openRequest?.id === profile.id ? props.openRequest.n : undefined}
               />
             );

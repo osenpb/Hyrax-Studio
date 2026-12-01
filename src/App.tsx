@@ -999,10 +999,12 @@ export default function App() {
         mongoConnected={Object.fromEntries(Object.keys(mongoConnected).map((k) => [k, true]))}
         onMongoConnect={connectMongo}
         kvConnected={Object.fromEntries(Object.keys(kvConnected).map((k) => [k, true]))}
+        kvWritable={Object.fromEntries(Object.entries(kvConnected).map(([k, info]) => [k, !info.readOnly]))}
         onKvConnect={connectKv}
         onOpenKey={openKey}
         onOpenKvConsole={openKvConsole}
         kvRefresh={kvRefresh}
+        onKvSetReadOnly={changeKvReadOnly}
         onOpenCollection={openCollection}
         onOpenShell={openShell}
         onEdit={(profile) => setDialog({ profile })}

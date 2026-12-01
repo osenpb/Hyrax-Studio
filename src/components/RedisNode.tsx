@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, KV_KINDS, type ConnectionProfile, type KvDbInfo, type KvKeyItem, type KvKind } from "../api";
 import RedisNewKeyDialog from "./RedisNewKeyDialog";
+import RedisBulkDeleteDialog from "./RedisBulkDeleteDialog";
 import { copyText } from "../clipboard";
 import { ActionButton, Row } from "./TreeRow";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
@@ -24,6 +25,9 @@ interface Props {
   openRequestN?: number;
   /** Cambia cuando el conjunto de claves cambió desde fuera (renombrar, duplicar, eliminar): se vuelve a leer lo abierto. */
   refreshN?: number;
+  /** Modo de la sesión (solo lectura por omisión) y cómo cambiarlo, para el borrado masivo. */
+  readOnly?: boolean;
+  onSetReadOnly?: (profileId: string, readOnly: boolean, confirm?: string) => Promise<void>;
 }
 
 /** Cuántas claves se piden por viaje y cuántas se buscan como mínimo antes de dejar de insistir. */
@@ -56,6 +60,7 @@ export default function RedisNode(props: Props) {
   const [listings, setListings] = useState<Record<number, Listing>>({});
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [creatingIn, setCreatingIn] = useState<number | null>(null);
+  const [bulk, setBulk] = useState<{ db: number; pattern: string; kind: KvKind | null } | null>(null);
   /** Carpetas abiertas por base (la ruta completa, p. ej. `user:1`). */
   const [openFolders, setOpenFolders] = useState<Record<number, Set<string>>>({});
 
@@ -151,7 +156,7 @@ export default function RedisNode(props: Props) {
       return { ...prev, [db]: next };
     });
 
-  const folderMenu = (e: React.MouseEvent, path: string) => {
+  const folderMenu = (e: React.MouseEvent, db: number, path: string) => {
     e.preventDefault();
     e.stopPropagation();
     setMenu({
@@ -159,6 +164,7 @@ export default function RedisNode(props: Props) {
       y: e.clientY,
       items: [
         { key: "pattern", label: t("Copiar patrón ({pattern})", { pattern: folderPattern(path) }), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(folderPattern(path)) },
+        { key: "delete", label: t("Eliminar las claves de la carpeta…"), icon: <Icon name="trash" size={13} />, danger: true, onClick: () => setBulk({ db, pattern: folderPattern(path), kind: null }) },
       ],
     });
   };
@@ -173,6 +179,9 @@ export default function RedisNode(props: Props) {
         { key: "new", label: t("Nueva clave…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreatingIn(db) },
         { key: "console", label: t("Abrir consola"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenConsole(id, db) },
         { key: "reload", label: t("Recargar claves"), icon: <Icon name="refresh" size={13} />, onClick: () => void loadKeys(db, true) },
+        ...(listings[db]?.pattern.trim()
+          ? [{ key: "bulk", label: t("Borrar las claves que coinciden con el filtro…"), icon: <Icon name="trash" size={13} />, danger: true, onClick: () => setBulk({ db, pattern: listings[db].pattern, kind: listings[db].kind || null }) }]
+          : []),
       ],
     });
   };
@@ -328,7 +337,7 @@ export default function RedisNode(props: Props) {
                       expanded={openFolders[db.index]?.has(entry.path)}
                       title={t("{n} claves cargadas en esta carpeta", { n: entry.count })}
                       onClick={() => toggleFolder(db.index, entry.path)}
-                      onContextMenu={(e) => folderMenu(e, entry.path)}
+                      onContextMenu={(e) => folderMenu(e, db.index, entry.path)}
                     />
                   ) : (
                     <Row
@@ -357,6 +366,24 @@ export default function RedisNode(props: Props) {
           label={showEmpty ? t("Ocultar bases vacías") : t("Mostrar bases vacías ({n})", { n: hiddenCount })}
           muted
           onClick={() => setShowEmpty((v) => !v)}
+        />
+      )}
+      {bulk && (
+        <RedisBulkDeleteDialog
+          profileId={id}
+          db={bulk.db}
+          pattern={bulk.pattern}
+          kind={bulk.kind}
+          production={!!profile.production}
+          serverLabel={`${profile.host.trim()}:${profile.port}`}
+          readOnly={props.readOnly ?? true}
+          onSetReadOnly={(ro, confirm) => (props.onSetReadOnly ? props.onSetReadOnly(id, ro, confirm) : Promise.resolve())}
+          onClose={() => setBulk(null)}
+          onDeleted={() => {
+            const db = bulk.db;
+            void loadDatabases();
+            void loadKeys(db, true, listings[db]?.pattern ?? "", listings[db]?.kind ?? "");
+          }}
         />
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}

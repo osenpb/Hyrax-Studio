@@ -577,6 +577,14 @@ export type KvMutation =
   | { op: "copy"; to: string; overwrite: boolean }
   | { op: "create"; kind: KvKind; name: string | null; value: string; seconds: number | null };
 
+export interface KvBulkPreview {
+  count: number;
+  /** Hay más claves que `max` (o el recorrido se cortó): `count` es solo un mínimo y no se puede borrar. */
+  capped: boolean;
+  sample: string[];
+  max: number;
+}
+
 export interface KvConsoleOutput {
   text: string;
   isError: boolean;
@@ -600,6 +608,10 @@ export const api = {
   kvApply: (id: string, db: number, key: KvKey, mutation: KvMutation) =>
     invoke<{ affected: number; id: string | null }>("kv_apply", { id, db, key, mutation }),
   kvCommand: (id: string, db: number, line: string) => invoke<KvConsoleOutput>("kv_command", { id, db, line }),
+  kvBulkPreview: (id: string, db: number, pattern: string, kind: KvKind | null) =>
+    invoke<KvBulkPreview>("kv_bulk_preview", { id, db, pattern, kind }),
+  kvBulkDelete: (id: string, db: number, pattern: string, kind: KvKind | null, expected: number, confirm?: string) =>
+    invoke<{ deleted: number }>("kv_bulk_delete", { id, db, pattern, kind, expected, confirm: confirm ?? null }),
   mongoConnect: (id: string) => invoke<MongoConnectInfo>("mongo_connect", { id }),
   mongoDisconnect: (id: string) => invoke<void>("mongo_disconnect", { id }),
   mongoListDatabases: (id: string) => invoke<MongoDatabase[]>("mongo_list_databases", { id }),
