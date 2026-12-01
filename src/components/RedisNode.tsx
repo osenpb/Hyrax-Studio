@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, KV_KINDS, type ConnectionProfile, type KvDbInfo, type KvKeyItem, type KvKind } from "../api";
 import RedisNewKeyDialog from "./RedisNewKeyDialog";
 import { copyText } from "../clipboard";
@@ -6,6 +6,7 @@ import { ActionButton, Row } from "./TreeRow";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import Icon from "./Icon";
 import { t } from "../i18n";
+import { buildKeyTree, flattenKeyTree, folderPattern } from "../redisTree";
 
 interface Props {
   profile: ConnectionProfile;
@@ -55,6 +56,8 @@ export default function RedisNode(props: Props) {
   const [listings, setListings] = useState<Record<number, Listing>>({});
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [creatingIn, setCreatingIn] = useState<number | null>(null);
+  /** Carpetas abiertas por base (la ruta completa, p. ej. `user:1`). */
+  const [openFolders, setOpenFolders] = useState<Record<number, Set<string>>>({});
 
   const used = databases?.filter((d) => d.keys > 0 || d.index === defaultDb);
   const hideEmpty = !showEmpty && !!used && used.length > 0;
@@ -140,6 +143,26 @@ export default function RedisNode(props: Props) {
     });
   };
 
+  const toggleFolder = (db: number, path: string) =>
+    setOpenFolders((prev) => {
+      const next = new Set(prev[db] ?? []);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return { ...prev, [db]: next };
+    });
+
+  const folderMenu = (e: React.MouseEvent, path: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { key: "pattern", label: t("Copiar patrón ({pattern})", { pattern: folderPattern(path) }), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(folderPattern(path)) },
+      ],
+    });
+  };
+
   const databaseMenu = (e: React.MouseEvent, db: number) => {
     e.preventDefault();
     e.stopPropagation();
@@ -162,6 +185,7 @@ export default function RedisNode(props: Props) {
       setError(null);
       setOpenDbs(new Set());
       setListings({});
+      setOpenFolders({});
     }
   }, [connected]);
 
@@ -186,6 +210,13 @@ export default function RedisNode(props: Props) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.openRequestN]);
+
+  // Una sola construcción del árbol por cambio en las claves cargadas, no una por pintado.
+  const trees = useMemo(() => {
+    const built: Record<number, ReturnType<typeof buildKeyTree>> = {};
+    for (const [db, listing] of Object.entries(listings)) built[Number(db)] = buildKeyTree(listing.keys);
+    return built;
+  }, [listings]);
 
   return (
     <div>
@@ -284,19 +315,35 @@ export default function RedisNode(props: Props) {
                 <Row depth={2} label={listing.pattern || listing.kind ? t("Ninguna clave coincide") : t("Sin claves")} muted />
               )}
               {dbOpen &&
-                listing?.keys.map((item) => (
-                  <Row
-                    key={item.key}
-                    depth={2}
-                    label={item.key}
-                    icon="key"
-                    iconClass={"ic-kv ic-kv-" + item.kind}
-                    tag={{ text: item.kind, tone: "info" }}
-                    title={item.lossy ? t("{key} · el nombre no es texto válido: se abre por sus bytes", { key: item.key }) : item.key}
-                    onClick={() => props.onOpenKey(id, db.index, item.key, item.hex)}
-                    onContextMenu={(e) => keyMenu(e, db.index, item)}
-                  />
-                ))}
+                listing &&
+                flattenKeyTree(trees[db.index], openFolders[db.index] ?? new Set(), 2).map((entry) =>
+                  entry.type === "folder" ? (
+                    <Row
+                      key={"f:" + entry.path}
+                      depth={entry.depth}
+                      label={entry.name}
+                      icon="folder"
+                      tag={{ text: String(entry.count), tone: "info" }}
+                      expandable
+                      expanded={openFolders[db.index]?.has(entry.path)}
+                      title={t("{n} claves cargadas en esta carpeta", { n: entry.count })}
+                      onClick={() => toggleFolder(db.index, entry.path)}
+                      onContextMenu={(e) => folderMenu(e, entry.path)}
+                    />
+                  ) : (
+                    <Row
+                      key={"k:" + entry.item.key}
+                      depth={entry.depth}
+                      label={entry.name}
+                      icon="key"
+                      iconClass={"ic-kv ic-kv-" + entry.item.kind}
+                      tag={{ text: entry.item.kind, tone: "info" }}
+                      title={entry.item.lossy ? t("{key} · el nombre no es texto válido: se abre por sus bytes", { key: entry.item.key }) : entry.item.key}
+                      onClick={() => props.onOpenKey(id, db.index, entry.item.key, entry.item.hex)}
+                      onContextMenu={(e) => keyMenu(e, db.index, entry.item)}
+                    />
+                  ),
+                )}
               {dbOpen && listing?.loading && <Row depth={2} label={t("Cargando…")} muted />}
               {dbOpen && listing && !listing.loading && listing.cursor !== "0" && (
                 <Row depth={2} label={t("Cargar más claves…")} muted onClick={() => void loadKeys(db.index, false)} />

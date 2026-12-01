@@ -2084,8 +2084,14 @@ describe("Redis", () => {
     await inSidebar().findByText("db0");
   };
   const openKey = async (user: ReturnType<typeof userEvent.setup>, key: string) => {
-    if (!inSidebar().queryByText(key)) await user.click(inSidebar().getByText("db0"));
-    await user.click(await inSidebar().findByText(key));
+    if (!inSidebar().queryByText(key.split(":")[0])) await user.click(inSidebar().getByText("db0"));
+    // Las claves con «:» cuelgan de carpetas: se abren las que hagan falta y se pulsa la hoja.
+    const parts = key.split(":");
+    for (const folder of parts.slice(0, -1)) {
+      const row = await inSidebar().findByText(folder);
+      if (!inSidebar().queryByTitle(key)) await user.click(row);
+    }
+    await user.click(parts.length > 1 ? await inSidebar().findByTitle(key) : await inSidebar().findByText(key));
   };
   const enableWriting = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(screen.getByRole("button", { name: /Solo lectura/ }));
@@ -2104,7 +2110,11 @@ describe("Redis", () => {
     expect(inSidebar().getByText("db1")).toBeTruthy();
 
     await user.click(inSidebar().getByText("db0"));
-    for (const key of ["user:1", "greeting", "config"]) expect(await inSidebar().findByText(key)).toBeTruthy();
+    // «user:1» cuelga de la carpeta «user» (con su contador); las demás claves quedan en la raíz.
+    for (const key of ["user", "greeting", "config"]) expect(await inSidebar().findByText(key)).toBeTruthy();
+    expect(inSidebar().queryByTitle("user:1")).toBeNull();
+    await user.click(inSidebar().getByText("user"));
+    expect(await inSidebar().findByTitle("user:1")).toBeTruthy();
     const scan = calls.filter((c) => c.cmd === "kv_scan").pop()?.args;
     expect(scan).toMatchObject({ id: "r1", db: 0, cursor: "0", pattern: "", kind: null });
     // Redis no ofrece nada de SQL: ni «Nuevo editor SQL» ni el botón de la barra.

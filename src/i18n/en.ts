@@ -112,6 +112,8 @@ export const en: Record<string, string> = {
   "Sin claves": "No keys",
   "{key} · el nombre no es texto válido: solo se puede ver": "{key} · the name is not valid text: it can only be viewed",
   "Cargar más claves…": "Load more keys…",
+  "Copiar patrón ({pattern})": "Copy pattern ({pattern})",
+  "{n} claves cargadas en esta carpeta": "{n} keys loaded in this folder",
   "Ocultar bases vacías": "Hide empty databases",
   "Mostrar bases vacías ({n})": "Show empty databases ({n})",
   "Habilita la escritura para hacer cambios": "Enable writing to make changes",
