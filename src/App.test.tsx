@@ -145,14 +145,16 @@ vi.mock("@tauri-apps/api/core", () => ({
             { key: "greeting", lossy: false, hex: null, kind: "string", ttlMs: 60000 },
             { key: "config", lossy: false, hex: null, kind: "string", ttlMs: null },
             { key: "bin\uFFFDkey", lossy: true, hex: "62696eff6b6579", kind: "string", ttlMs: null },
+            { key: "jobs", lossy: false, hex: null, kind: "stream", ttlMs: null },
           ],
         };
       case "kv_key_info": {
         const key = typeof args.key === "string" ? args.key : "binario";
-        return { key, hex: typeof args.key === "string" ? null : (args.key as { hex: string }).hex, kind: key === "user:1" ? "hash" : "string", ttlMs: key === "greeting" ? 60000 : null, length: 4, memory: 96, encoding: "embstr" };
+        return { key, hex: typeof args.key === "string" ? null : (args.key as { hex: string }).hex, kind: key === "user:1" ? "hash" : key === "jobs" ? "stream" : "string", ttlMs: key === "greeting" ? 60000 : null, length: 4, memory: 96, encoding: "embstr" };
       }
       case "kv_value": {
         if (args.key === "user:1") return { type: "hash", fields: [{ field: "name", value: "Ana" }, { field: "visits", value: "7" }], cursor: "0", total: 2 };
+        if (args.key === "jobs") return { type: "stream", entries: [{ id: "1-0", fields: [{ field: "n", value: "1" }] }], total: 1, nextBefore: null };
         if (args.key === "config") return { type: "string", text: '{"a":1,"b":[1,2]}', bytes: 17, binary: false, truncated: false, hex: "7B 22 61 22 3A 31 7D" };
         return { type: "string", text: "hola", bytes: 4, binary: false, truncated: false, hex: "68 6F 6C 61" };
       }
@@ -162,6 +164,33 @@ vi.mock("@tauri-apps/api/core", () => ({
         const mutation = args.mutation as { op: string; to?: string };
         return { affected: 1, id: mutation.op === "rename" || mutation.op === "copy" ? (mutation.to ?? null) : null };
       }
+      case "kv_server_summary":
+        return {
+          version: "Redis 7.2.4", mode: "standalone", os: "Linux", role: "master", uptimeSeconds: 3700, connectedClients: 3, blockedClients: 0,
+          usedMemory: 1048576, usedMemoryPeak: 2097152, maxMemory: 0, maxMemoryPolicy: "noeviction", opsPerSec: 12, totalCommands: 500,
+          keyspaceHits: 90, keyspaceMisses: 10, hitRate: 90, evictedKeys: 0, expiredKeys: 4, connectedReplicas: 0, persistence: "RDB", databases: [[0, 4]],
+        };
+      case "kv_clients":
+        return [
+          { id: 3, addr: "127.0.0.1:5000", name: "", user: "default", db: 0, ageSeconds: 10, idleSeconds: 0, lastCommand: "client|list", flags: "N", isSelf: true },
+          { id: 9, addr: "10.0.0.5:9000", name: "worker", user: "app", db: 2, ageSeconds: 100, idleSeconds: 50, lastCommand: "brpop", flags: "N", isSelf: false },
+        ];
+      case "kv_kill_client":
+        return null;
+      case "kv_slowlog":
+        return [{ id: 1, at: 1700000000, micros: 15000, command: "SORT biglist", client: "10.0.0.5:9000" }];
+      case "kv_analyze_keys":
+        return {
+          sampled: 4, partial: false, withoutTtl: 3, totalBytes: 10400,
+          byKind: [{ kind: "hash", keys: 1, bytes: 5000 }, { kind: "string", keys: 3, bytes: 5400 }],
+          biggest: [{ key: "big:key", hex: null, kind: "hash", bytes: 5000, ttlMs: null }],
+        };
+      case "kv_stream_groups":
+        return [{ name: "g1", consumers: 1, pending: 2, lastDeliveredId: "10-1", entriesRead: 8, lag: 3 }];
+      case "kv_stream_consumers":
+        return [{ name: "c1", pending: 2, idleMs: 1500 }];
+      case "kv_stream_pending":
+        return [{ id: "5-0", consumer: "c1", idleMs: 900, deliveries: 3 }];
       case "kv_command_help":
         if (args.name === "hget") return { name: "HGET", summary: "Returns the value of a field in a hash.", since: "2.0.0", group: "hash", complexity: "O(1)", syntax: "HGET key field" };
         throw "Redis no tiene ayuda para esa orden.";
@@ -2318,6 +2347,63 @@ describe("Redis", () => {
     // La flecha hacia arriba recupera la última orden.
     await user.keyboard("{ArrowUp}");
     expect((screen.getByLabelText("Orden de Redis") as HTMLInputElement).value).toBe("FLUSHALL");
+  });
+
+  it("el panel del servidor muestra el resumen, los clientes (sin cerrar en solo lectura), las consultas lentas y analiza las claves", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByTitle("Panel del servidor"));
+    expect(await screen.findByText("Redis 7.2.4")).toBeTruthy();
+    expect(screen.getByText(/90\.0%/)).toBeTruthy();
+    expect(screen.getByText("1 h 1 min")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Clientes" }));
+    expect(await screen.findByText("worker")).toBeTruthy();
+    // En solo lectura no se cierra ningún cliente, y a esta aplicación nunca.
+    expect((screen.getByLabelText("Cerrar el cliente 9") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Cerrar el cliente 3") as HTMLButtonElement).disabled).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Consultas lentas" }));
+    expect(await screen.findByText("SORT biglist")).toBeTruthy();
+    expect(screen.getByText("15 ms")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Claves" }));
+    await user.click(screen.getByRole("button", { name: /Analizar/ }));
+    expect(await screen.findByText("big:key")).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "kv_analyze_keys").pop()?.args).toEqual({ id: "r1", db: 0, sample: 1000 });
+    await user.click(screen.getByRole("button", { name: "Abrir" }));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_value").pop()?.args.key).toBe("big:key"));
+  });
+
+  it("cerrar un cliente desde el panel exige la escritura habilitada", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(inSidebar().getByTitle("Panel del servidor"));
+    await user.click(await screen.findByRole("button", { name: "Clientes" }));
+    await screen.findByText("worker");
+    await user.click(screen.getByRole("button", { name: /Solo lectura/ }));
+    await user.click(screen.getByRole("button", { name: "Habilitar escritura" }));
+    await waitFor(() => expect((screen.getByLabelText("Cerrar el cliente 9") as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByLabelText("Cerrar el cliente 3") as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByLabelText("Cerrar el cliente 9"));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_kill_client").pop()?.args).toEqual({ id: "r1", clientId: 9 }));
+  });
+
+  it("un stream muestra sus grupos de consumidores y permite confirmar entradas pendientes con la escritura habilitada", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await openKey(user, "jobs");
+    expect(await screen.findByText("g1")).toBeTruthy();
+    expect(screen.getByText("10-1")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Detalle" }));
+    expect((await screen.findAllByText("c1", { selector: "code" })).length).toBe(2); // en consumidores y en pendientes
+    const confirm = await screen.findByRole("button", { name: "Confirmar" });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    await enableWriting(user);
+    await user.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.cmd === "kv_apply").pop()?.args).toMatchObject({ key: "jobs", mutation: { op: "streamAck", group: "g1", ids: ["5-0"] } }),
+    );
   });
 
   it("la consola completa órdenes y claves con Tab y muestra la sintaxis de la orden", async () => {

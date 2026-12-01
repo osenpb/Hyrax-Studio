@@ -145,6 +145,7 @@ interface Props {
   onKvConnect: (profileId: string) => Promise<boolean>;
   onOpenKey: (profileId: string, db: number, key: string, hex?: string | null) => void;
   onOpenKvConsole: (profileId: string, db?: number) => void;
+  onOpenKvServer?: (profileId: string) => void;
   /** Cambia cuando el conjunto de claves de Redis cambió desde una pestaña. */
   kvRefresh?: number;
   onKvSetReadOnly?: (profileId: string, readOnly: boolean, confirm?: string) => Promise<void>;
@@ -748,6 +749,7 @@ export default function Sidebar(props: Props) {
                 onDelete={props.onDelete}
                 onOpenKey={props.onOpenKey}
                 onOpenConsole={props.onOpenKvConsole}
+                onOpenServer={props.onOpenKvServer}
                 refreshN={props.kvRefresh}
                 readOnly={!props.kvWritable?.[profile.id]}
                 onSetReadOnly={props.onKvSetReadOnly}

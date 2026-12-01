@@ -575,7 +575,96 @@ export type KvMutation =
   | { op: "setBytes"; hex: string; keepTtl: boolean }
   | { op: "rename"; to: string; overwrite: boolean }
   | { op: "copy"; to: string; overwrite: boolean }
-  | { op: "create"; kind: KvKind; name: string | null; value: string; seconds: number | null };
+  | { op: "create"; kind: KvKind; name: string | null; value: string; seconds: number | null }
+  | { op: "streamGroupCreate"; group: string; id: string }
+  | { op: "streamGroupDestroy"; group: string }
+  | { op: "streamGroupSetId"; group: string; id: string }
+  | { op: "streamConsumerDelete"; group: string; consumer: string }
+  | { op: "streamAck"; group: string; ids: string[] };
+
+export interface KvServerSummary {
+  version: string;
+  mode: string;
+  os: string;
+  role: string;
+  uptimeSeconds: number;
+  connectedClients: number;
+  blockedClients: number;
+  usedMemory: number;
+  usedMemoryPeak: number;
+  maxMemory: number;
+  maxMemoryPolicy: string;
+  opsPerSec: number;
+  totalCommands: number;
+  keyspaceHits: number;
+  keyspaceMisses: number;
+  hitRate: number | null;
+  evictedKeys: number;
+  expiredKeys: number;
+  connectedReplicas: number;
+  persistence: string;
+  databases: [number, number][];
+}
+
+export interface KvClientInfo {
+  id: number;
+  addr: string;
+  name: string;
+  user: string;
+  db: number;
+  ageSeconds: number;
+  idleSeconds: number;
+  lastCommand: string;
+  flags: string;
+  isSelf: boolean;
+}
+
+export interface KvSlowEntry {
+  id: number;
+  at: number;
+  micros: number;
+  command: string;
+  client: string;
+}
+
+export interface KvBigKey {
+  key: string;
+  hex: string | null;
+  kind: string;
+  bytes: number;
+  ttlMs: number | null;
+}
+
+export interface KvAnalysis {
+  sampled: number;
+  partial: boolean;
+  withoutTtl: number;
+  totalBytes: number;
+  byKind: { kind: string; keys: number; bytes: number }[];
+  biggest: KvBigKey[];
+}
+
+export interface KvStreamGroup {
+  name: string;
+  consumers: number;
+  pending: number;
+  lastDeliveredId: string;
+  entriesRead: number | null;
+  lag: number | null;
+}
+
+export interface KvStreamConsumer {
+  name: string;
+  pending: number;
+  idleMs: number;
+}
+
+export interface KvStreamPending {
+  id: string;
+  consumer: string;
+  idleMs: number;
+  deliveries: number;
+}
 
 export interface KvBulkPreview {
   count: number;
@@ -617,6 +706,16 @@ export const api = {
   kvApply: (id: string, db: number, key: KvKey, mutation: KvMutation) =>
     invoke<{ affected: number; id: string | null }>("kv_apply", { id, db, key, mutation }),
   kvCommand: (id: string, db: number, line: string) => invoke<KvConsoleOutput>("kv_command", { id, db, line }),
+  kvServerSummary: (id: string) => invoke<KvServerSummary>("kv_server_summary", { id }),
+  kvClients: (id: string) => invoke<KvClientInfo[]>("kv_clients", { id }),
+  kvKillClient: (id: string, clientId: number) => invoke<void>("kv_kill_client", { id, clientId }),
+  kvSlowlog: (id: string, count: number) => invoke<KvSlowEntry[]>("kv_slowlog", { id, count }),
+  kvAnalyzeKeys: (id: string, db: number, sample: number) => invoke<KvAnalysis>("kv_analyze_keys", { id, db, sample }),
+  kvStreamGroups: (id: string, db: number, key: KvKey) => invoke<KvStreamGroup[]>("kv_stream_groups", { id, db, key }),
+  kvStreamConsumers: (id: string, db: number, key: KvKey, group: string) =>
+    invoke<KvStreamConsumer[]>("kv_stream_consumers", { id, db, key, group }),
+  kvStreamPending: (id: string, db: number, key: KvKey, group: string, count: number) =>
+    invoke<KvStreamPending[]>("kv_stream_pending", { id, db, key, group, count }),
   kvCommandHelp: (id: string, db: number, name: string) => invoke<KvCommandHelp>("kv_command_help", { id, db, name }),
   kvBulkPreview: (id: string, db: number, pattern: string, kind: KvKind | null) =>
     invoke<KvBulkPreview>("kv_bulk_preview", { id, db, pattern, kind }),

@@ -34,6 +34,7 @@ import MongoCollectionTab from "./components/MongoCollectionTab";
 import MongoShellTab from "./components/MongoShellTab";
 import RedisConsoleTab from "./components/RedisConsoleTab";
 import RedisKeyTab from "./components/RedisKeyTab";
+import RedisServerTab from "./components/RedisServerTab";
 import DiagramTab from "./components/DiagramTab";
 import OpsTab from "./components/OpsTab";
 import ReviewTab from "./components/ReviewTab";
@@ -47,7 +48,7 @@ import { rank } from "./fuzzy";
 
 interface Tab {
   id: string;
-  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram" | "review" | "schemadiff" | "kvkey" | "kvconsole";
+  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram" | "review" | "schemadiff" | "kvkey" | "kvconsole" | "kvserver";
   connId: string;
   title: string;
   schema?: string;
@@ -297,6 +298,18 @@ export default function App() {
             ...prev,
             { id, kind: "kvkey", connId: profileId, kvDb: db, kvKey: key, kvHex: hex ?? null, title: key.length > 40 ? key.slice(0, 39) + "…" : key },
           ],
+    );
+    setActiveTab(id);
+  };
+
+  /** Panel del servidor de Redis (uno por conexión). */
+  const openKvServer = (profileId: string) => {
+    const profile = profiles.find((p) => p.id === profileId);
+    const id = `ks:${profileId}`;
+    setTabs((prev) =>
+      prev.some((t) => t.id === id)
+        ? prev
+        : [...prev, { id, kind: "kvserver", connId: profileId, kvDb: profile?.redis?.db ?? 0, title: `${tr("Servidor")} · ${profile?.name ?? ""}` }],
     );
     setActiveTab(id);
   };
@@ -614,7 +627,7 @@ export default function App() {
 
   // Conexión de Redis para la consola: la de la pestaña activa, la seleccionada o la primera abierta.
   const kvIds = Object.keys(kvConnected);
-  const activeKv = tabs.find((t) => t.id === activeTab && (t.kind === "kvkey" || t.kind === "kvconsole"));
+  const activeKv = tabs.find((t) => t.id === activeTab && (t.kind === "kvkey" || t.kind === "kvconsole" || t.kind === "kvserver"));
   const kvTarget =
     activeKv && activeKv.connId in kvConnected
       ? activeKv.connId
@@ -1003,6 +1016,7 @@ export default function App() {
         onKvConnect={connectKv}
         onOpenKey={openKey}
         onOpenKvConsole={openKvConsole}
+        onOpenKvServer={openKvServer}
         kvRefresh={kvRefresh}
         onKvSetReadOnly={changeKvReadOnly}
         onOpenCollection={openCollection}
@@ -1066,6 +1080,8 @@ export default function App() {
                   ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · ${t.database}.${t.collection}`
                   : t.kind === "kvkey"
                     ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · db${t.kvDb} · ${t.kvKey}`
+                    : t.kind === "kvserver"
+                    ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · ${serverLabelOf(t.connId)}`
                     : t.kind === "table"
                     ? `${nameOf(t.connId)} · ${t.schema}.${t.table}`
                     : nameOf(t.connId)
@@ -1077,6 +1093,8 @@ export default function App() {
                     ? "terminal"
                     : t.kind === "kvkey"
                       ? "key"
+                      : t.kind === "kvserver"
+                        ? "server"
                       : t.kind === "ops"
                       ? "settings"
                       : t.kind === "schemadiff"
@@ -1209,6 +1227,16 @@ export default function App() {
                   }}
                   onOpenKey={(key) => openKey(t.connId, t.kvDb!, key)}
                   onChanged={() => setKvRefresh((n) => n + 1)}
+                />
+              ) : t.kind === "kvserver" ? (
+                <RedisServerTab
+                  profileId={t.connId}
+                  db={t.kvDb ?? 0}
+                  production={isProduction(t.connId)}
+                  serverLabel={serverLabelOf(t.connId)}
+                  readOnly={kvConnected[t.connId]?.readOnly ?? true}
+                  onSetReadOnly={(enabled, confirm) => changeKvReadOnly(t.connId, enabled, confirm)}
+                  onOpenKey={(db, key, hex) => openKey(t.connId, db, key, hex)}
                 />
               ) : t.kind === "kvconsole" ? (
                 <RedisConsoleTab

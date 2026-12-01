@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errorText, type KvKey, type KvKeyInfo, type KvMutation, type KvValue } from "../api";
 import { copyText } from "../clipboard";
+import KvTable from "./KvTable";
+import RedisStreamGroups from "./RedisStreamGroups";
 import { formatBytes, formatJsonForSave, formatTtl, hexLines, isCompactJson, parseFieldLines, parseJsonContainer, parseSeconds, prettyJson } from "../kv";
 import Icon from "./Icon";
 import KvPrompt, { type PromptField } from "./KvPrompt";
@@ -498,6 +500,7 @@ export default function RedisKeyTab(props: Props) {
                 <Icon name="plus" size={13} /> {t("Añadir una entrada")}
               </button>
             </div>
+            <RedisStreamGroups profileId={profileId} db={db} keyRef={ref} canWrite={canWrite} writeTitle={writeTitle} />
           </div>
         );
       default:
@@ -601,49 +604,6 @@ export default function RedisKeyTab(props: Props) {
         </div>
       )}
       {dialog && <KvPrompt {...dialog} onClose={() => setDialog(null)} />}
-    </div>
-  );
-}
-
-interface TableRow {
-  key: string;
-  cells: string[];
-  actions?: ReactNode;
-}
-
-function KvTable({ head, rows, footer }: { head: string[]; rows: TableRow[]; footer?: ReactNode }) {
-  return (
-    <div className="kv-table-wrap">
-      <table className="kv-table">
-        <thead>
-          <tr>
-            {head.map((h) => (
-              <th key={h}>{h}</th>
-            ))}
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.key}>
-              {row.cells.map((cell, i) => (
-                <td key={i}>
-                  <code>{cell}</code>
-                </td>
-              ))}
-              <td className="kv-actions">{row.actions}</td>
-            </tr>
-          ))}
-          {rows.length === 0 && (
-            <tr>
-              <td colSpan={head.length + 1} className="muted">
-                {t("Sin elementos")}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-      {footer && <div className="kv-footer">{footer}</div>}
     </div>
   );
 }

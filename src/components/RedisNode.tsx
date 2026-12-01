@@ -21,6 +21,8 @@ interface Props {
   /** `hex` trae los bytes del nombre cuando no es UTF-8. */
   onOpenKey: (profileId: string, db: number, key: string, hex?: string | null) => void;
   onOpenConsole: (profileId: string, db?: number) => void;
+  /** Abre el panel del servidor (resumen, clientes, consultas lentas, análisis de claves). */
+  onOpenServer?: (profileId: string) => void;
   /** La pantalla de inicio pide abrir esta conexión (n cambia en cada petición). */
   openRequestN?: number;
   /** Cambia cuando el conjunto de claves cambió desde fuera (renombrar, duplicar, eliminar): se vuelve a leer lo abierto. */
@@ -244,6 +246,7 @@ export default function RedisNode(props: Props) {
             {connected && (
               <>
                 <ActionButton title={t("Abrir consola")} icon="terminal" onClick={() => props.onOpenConsole(id)} />
+                {props.onOpenServer && <ActionButton title={t("Panel del servidor")} icon="settings" onClick={() => props.onOpenServer?.(id)} />}
                 <ActionButton title={t("Recargar bases de datos")} icon="refresh" onClick={() => void loadDatabases()} />
                 <ActionButton
                   title={t("Reconectar (usa las credenciales guardadas)")}
