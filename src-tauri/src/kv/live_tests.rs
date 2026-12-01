@@ -479,3 +479,15 @@ async fn bulk_delete_previews_caps_confirms_and_only_touches_the_pattern() {
         bulk::delete(&s, db, "hyrax-test:big:*", None, p.count, None).await.unwrap();
     }
 }
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable"]
+async fn command_help_reads_the_real_docs() {
+    let s = live();
+    let set = super::help::command_help(&s, 0, "set").await.unwrap();
+    assert!(set.syntax.starts_with("SET key value"), "{}", set.syntax);
+    assert!(set.syntax.contains("NX"), "{}", set.syntax);
+    assert!(!set.summary.is_empty());
+    assert!(super::help::command_help(&s, 0, "nocomando").await.is_err());
+    assert!(super::help::command_help(&s, 0, "set; flushall").await.unwrap_err().contains("no es válido"));
+}

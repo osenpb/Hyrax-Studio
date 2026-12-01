@@ -1460,6 +1460,12 @@ pub async fn kv_apply(
     kv::write::apply(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &mutation).await
 }
 
+/// Ayuda de una orden (resumen y sintaxis) a partir de `COMMAND DOCS`. Solo lee.
+#[tauri::command]
+pub async fn kv_command_help(state: State<'_, Sessions>, id: String, db: i64, name: String) -> Result<kv::help::CommandHelp, String> {
+    kv::help::command_help(kv_session(&state, &id)?.as_ref(), db, &name).await
+}
+
 /// Cuántas claves coinciden con un patrón y una muestra. No escribe: sirve también en solo lectura.
 #[tauri::command]
 pub async fn kv_bulk_preview(

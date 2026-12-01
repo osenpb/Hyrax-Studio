@@ -89,6 +89,7 @@ pub fn run() {
             commands::kv_apply,
             commands::kv_command,
             commands::kv_bulk_preview,
+            commands::kv_command_help,
             commands::kv_bulk_delete,
             commands::open_text_file,
             commands::save_text_file,

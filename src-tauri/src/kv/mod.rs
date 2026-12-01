@@ -12,6 +12,7 @@
 pub mod browse;
 pub mod bulk;
 pub mod console;
+pub mod help;
 pub mod write;
 
 #[cfg(test)]
