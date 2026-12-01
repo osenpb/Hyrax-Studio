@@ -44,6 +44,12 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 - **Documents, Table or JSON view** of the collection. *Documents* (the default) is the mongosh / Compass list style (`_id: ObjectId('…')`, keys without quotes); *JSON* is Extended JSON. The document viewer alternates between the mongosh style (default), a tree (every BSON type visible) and JSON. The app remembers your choice. Filters that run JavaScript on the server (`$where`, `$function`) are rejected.
 - PostgreSQL and MongoDB connections can be open at the same time.
 
+**Redis**
+- Key browser (`SCAN`, never `KEYS`) with a folder tree split on `:`, a viewer and editor for every type (string, hash, list, set, sorted set, stream with consumer groups), JSON, hexadecimal and bit views, keys that are not UTF-8, expiry countdown and auto refresh.
+- Bulk delete by pattern with a mandatory preview and a cap, export and import as JSON, a command console with autocomplete and inline help, Pub/Sub, and a server panel (summary, clients, slow log, key analysis, RediSearch).
+- HyperLogLog, geo coordinates and, on Redis Stack, RedisJSON, TimeSeries and probabilistic types.
+- TLS, mutual TLS, ACL users and an SSH tunnel. Redis has no per-session read-only mode: the app starts read-only and offers only read commands, but the real barrier is an ACL user with `+@read`.
+
 **Connect**
 - A start screen with your saved connections (engine badge, production mark, most recently used first) and a "New connection" button per engine.
 - Saved connections, with pasting of `postgresql://user:password@host:5432/db?sslmode=…`, or `mongodb://…` strings (the engine is detected from the scheme).
