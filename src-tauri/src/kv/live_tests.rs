@@ -720,3 +720,75 @@ async fn mutual_tls_requires_the_client_certificate() {
     // Un servidor con TLS simple acepta también a un cliente que presenta certificado.
     assert!(run(tls_profile("HYRAX_REDIS_TLS_PORT", SslMode::Verify, Some("ca.crt"), true)).await.is_ok());
 }
+
+#[tokio::test]
+#[ignore = "necesita un Redis desechable y HYRAX_REDIS_WRITE_TEST=1"]
+async fn pubsub_receives_messages_by_channel_and_pattern_and_stops_when_asked() {
+    use super::pubsub;
+    let s = writer();
+    // Sin canales ni patrones no se suscribe; con un nombre válido sí.
+    assert!(pubsub::subscribe(&s, &[], &[], 60).await.unwrap_err().contains("al menos un canal"));
+    let one = pubsub::subscribe(&s, &["hyrax-test:chan".to_string()], &[], 60).await.unwrap();
+    let pat = pubsub::subscribe(&s, &[], &["hyrax-test:p*".to_string()], 60).await.unwrap();
+    assert_ne!(one.id, pat.id);
+
+    // Publicar exige escritura; el recuento dice cuántos lo recibieron (cada suscripción tiene su conexión).
+    s.set_writable(false);
+    assert!(pubsub::publish(&s, 0, "hyrax-test:chan", "x").await.unwrap_err().contains("solo lectura"));
+    s.set_writable(true);
+    let receivers = pubsub::publish(&s, 0, "hyrax-test:chan", "hola \"mundo\"\nlínea 2").await.unwrap();
+    assert_eq!(receivers, 1, "solo la suscripción por canal lo recibe");
+    assert_eq!(pubsub::publish(&s, 0, "hyrax-test:pxyz", "por patrón").await.unwrap(), 1);
+    assert_eq!(pubsub::publish(&s, 0, "hyrax-test:nadie", "a nadie").await.unwrap(), 0);
+
+    // Los mensajes llegan por sondeo, con su canal, patrón y contenido.
+    let mut got_one = None;
+    let mut got_pat = None;
+    for _ in 0..50 {
+        let a = pubsub::poll(&s, one.id, 0).unwrap();
+        let b = pubsub::poll(&s, pat.id, 0).unwrap();
+        if !a.messages.is_empty() && !b.messages.is_empty() {
+            got_one = Some(a);
+            got_pat = Some(b);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let (a, b) = (got_one.expect("llegó el mensaje del canal"), got_pat.expect("llegó el mensaje del patrón"));
+    assert_eq!((a.messages.len(), a.messages[0].channel.as_str(), a.messages[0].payload.as_str()), (1, "hyrax-test:chan", "hola \"mundo\"\nlínea 2"));
+    assert_eq!(a.messages[0].pattern, None);
+    assert_eq!((b.messages[0].channel.as_str(), b.messages[0].pattern.as_deref(), b.messages[0].payload.as_str()), ("hyrax-test:pxyz", Some("hyrax-test:p*"), "por patrón"));
+    assert_eq!((a.ended.clone(), a.dropped, a.last_seq), (None, 0, 1));
+    // Pedir desde el último visto no repite nada.
+    assert!(pubsub::poll(&s, one.id, a.last_seq).unwrap().messages.is_empty());
+
+    // Detener cierra la suscripción y la saca de la lista; ya no se puede consultar.
+    pubsub::unsubscribe(&s, one.id).unwrap();
+    assert!(pubsub::poll(&s, one.id, 0).unwrap_err().contains("ya no existe"));
+    assert_eq!(pubsub::publish(&s, 0, "hyrax-test:chan", "otra").await.unwrap(), 0, "ya nadie escucha ese canal");
+    pubsub::unsubscribe(&s, pat.id).unwrap();
+
+    // Un límite de suscripciones evita dejar conexiones abiertas sin control.
+    let mut ids = Vec::new();
+    for i in 0..pubsub::MAX_SUBSCRIPTIONS {
+        ids.push(pubsub::subscribe(&s, &[format!("hyrax-test:lim{i}")], &[], 60).await.unwrap().id);
+    }
+    assert!(pubsub::subscribe(&s, &["hyrax-test:extra".to_string()], &[], 60).await.unwrap_err().contains("suscripciones activas"));
+    // Soltar la sesión detiene todas las suscripciones (sus conexiones se cierran).
+    drop(s);
+    let _ = ids;
+}
+
+#[tokio::test]
+#[ignore = "necesita el Redis desechable con contraseña (HYRAX_REDIS_AUTH_PORT)"]
+async fn pubsub_respects_the_channel_permissions_of_the_acl_user() {
+    use super::pubsub;
+    // El usuario de solo lectura no tiene canales permitidos: el servidor rechaza la suscripción y se dice por qué.
+    let reader = session_on_auth_server("lector", "pruebas-lector");
+    let denied = pubsub::subscribe(&reader, &["hyrax-test:chan".to_string()], &[], 60).await.unwrap_err();
+    assert!(denied.contains("ACL") || denied.to_lowercase().contains("permission") || denied.contains("NOPERM"), "{denied}");
+    // El usuario con permisos sobre todos los canales sí puede.
+    let writer = session_on_auth_server("escritor", "pruebas-escritor");
+    let sub = pubsub::subscribe(&writer, &["hyrax-test:chan".to_string()], &[], 60).await.unwrap();
+    pubsub::unsubscribe(&writer, sub.id).unwrap();
+}

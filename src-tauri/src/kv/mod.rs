@@ -14,6 +14,7 @@ pub mod browse;
 pub mod bulk;
 pub mod console;
 pub mod help;
+pub mod pubsub;
 mod reply;
 pub mod streams;
 pub mod transfer;
@@ -52,6 +53,8 @@ pub struct KvSession {
     conns: tokio::sync::Mutex<HashMap<i64, MultiplexedConnection>>,
     /// El túnel SSH, si lo hay: mientras la sesión exista el puerto local reenvía al servidor.
     _tunnel: Option<crate::tunnel::Tunnel>,
+    /// Suscripciones de Pub/Sub abiertas (cada una con su conexión aparte).
+    pub(crate) pubsub: pubsub::Registry,
     pub production: bool,
     /// Base que se abre al conectar.
     pub default_db: i64,
@@ -89,6 +92,20 @@ impl KvSession {
         }
     }
 
+    /// Un cliente para una base numerada, con las mismas credenciales, TLS y túnel que el resto de la sesión.
+    pub fn client(&self, db: i64) -> Result<Client, String> {
+        if db < 0 {
+            return Err("El número de base no es válido.".to_string());
+        }
+        let settings = self.base.redis_settings().clone().set_db(db);
+        let info = self.base.clone().set_redis_settings(settings);
+        match &self.tls {
+            Some(certs) => Client::build_with_tls(info, certs.clone()),
+            None => Client::open(info),
+        }
+        .map_err(|e| describe(&e))
+    }
+
     /// La conexión de una base numerada; la abre la primera vez.
     pub async fn conn(&self, db: i64) -> Result<MultiplexedConnection, String> {
         if db < 0 {
@@ -98,13 +115,7 @@ impl KvSession {
         if let Some(existing) = conns.get(&db) {
             return Ok(existing.clone());
         }
-        let settings = self.base.redis_settings().clone().set_db(db);
-        let info = self.base.clone().set_redis_settings(settings);
-        let client = match &self.tls {
-            Some(certs) => Client::build_with_tls(info, certs.clone()),
-            None => Client::open(info),
-        }
-        .map_err(|e| describe(&e))?;
+        let client = self.client(db)?;
         let config = AsyncConnectionConfig::new()
             .set_connection_timeout(Some(CONNECT_TIMEOUT))
             .set_response_timeout(Some(RESPONSE_TIMEOUT));
@@ -334,6 +345,7 @@ fn build_session(profile: &ConnectionProfile, local: Option<u16>, tunnel: Option
         tls,
         conns: tokio::sync::Mutex::new(HashMap::new()),
         _tunnel: tunnel,
+        pubsub: pubsub::Registry::default(),
         production: profile.production,
         default_db: i64::from(profile.redis.db),
         label: format!("{}:{}", profile.host.trim(), profile.port),

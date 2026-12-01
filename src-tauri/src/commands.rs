@@ -1460,6 +1460,34 @@ pub async fn kv_apply(
     kv::write::apply(kv_session(&state, &id)?.as_ref(), db, &key.bytes()?, &mutation).await
 }
 
+/// Se suscribe a canales y patrones (conexión aparte, con límites). Los mensajes se piden con `kv_pubsub_poll`.
+#[tauri::command]
+pub async fn kv_subscribe(
+    state: State<'_, Sessions>,
+    id: String,
+    channels: Vec<String>,
+    patterns: Vec<String>,
+    seconds: u64,
+) -> Result<kv::pubsub::Subscribed, String> {
+    kv::pubsub::subscribe(kv_session(&state, &id)?.as_ref(), &channels, &patterns, seconds).await
+}
+
+#[tauri::command]
+pub async fn kv_pubsub_poll(state: State<'_, Sessions>, id: String, sub_id: u64, after: u64) -> Result<kv::pubsub::Polled, String> {
+    kv::pubsub::poll(kv_session(&state, &id)?.as_ref(), sub_id, after)
+}
+
+#[tauri::command]
+pub async fn kv_unsubscribe(state: State<'_, Sessions>, id: String, sub_id: u64) -> Result<(), String> {
+    kv::pubsub::unsubscribe(kv_session(&state, &id)?.as_ref(), sub_id)
+}
+
+/// Publica un mensaje en un canal: es una escritura, exige la escritura habilitada.
+#[tauri::command]
+pub async fn kv_publish(state: State<'_, Sessions>, id: String, db: i64, channel: String, message: String) -> Result<u64, String> {
+    kv::pubsub::publish(kv_session(&state, &id)?.as_ref(), db, &channel, &message).await
+}
+
 /// Exporta claves (por patrón y tipo) como JSON. No escribe nada en Redis: la interfaz guarda el archivo.
 #[tauri::command]
 pub async fn kv_export(
