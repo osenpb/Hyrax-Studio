@@ -180,6 +180,32 @@ pub fn hex_decode(text: &str) -> Result<Vec<u8>, String> {
         .collect()
 }
 
+/// Explica los fallos de TLS (certificado del servidor no verificable, certificado de cliente exigido o rechazado).
+/// Devuelve `None` si el texto no es de TLS. Solo usa el texto del error de la librería: nunca contenido de archivos.
+pub fn tls_problem(text: &str) -> Option<String> {
+    if text.contains("invalid peer certificate") {
+        let reason = if text.contains("UnknownIssuer") {
+            "la CA que lo firmó no es de confianza: indica el certificado de la CA, o usa «Cifrado sin verificar» si es una red de confianza"
+        } else if text.contains("not valid for name") {
+            "no es válido para el nombre con el que te conectas (usa el nombre que figura en el certificado)"
+        } else if text.contains("Expired") {
+            "está caducado"
+        } else if text.contains("NotValidYet") {
+            "todavía no es válido (revisa la fecha del equipo)"
+        } else {
+            "no se pudo verificar"
+        };
+        return Some(format!("El certificado TLS del servidor no es de confianza: {reason}. ({text})"));
+    }
+    if text.contains("CertificateRequired") {
+        return Some("El servidor exige un certificado de cliente (TLS mutuo): indica el certificado y la clave del cliente.".to_string());
+    }
+    if text.contains("BadCertificate") || text.contains("UnknownCA") || text.contains("CertificateUnknown") {
+        return Some(format!("El servidor rechazó el certificado del cliente. ({text})"));
+    }
+    None
+}
+
 /// Mensaje legible de un error de Redis. Nunca incluye la contraseña (el cliente no la repite en sus errores).
 pub fn describe(e: &redis::RedisError) -> String {
     let detail = e.detail().unwrap_or_default().to_string();
@@ -190,8 +216,42 @@ pub fn describe(e: &redis::RedisError) -> String {
         }
         _ if e.is_timeout() => "Redis tardó demasiado en responder.".to_string(),
         _ if e.is_connection_refusal() => "No se pudo conectar con Redis: conexión rechazada. Revisa el host y el puerto.".to_string(),
-        _ if e.is_io_error() || e.is_connection_dropped() => format!("No se pudo hablar con Redis: {e}"),
+        _ if e.is_io_error() || e.is_connection_dropped() => {
+            let text = e.to_string();
+            tls_problem(&text).unwrap_or_else(|| format!("No se pudo hablar con Redis: {text}"))
+        }
         _ => format!("Error de Redis: {e}"),
+    }
+}
+
+/// Lo máximo que se lee de un archivo PEM (un certificado o una clave ocupan unos pocos KB).
+const MAX_PEM_BYTES: u64 = 256 * 1024;
+
+fn read_pem(path: &str, what: &str) -> Result<Vec<u8>, String> {
+    let path = PathBuf::from(path.trim());
+    let meta = std::fs::metadata(&path).map_err(|_| format!("No se pudo leer {what} ({}).", path.display()))?;
+    if !meta.is_file() || meta.len() > MAX_PEM_BYTES {
+        return Err(format!("{} no es un archivo PEM válido ({}).", capitalize(what), path.display()));
+    }
+    std::fs::read(&path).map_err(|_| format!("No se pudo leer {what} ({}).", path.display()))
+}
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
+}
+
+/// Certificado y clave del cliente: los dos o ninguno. El contenido de la clave nunca sale en un error.
+fn client_identity(settings: &crate::models::RedisSettings) -> Result<Option<redis::ClientTlsConfig>, String> {
+    let cert = settings.client_cert_path.as_deref().map(str::trim).filter(|p| !p.is_empty());
+    let key = settings.client_key_path.as_deref().map(str::trim).filter(|p| !p.is_empty());
+    match (cert, key) {
+        (None, None) => Ok(None),
+        (Some(cert), Some(key)) => Ok(Some(redis::ClientTlsConfig {
+            client_cert: read_pem(cert, "el certificado del cliente")?,
+            client_key: read_pem(key, "la clave del cliente")?,
+        })),
+        _ => Err("Para TLS mutuo hacen falta el certificado y la clave del cliente (los dos).".to_string()),
     }
 }
 
@@ -224,20 +284,20 @@ fn build_info(profile: &ConnectionProfile, local: Option<u16>) -> Result<(Connec
         Some(port) => ("127.0.0.1".to_string(), port),
         None => (host.to_string(), profile.port),
     };
-    let mut certs = None;
+    let mut root_cert = None;
     let addr = match profile.ssl_mode {
         SslMode::Disable => ConnectionAddr::Tcp(connect_host, connect_port),
         SslMode::Require => ConnectionAddr::TcpTls { host: connect_host, port: connect_port, insecure: true, tls_params: None },
         SslMode::Verify => {
             if let Some(path) = profile.ca_cert_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-                let path = PathBuf::from(path);
-                let pem = std::fs::read(&path)
-                    .map_err(|_| format!("No se pudo leer el certificado de la CA ({}).", path.display()))?;
-                certs = Some(TlsCertificates { client_tls: None, root_cert: Some(pem) });
+                root_cert = Some(read_pem(path, "el certificado de la CA")?);
             }
             ConnectionAddr::TcpTls { host: host.to_string(), port: profile.port, insecure: false, tls_params: None }
         }
     };
+    // TLS mutuo: el cliente se identifica con su certificado (solo si hay cifrado).
+    let client_tls = if profile.ssl_mode == SslMode::Disable { None } else { client_identity(&profile.redis)? };
+    let certs = (root_cert.is_some() || client_tls.is_some()).then_some(TlsCertificates { client_tls, root_cert });
 
     let mut settings = RedisConnectionInfo::default().set_lib_name("hyrax-studio", env!("CARGO_PKG_VERSION"));
     if !profile.user.trim().is_empty() {
@@ -349,6 +409,55 @@ mod tests {
         let mut p = profile(SslMode::Disable, None);
         p.port = 0;
         assert!(session(&p).err().unwrap().contains("puerto"));
+    }
+
+    #[test]
+    fn tls_failures_are_explained_in_plain_words() {
+        let unknown = tls_problem("invalid peer certificate: UnknownIssuer").unwrap();
+        assert!(unknown.contains("CA que lo firmó no es de confianza") && unknown.contains("UnknownIssuer"), "{unknown}");
+        let name = tls_problem("invalid peer certificate: certificate not valid for name \"127.0.0.1\"; certificate is only valid for DnsName(\"localhost\")").unwrap();
+        assert!(name.contains("nombre con el que te conectas") && name.contains("localhost"), "{name}");
+        assert!(tls_problem("invalid peer certificate: Expired").unwrap().contains("caducado"));
+        assert!(tls_problem("received fatal alert: CertificateRequired").unwrap().contains("TLS mutuo"));
+        assert!(tls_problem("received fatal alert: BadCertificate").unwrap().contains("rechazó el certificado del cliente"));
+        assert_eq!(tls_problem("Connection reset by peer"), None);
+    }
+
+    #[test]
+    fn mutual_tls_needs_both_files_and_never_leaks_their_content() {
+        let dir = std::env::temp_dir().join(format!("hyrax-mtls-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cert = dir.join("client.pem");
+        let key = dir.join("client.key");
+        std::fs::write(&cert, "CERTIFICADO-DE-PRUEBA").unwrap();
+        std::fs::write(&key, "CLAVE-PRIVADA-SECRETA").unwrap();
+        let with = |c: Option<&std::path::Path>, k: Option<&std::path::Path>, mode: SslMode| {
+            let mut p = profile(mode, None);
+            p.redis.client_cert_path = c.map(|p| p.to_string_lossy().into_owned());
+            p.redis.client_key_path = k.map(|p| p.to_string_lossy().into_owned());
+            build_info(&p, None).map(|(_, certs)| certs.is_some())
+        };
+        // Los dos archivos: se usa la identidad del cliente. Solo uno: se pide el otro.
+        assert_eq!(with(Some(&cert), Some(&key), SslMode::Require), Ok(true));
+        assert_eq!(with(Some(&cert), Some(&key), SslMode::Verify), Ok(true));
+        assert!(with(Some(&cert), None, SslMode::Require).unwrap_err().contains("los dos"));
+        assert!(with(None, Some(&key), SslMode::Require).unwrap_err().contains("los dos"));
+        assert_eq!(with(None, None, SslMode::Require), Ok(false));
+        // Sin cifrado no hay a quién identificarse: se ignora (y no se leen los archivos).
+        assert_eq!(with(Some(&cert), Some(&key), SslMode::Disable), Ok(false));
+        // Un archivo que no existe o es una carpeta se explica con la ruta, nunca con contenido.
+        let missing = dir.join("no-existe.pem");
+        let error = with(Some(&missing), Some(&key), SslMode::Require).unwrap_err();
+        assert!(error.contains("certificado del cliente") && error.contains("no-existe.pem"), "{error}");
+        assert!(with(Some(&dir), Some(&key), SslMode::Require).unwrap_err().contains("no es un archivo PEM"));
+        for text in [&error] {
+            assert!(!text.contains("CLAVE-PRIVADA-SECRETA") && !text.contains("CERTIFICADO-DE-PRUEBA"));
+        }
+        // Un archivo enorme se rechaza sin leerlo entero.
+        let big = dir.join("big.pem");
+        std::fs::write(&big, vec![b'a'; (MAX_PEM_BYTES + 1) as usize]).unwrap();
+        assert!(with(Some(&big), Some(&key), SslMode::Require).unwrap_err().contains("no es un archivo PEM"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

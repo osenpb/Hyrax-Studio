@@ -28,6 +28,11 @@ pub struct RedisSettings {
     /// Base numerada que se abre al conectar (0 por omisión).
     #[serde(default)]
     pub db: u32,
+    /// Certificado y clave del cliente (PEM) para TLS mutuo: el servidor pide identificar al cliente. Solo las rutas.
+    #[serde(default)]
+    pub client_cert_path: Option<String>,
+    #[serde(default)]
+    pub client_key_path: Option<String>,
 }
 
 /// Ajustes propios de SQLite: no hay servidor, la conexión es un archivo. El resto de campos del perfil

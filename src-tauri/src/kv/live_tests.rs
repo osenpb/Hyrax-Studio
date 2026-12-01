@@ -652,3 +652,71 @@ async fn export_then_import_copies_every_type_including_binary_keys_and_expiry()
         }
     }
 }
+
+/// Perfil hacia los Redis con TLS desechables: `HYRAX_REDIS_TLS_DIR` trae `ca.crt`, `client.crt` y `client.key`.
+fn tls_profile(port_var: &str, mode: SslMode, ca: Option<&str>, client: bool) -> ConnectionProfile {
+    let dir = var("HYRAX_REDIS_TLS_DIR");
+    let mut p: ConnectionProfile = serde_json::from_str(
+        r#"{"id":"r","name":"r","host":"localhost","port":1,"database":"","user":"","engine":"redis"}"#,
+    )
+    .unwrap();
+    p.port = var(port_var).parse().unwrap();
+    p.ssl_mode = mode;
+    p.ca_cert_path = ca.map(|f| format!("{dir}/{f}"));
+    if client {
+        p.redis.client_cert_path = Some(format!("{dir}/client.crt"));
+        p.redis.client_key_path = Some(format!("{dir}/client.key"));
+    }
+    p
+}
+
+#[tokio::test]
+#[ignore = "necesita los Redis con TLS desechables (HYRAX_REDIS_TLS_PORT, HYRAX_REDIS_MTLS_PORT, HYRAX_REDIS_TLS_DIR)"]
+async fn tls_is_verified_against_a_real_tls_server_and_refuses_what_it_should() {
+    let ok = |p: ConnectionProfile| async move { test(&p).await };
+    // Con la CA propia el certificado se verifica (localhost está en el SAN) y la conexión funciona.
+    let v = ok(tls_profile("HYRAX_REDIS_TLS_PORT", SslMode::Verify, Some("ca.crt"), false)).await.unwrap();
+    assert!(v.starts_with("Redis 7"), "{v}");
+    // Sin la CA, las entidades de confianza del sistema no reconocen el certificado: se rechaza.
+    let mut p = tls_profile("HYRAX_REDIS_TLS_PORT", SslMode::Verify, None, false);
+    p.host = "127.0.0.1".to_string(); // una sola dirección: así el error que se ve es el del certificado, no el de otra dirección
+    let untrusted = ok(p).await.unwrap_err();
+    assert!(untrusted.contains("CA que lo firmó no es de confianza"), "{untrusted}");
+    // Una CA que no firmó el certificado también se rechaza.
+    let mut p = tls_profile("HYRAX_REDIS_TLS_PORT", SslMode::Verify, Some("client.crt"), false);
+    p.host = "127.0.0.1".to_string();
+    let wrong = ok(p).await.unwrap_err();
+    assert!(wrong.contains("CA que lo firmó no es de confianza"), "{wrong}");
+    // Un nombre que no está en el certificado se rechaza aunque la CA sea la buena (lo que protege de suplantaciones):
+    // el tercer servidor tiene un certificado válido solo para «localhost» y aquí se entra por 127.0.0.1.
+    let mut name_mismatch = tls_profile("HYRAX_REDIS_NAME_PORT", SslMode::Verify, Some("ca.crt"), false);
+    name_mismatch.host = "127.0.0.1".to_string();
+    let mismatch = ok(name_mismatch.clone()).await.unwrap_err();
+    assert!(mismatch.contains("nombre con el que te conectas"), "{mismatch}");
+    name_mismatch.host = "localhost".to_string();
+    assert!(ok(name_mismatch).await.is_ok(), "con el nombre del certificado sí conecta");
+    // «Cifrado sin verificar» conecta sin comprobar el certificado.
+    assert!(ok(tls_profile("HYRAX_REDIS_TLS_PORT", SslMode::Require, None, false)).await.is_ok());
+    // Sin cifrado contra un servidor que solo habla TLS falla con un mensaje de Redis, sin colgarse.
+    let plain = ok(tls_profile("HYRAX_REDIS_TLS_PORT", SslMode::Disable, None, false)).await.unwrap_err();
+    assert!(plain.contains("Redis"), "{plain}");
+}
+
+#[tokio::test]
+#[ignore = "necesita los Redis con TLS desechables (HYRAX_REDIS_TLS_PORT, HYRAX_REDIS_MTLS_PORT, HYRAX_REDIS_TLS_DIR)"]
+async fn mutual_tls_requires_the_client_certificate() {
+    let run = |p: ConnectionProfile| async move { test(&p).await };
+    // El servidor exige certificado de cliente: sin él se rechaza, con él funciona (verificando y sin verificar).
+    let without = run(tls_profile("HYRAX_REDIS_MTLS_PORT", SslMode::Verify, Some("ca.crt"), false)).await.unwrap_err();
+    assert!(without.contains("TLS mutuo"), "{without}");
+    let with = run(tls_profile("HYRAX_REDIS_MTLS_PORT", SslMode::Verify, Some("ca.crt"), true)).await.unwrap();
+    assert!(with.starts_with("Redis 7"), "{with}");
+    assert!(run(tls_profile("HYRAX_REDIS_MTLS_PORT", SslMode::Require, None, true)).await.is_ok());
+    // Un certificado de cliente de una CA ajena (el del propio servidor firmado por la misma CA no sirve de prueba):
+    // se usa el certificado del servidor como «cliente» con la clave equivocada y se rechaza antes de conectar.
+    let mut bad = tls_profile("HYRAX_REDIS_MTLS_PORT", SslMode::Verify, Some("ca.crt"), true);
+    bad.redis.client_key_path = bad.ca_cert_path.clone();
+    assert!(run(bad).await.is_err());
+    // Un servidor con TLS simple acepta también a un cliente que presenta certificado.
+    assert!(run(tls_profile("HYRAX_REDIS_TLS_PORT", SslMode::Verify, Some("ca.crt"), true)).await.is_ok());
+}

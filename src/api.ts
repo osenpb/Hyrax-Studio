@@ -48,6 +48,9 @@ export interface SqliteSettings {
 }
 
 export interface RedisSettings {
+  /** TLS mutuo: certificado y clave del cliente (rutas de archivos PEM). */
+  clientCertPath?: string | null;
+  clientKeyPath?: string | null;
   /** Base numerada que se abre al conectar. */
   db: number;
 }

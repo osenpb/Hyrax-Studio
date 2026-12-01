@@ -425,7 +425,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
               type="number"
               min={0}
               value={p.redis.db}
-              onChange={(e) => setP((prev) => ({ ...prev, redis: { db: Number(e.target.value) } }))}
+              onChange={(e) => setP((prev) => ({ ...prev, redis: { ...prev.redis, db: Number(e.target.value) } }))}
             />
           </label>
         ) : (
@@ -474,6 +474,25 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
             <span>
               {t("Con un túnel SSH no se puede verificar el certificado TLS de Redis: el túnel ya cifra y autentica el trayecto. Elige «Desactivado» o «Cifrado sin verificar».")}
             </span>
+          </div>
+        )}
+        {p.engine === "redis" && p.sslMode !== "disable" && (
+          <div className="row">
+            <label className="grow">
+              {t("Certificado del cliente (PEM, para TLS mutuo)")}
+              <input
+                value={p.redis.clientCertPath ?? ""}
+                placeholder={t("Vacío = el servidor no pide identificar al cliente")}
+                onChange={(e) => setP((prev) => ({ ...prev, redis: { ...prev.redis, clientCertPath: e.target.value.trim() === "" ? null : e.target.value } }))}
+              />
+            </label>
+            <label className="grow">
+              {t("Clave del cliente (PEM)")}
+              <input
+                value={p.redis.clientKeyPath ?? ""}
+                onChange={(e) => setP((prev) => ({ ...prev, redis: { ...prev.redis, clientKeyPath: e.target.value.trim() === "" ? null : e.target.value } }))}
+              />
+            </label>
           </div>
         )}
         {p.sslMode === "verify" && (
