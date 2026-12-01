@@ -76,7 +76,7 @@ fn load_hop_secret(hop: &mut SshSettings, key: &str) -> Result<(), String> {
 }
 
 /// Completa con lo guardado en el almacén del sistema lo que la interfaz dejó vacío.
-fn load_secrets(profile: &mut ConnectionProfile) -> Result<(), String> {
+pub(crate) fn load_secrets(profile: &mut ConnectionProfile) -> Result<(), String> {
     if profile.password.is_empty() {
         profile.password = secrets::get(&profile.id)?.unwrap_or_default();
     }

@@ -117,6 +117,24 @@ fn first_word(statement: &str) -> String {
         .to_lowercase()
 }
 
+/// Cuántas sentencias hay (ignorando comentarios, cadenas y bloques `$$`).
+pub fn statement_count(sql: &str) -> usize {
+    statements(sql).len()
+}
+
+/// La primera palabra de la primera sentencia, en minúsculas.
+pub fn first_keyword(sql: &str) -> String {
+    statements(sql).first().map(|s| first_word(s)).unwrap_or_default()
+}
+
+/// La primera de `names` que aparece como palabra suelta en el código (no en cadenas ni comentarios), o `None`.
+pub fn mentions_any(sql: &str, names: &[&str]) -> Option<String> {
+    let code = code_only(sql).to_lowercase();
+    code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .find_map(|w| names.iter().find(|n| **n == w).map(|n| n.to_string()))
+}
+
 pub fn transaction_control(sql: &str) -> Option<String> {
     const CONTROL: [&str; 8] = ["begin", "start", "commit", "end", "rollback", "abort", "savepoint", "release"];
     for statement in statements(sql) {

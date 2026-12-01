@@ -14,7 +14,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{watch, Semaphore};
 
 use super::audit::{Audit, Entry};
+use super::backends::Backends;
 use super::grants::{allow, Grants};
+use super::tools::{self, Done};
 
 pub const MAX_LINE: usize = 64 * 1024;
 pub const MAX_ANSWER: usize = 256 * 1024;
@@ -29,12 +31,13 @@ pub const AUDIT_FILE: &str = "mcp-audit.log";
 pub struct Context {
     pub grants: Grants,
     pub audit: Audit,
+    pub backends: Backends,
     global: Mutex<VecDeque<Instant>>,
 }
 
 impl Context {
     pub fn new(dir: &Path) -> Context {
-        Context { grants: Grants::default(), audit: Audit::new(dir.join(AUDIT_FILE)), global: Mutex::new(VecDeque::new()) }
+        Context { grants: Grants::default(), audit: Audit::new(dir.join(AUDIT_FILE)), backends: Backends::new(dir.to_path_buf()), global: Mutex::new(VecDeque::new()) }
     }
 }
 
@@ -47,7 +50,6 @@ struct Request {
     #[serde(default)]
     tool: String,
     #[serde(default)]
-    #[allow(dead_code)]
     args: Value,
 }
 
@@ -58,23 +60,16 @@ fn reply(id: &Value, result: Result<Value, String>) -> String {
     }
 }
 
-/// Una herramienta ya resuelta: la conexión (alias) y el texto de la consulta para la auditoría, y el resultado.
-struct Done {
-    connection: String,
-    query: Option<String>,
-    result: Result<(Value, Option<u64>), String>,
-}
-
-async fn dispatch(ctx: &Context, tool: &str, _args: &Value) -> Done {
-    let plain = |result| Done { connection: "-".to_string(), query: None, result };
+async fn dispatch(ctx: &Context, tool: &str, args: &Value) -> Done {
     match tool {
-        "ping" => plain(Ok((json!({ "pong": true }), None))),
+        "ping" => Done::plain(Ok((json!({ "pong": true }), None))),
         "list_connections" => {
             let visible = ctx.grants.visible_at(Instant::now());
             let rows = visible.len() as u64;
-            plain(serde_json::to_value(visible).map(|v| (v, Some(rows))).map_err(|e| e.to_string()))
+            Done::plain(serde_json::to_value(visible).map(|v| (v, Some(rows))).map_err(|e| e.to_string()))
         }
-        _ => plain(Err("Herramienta desconocida.".to_string())),
+        t if tools::is_tool(t) => tools::run(ctx, t, args).await,
+        _ => Done::plain(Err("Herramienta desconocida.".to_string())),
     }
 }
 
@@ -218,6 +213,9 @@ impl Gateway {
                             this.stop();
                             break;
                         }
+                        // Los accesos que caducaron cierran sus conexiones aunque otros sigan activos.
+                        let active = this.ctx.grants.list().into_iter().map(|g| g.id).collect();
+                        this.ctx.backends.retain(&active);
                     }
                     _ = watch_stop.changed() => break,
                 }
@@ -231,11 +229,13 @@ impl Gateway {
             let _ = running.stop.send(true);
         }
         let _ = std::fs::remove_file(self.dir.join(CHANNEL_FILE));
+        self.ctx.backends.clear();
     }
 
     /// Revoca un acceso y cierra el canal si ya no queda ninguno.
     pub fn revoke(&self, id: &str) -> bool {
         let had = self.ctx.grants.revoke(id);
+        self.ctx.backends.forget(id);
         if self.ctx.grants.is_empty() {
             self.stop();
         }

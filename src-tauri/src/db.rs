@@ -558,6 +558,61 @@ pub async fn run_sql_dry(
     })
 }
 
+/// Funciones que no escriben datos pero que una IA no tiene por qué llamar: cambian ajustes, cierran sesiones, leen
+/// archivos del servidor o abren otras conexiones.
+const AI_DENIED_FUNCTIONS: [&str; 22] = [
+    "set_config",
+    "pg_terminate_backend",
+    "pg_cancel_backend",
+    "pg_reload_conf",
+    "pg_rotate_logfile",
+    "pg_read_file",
+    "pg_read_binary_file",
+    "pg_ls_dir",
+    "pg_ls_logdir",
+    "pg_ls_waldir",
+    "pg_stat_file",
+    "lo_import",
+    "lo_export",
+    "lo_unlink",
+    "dblink",
+    "dblink_exec",
+    "dblink_connect",
+    "pg_stat_reset",
+    "pg_switch_wal",
+    "pg_create_restore_point",
+    "pg_promote",
+    "pg_wal_replay_pause",
+];
+
+/// Lo que se le permite ejecutar a una IA: una sola sentencia de lectura. Segunda capa: la primera es la transacción
+/// `READ ONLY` y, detrás de todo, los permisos del usuario de la base.
+pub fn check_ai_sql(sql: &str) -> Result<(), String> {
+    match crate::sqlscan::statement_count(sql) {
+        0 => return Err("La consulta está vacía.".to_string()),
+        1 => {}
+        _ => return Err("Solo se admite una sentencia por consulta.".to_string()),
+    }
+    if !matches!(crate::sqlscan::first_keyword(sql).as_str(), "select" | "with" | "values" | "table" | "show" | "explain") {
+        return Err("Solo se admiten consultas de lectura (SELECT, WITH, VALUES, TABLE, SHOW o EXPLAIN).".to_string());
+    }
+    if let Some(name) = crate::sqlscan::mentions_any(sql, &AI_DENIED_FUNCTIONS) {
+        return Err(format!("La función {name} no está permitida en las consultas de la IA."));
+    }
+    Ok(())
+}
+
+/// Ejecuta una consulta de la IA dentro de una transacción de solo lectura que siempre se revierte.
+pub async fn run_ai_query(session: &Session, sql: &str, limit: usize, timeout_ms: u64) -> Result<Vec<ResultSet>, String> {
+    check_ai_sql(sql)?;
+    session.client.batch_execute("BEGIN READ ONLY").await.map_err(err)?;
+    let outcome = run_simple(session, sql, limit, timeout_ms).await;
+    if session.client.batch_execute("ROLLBACK").await.is_err() {
+        let _ = session.client.batch_execute("ROLLBACK").await;
+    }
+    outcome
+}
+
 async fn estimated_rows(client: &Client, schema: &str, table: &str) -> Result<Option<i64>, String> {
     let rows = client
         .query(
@@ -658,6 +713,24 @@ mod tests {
     fn quotes_identifiers_with_embedded_quotes() {
         assert_eq!(quote_ident("a\"b"), "\"a\"\"b\"");
         assert_eq!(quote_ident("plain"), "\"plain\"");
+    }
+
+    #[test]
+    fn ai_sql_allows_one_read_and_nothing_else() {
+        for sql in ["SELECT 1", "  select * from t where a = 'x; DELETE'", "WITH a AS (SELECT 1) SELECT * FROM a;", "VALUES (1)", "TABLE t", "SHOW all", "EXPLAIN SELECT 1", "-- hola
+SELECT 2"] {
+            assert!(check_ai_sql(sql).is_ok(), "{sql}");
+        }
+        for sql in [
+            "", "   ", "-- solo un comentario", "SELECT 1; SELECT 2", "SELECT 1; DROP TABLE t",
+            "DELETE FROM t", "DROP TABLE t", "TRUNCATE t", "INSERT INTO t VALUES (1)", "UPDATE t SET a = 1", "CREATE TABLE t (a int)",
+            "COMMIT", "BEGIN", "SET x = 1", "RESET ALL", "COPY t TO PROGRAM 'x'", "CALL p()", "DO $$ BEGIN END $$", "GRANT ALL ON t TO u", "VACUUM",
+            "SELECT set_config('a','b',false)", "SELECT PG_TERMINATE_BACKEND(1)", "select pg_read_file('x')", "SELECT lo_import('/x')", "SELECT dblink('a','b')",
+        ] {
+            assert!(check_ai_sql(sql).is_err(), "{sql}");
+        }
+        // Las funciones prohibidas dentro de una cadena o un comentario no cuentan.
+        assert!(check_ai_sql("SELECT 'set_config' -- pg_terminate_backend").is_ok());
     }
 
     #[test]

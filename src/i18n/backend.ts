@@ -508,6 +508,25 @@ const RULES: [string, string][] = [
   ["No se pudo crear el token: {}", "Could not create the token: {1}"],
   ["No se pudo abrir el canal local: {}", "Could not open the local channel: {1}"],
   ["No se pudo escribir el archivo del canal: {}", "Could not write the channel file: {1}"],
+  ["La consulta está vacía.", "The query is empty."],
+  ["Solo se admite una sentencia por consulta.", "Only one statement per query is allowed."],
+  [
+    "Solo se admiten consultas de lectura (SELECT, WITH, VALUES, TABLE, SHOW o EXPLAIN).",
+    "Only read queries are allowed (SELECT, WITH, VALUES, TABLE, SHOW or EXPLAIN).",
+  ],
+  ["La función {} no está permitida en las consultas de la IA.", "The function {1} is not allowed in AI queries."],
+  ["No se pudo abrir la conexión de la IA con esa base de datos.", "Could not open the AI connection to that database."],
+  ["Falta el argumento «{}».", "The argument \"{1}\" is missing."],
+  ["Esa herramienta no es para el motor de esa conexión.", "That tool is not for the engine of that connection."],
+  [
+    "La consulta menciona «{}», que parece un dato sensible: la IA no puede consultarlo.",
+    "The query mentions \"{1}\", which looks like sensitive data: the AI cannot query it.",
+  ],
+  [
+    "EXPLAIN ANALYZE ejecuta la consulta: no está permitido. Usa explain sin ANALYZE.",
+    "EXPLAIN ANALYZE runs the query: it is not allowed. Use explain without ANALYZE.",
+  ],
+  ["Herramienta desconocida.", "Unknown tool."],
   [
     "El alias debe tener entre 1 y {} caracteres y ningún carácter de control.",
     "The alias must be 1 to {1} characters long with no control characters.",
