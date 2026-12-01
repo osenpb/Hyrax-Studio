@@ -70,7 +70,8 @@ Design and the nine steps are in [MULTI-ENGINE.md](MULTI-ENGINE.md).
 - ✅ **Step 2 (2026-11-29):** one session map (`sessions.rs`) instead of one per engine; no change in commands or keys.
 - ✅ **Step 3 (2026-11-29):** the relational contract (`relational.rs`, `postgres.rs`) covers every session command of PostgreSQL: catalog, data, SQL, export, editing, import, comparisons, ER, review, structure and DDL, cancel and read-only mode; operations are a capability trait. Creating and dropping databases still work from the saved profile.
 - ✅ Step 4: SQLite (bundled engine, file connections, real read-only through `PRAGMA query_only`, cancel and time limit, row editing, import and export). The tools that read `pg_catalog` are hidden for it.
-- ⬜ Steps 5 to 9: the document contract, Redis, MySQL/MariaDB, SQL Server and cloud connection methods.
+- 🟡 Step 6: Redis. Backend and interface are in place (see `docs/MULTI-ENGINE.md` for what is missing).
+- ⬜ Steps 5, 7, 8 and 9: the document contract, MySQL/MariaDB, SQL Server and cloud connection methods.
 
 ## Interface language
 

@@ -6,7 +6,7 @@
 
 <p align="center">
   A lightweight desktop database client, built so you don't break production.<br />
-  PostgreSQL today, and MongoDB read-only exploration.<br />
+  PostgreSQL, SQLite, Redis, and MongoDB read-only exploration.<br />
   Rust + Tauri 2 on the backend, React + TypeScript on the front end.
 </p>
 
@@ -146,3 +146,5 @@ Hyrax Studio is a personal project under active development. Bug reports are wel
 ## License
 
 [MIT](LICENSE).
+
+The logos of the database engines shown on the start screen come from [Simple Icons](https://simpleicons.org) (CC0 1.0). They are trademarks of their respective owners and are used only to identify the compatible engines.
