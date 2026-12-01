@@ -19,6 +19,7 @@ import {
 import { type Capability, categoryOf, engineCan, loadEngineCatalog } from "./engines";
 import Sidebar from "./components/Sidebar";
 import ConnectionDialog from "./components/ConnectionDialog";
+import AiAccessDialog from "./components/AiAccessDialog";
 import TableTab from "./components/TableTab";
 import SqlTab from "./components/SqlTab";
 import DdlView from "./components/DdlView";
@@ -142,6 +143,7 @@ export default function App() {
   const [kvRefresh, setKvRefresh] = useState(0);
   const [openRequest, setOpenRequest] = useState<{ id: string; n: number } | null>(null);
   const [toDelete, setToDelete] = useState<ConnectionProfile | null>(null);
+  const [aiProfile, setAiProfile] = useState<ConnectionProfile | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1036,6 +1038,7 @@ export default function App() {
         onOpenCollection={openCollection}
         onOpenShell={openShell}
         onEdit={(profile) => setDialog({ profile })}
+        onAiAccess={setAiProfile}
         onDelete={setToDelete}
         onOpenSql={(connId, sql) => openSql(connId, sql)}
         onOpenOps={openOps}
@@ -1440,6 +1443,7 @@ export default function App() {
           onClose={() => setDialog(null)}
         />
       )}
+      {aiProfile && <AiAccessDialog profile={aiProfile} onClose={() => setAiProfile(null)} />}
       {toDelete && (
         <div className="modal-backdrop" onMouseDown={() => setToDelete(null)}>
           <div className="modal small" onMouseDown={(e) => e.stopPropagation()}>

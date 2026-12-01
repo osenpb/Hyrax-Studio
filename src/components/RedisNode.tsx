@@ -18,6 +18,7 @@ interface Props {
   onDisconnect: (profileId: string) => void;
   onReconnect: (profileId: string) => Promise<boolean>;
   onEdit: (profile: ConnectionProfile) => void;
+  onAiAccess?: (profile: ConnectionProfile) => void;
   onDelete: (profile: ConnectionProfile) => void;
   /** `hex` trae los bytes del nombre cuando no es UTF-8. */
   onOpenKey: (profileId: string, db: number, key: string, hex?: string | null) => void;
@@ -274,6 +275,7 @@ export default function RedisNode(props: Props) {
                 <ActionButton title={t("Desconectar")} icon="power" onClick={() => props.onDisconnect(id)} />
               </>
             )}
+            {props.onAiAccess && <ActionButton title={t("Acceso para IA")} icon="lock" onClick={() => props.onAiAccess?.(profile)} />}
             <ActionButton title={t("Editar")} icon="edit" onClick={() => props.onEdit(profile)} />
             <ActionButton title={t("Eliminar")} icon="trash" danger onClick={() => props.onDelete(profile)} />
           </>

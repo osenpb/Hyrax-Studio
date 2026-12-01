@@ -16,6 +16,7 @@ interface Props {
   /** Abre la sesión de nuevo con las credenciales guardadas; devuelve false si falló. */
   onReconnect: (profileId: string) => Promise<boolean>;
   onEdit: (profile: ConnectionProfile) => void;
+  onAiAccess?: (profile: ConnectionProfile) => void;
   onDelete: (profile: ConnectionProfile) => void;
   onOpenCollection: (profileId: string, database: string, collection: string, kind: MongoCollection["kind"]) => void;
   onOpenShell: (profileId: string, database?: string) => void;
@@ -236,6 +237,7 @@ export default function MongoNode(props: Props) {
                 <ActionButton title={t("Desconectar")} icon="power" onClick={() => props.onDisconnect(id)} />
               </>
             )}
+            {props.onAiAccess && <ActionButton title={t("Acceso para IA")} icon="lock" onClick={() => props.onAiAccess?.(profile)} />}
             <ActionButton title={t("Editar")} icon="edit" onClick={() => props.onEdit(profile)} />
             <ActionButton title={t("Eliminar")} icon="trash" danger onClick={() => props.onDelete(profile)} />
           </>

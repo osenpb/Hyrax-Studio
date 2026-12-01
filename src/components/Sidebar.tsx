@@ -117,6 +117,8 @@ interface Props {
   onReconnect: (profileId: string) => Promise<boolean>;
   onNew: () => void;
   onEdit: (profile: ConnectionProfile) => void;
+  /** Abre el diálogo de acceso para IA de una conexión. */
+  onAiAccess?: (profile: ConnectionProfile) => void;
   onDelete: (profile: ConnectionProfile) => void;
   onOpenSql: (connId: string, sql?: string) => void;
   /** Abre el monitor de operaciones de una sesión de PostgreSQL. */
@@ -734,6 +736,7 @@ export default function Sidebar(props: Props) {
                 onDisconnect={props.onDisconnect}
                 onReconnect={props.onReconnect}
                 onEdit={props.onEdit}
+                onAiAccess={props.onAiAccess}
                 onDelete={props.onDelete}
                 onOpenCollection={props.onOpenCollection}
                 onOpenShell={props.onOpenShell}
@@ -751,6 +754,7 @@ export default function Sidebar(props: Props) {
                 onDisconnect={props.onDisconnect}
                 onReconnect={props.onReconnect}
                 onEdit={props.onEdit}
+                onAiAccess={props.onAiAccess}
                 onDelete={props.onDelete}
                 onOpenKey={props.onOpenKey}
                 onOpenConsole={props.onOpenKvConsole}
@@ -838,6 +842,7 @@ export default function Sidebar(props: Props) {
                         <ActionButton title={t("Desconectar")} icon="power" onClick={() => props.onDisconnect(id)} />
                       </>
                     )}
+                    {props.onAiAccess && <ActionButton title={t("Acceso para IA")} icon="lock" onClick={() => props.onAiAccess?.(profile)} />}
                     <ActionButton title={t("Editar")} icon="edit" onClick={() => props.onEdit(profile)} />
                     <ActionButton title={t("Eliminar")} icon="trash" danger onClick={() => props.onDelete(profile)} />
                   </>

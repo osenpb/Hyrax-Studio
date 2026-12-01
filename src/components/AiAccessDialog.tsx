@@ -1,0 +1,182 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, errorText, type AiAuditEntry, type AiGrant, type AiLevel, type ConnectionProfile } from "../api";
+import { formatDuration } from "../kv";
+import { t } from "../i18n";
+import Icon from "./Icon";
+import KvTable from "./KvTable";
+
+interface Props {
+  profile: ConnectionProfile;
+  onClose: () => void;
+}
+
+const DURATIONS: { minutes: number; label: string }[] = [
+  { minutes: 30, label: "30 minutos" },
+  { minutes: 60, label: "1 hora" },
+  { minutes: 240, label: "4 horas" },
+];
+
+const OUTCOME: Record<AiAuditEntry["outcome"], string> = { ok: "Correcta", denied: "Rechazada", error: "Error" };
+
+/** Da, ve y revoca el acceso de una IA a una conexión. Todo lo decide Hyrax; la IA nunca recibe credenciales. */
+export default function AiAccessDialog({ profile, onClose }: Props) {
+  const [grant, setGrant] = useState<AiGrant | null>(null);
+  const [audit, setAudit] = useState<AiAuditEntry[]>([]);
+  const [level, setLevel] = useState<AiLevel>("data");
+  const [minutes, setMinutes] = useState(60);
+  const [alias, setAlias] = useState(profile.name);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const all = await api.mcpStatus();
+      setGrant(all.find((g) => g.id === profile.id) ?? null);
+      setAudit(await api.mcpAudit(20));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [profile.id]);
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 5000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+      await refresh();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const give = () => run(async () => void (await api.mcpGrant(profile.id, level, minutes, alias.trim() || null, profile.production ? typed : null)));
+  const revoke = () => run(async () => void (await api.mcpRevoke(profile.id)));
+  const canGive = !busy && alias.trim() !== "" && (!profile.production || typed === profile.name);
+
+  return (
+    <div className="modal-backdrop" onMouseDown={() => !busy && onClose()}>
+      <form
+        className="modal drop-dialog"
+        role="dialog"
+        aria-label={t("Acceso para IA")}
+        onMouseDown={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!grant && canGive) void give();
+        }}
+      >
+        <h2>
+          {t("Acceso para IA")} <code>{profile.name}</code>
+        </h2>
+        <p className="muted">
+          {t("La IA podrá consultar esta conexión solo en lectura, sin ver credenciales ni su configuración. El acceso se cierra solo al caducar o al cerrar Hyrax.")}
+        </p>
+
+        {!grant && (
+          <>
+            <div className={"alert " + (profile.production ? "alert-error" : "alert-warn")}>
+              <Icon name="alert" size={15} />
+              <span>
+                {profile.production
+                  ? t("Es una conexión de producción. Lo que la IA consulte pasa por el proveedor del modelo: usa un usuario de la base con permisos de solo lectura.")
+                  : t("Lo que la IA consulte pasa por el proveedor del modelo.")}
+              </span>
+            </div>
+            <label>
+              <span>{t("Nivel")}</span>
+              <select aria-label={t("Nivel de acceso")} value={level} onChange={(e) => setLevel(e.target.value as AiLevel)}>
+                <option value="structure">{t("Solo estructura (tablas y columnas)")}</option>
+                <option value="data">{t("Estructura y lectura de datos")}</option>
+              </select>
+            </label>
+            <label>
+              <span>{t("Duración")}</span>
+              <select aria-label={t("Duración del acceso")} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+                {DURATIONS.map((d) => (
+                  <option key={d.minutes} value={d.minutes}>
+                    {t(d.label)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>{t("Alias que verá la IA")}</span>
+              <input aria-label={t("Alias para la IA")} value={alias} autoComplete="off" spellCheck={false} onChange={(e) => setAlias(e.target.value)} />
+            </label>
+            {profile.production && (
+              <label>
+                <span>
+                  {t("Escribe")} <strong>{profile.name}</strong> {t("para confirmar")}
+                </span>
+                <input
+                  aria-label={t("Escribe el nombre de la conexión para confirmar")}
+                  value={typed}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => setTyped(e.target.value)}
+                />
+              </label>
+            )}
+          </>
+        )}
+
+        {grant && (
+          <div className="alert alert-warn">
+            <Icon name="unlock" size={15} />
+            <span>
+              {t("Acceso activo")}: <strong>{grant.alias}</strong> · {grant.level === "data" ? t("Estructura y lectura de datos") : t("Solo estructura (tablas y columnas)")} ·{" "}
+              {t("Le quedan {time}", { time: formatDuration(grant.secondsLeft * 1000) })}
+            </span>
+          </div>
+        )}
+
+        {error && (
+          <div className="alert alert-error" role="alert">
+            <Icon name="alert" size={15} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {audit.length > 0 ? (
+          <div>
+            <div className="muted drop-label">{t("Últimas peticiones")}</div>
+            <KvTable
+              head={[t("Hora"), t("Conexión"), t("Herramienta"), t("Consulta"), t("Resultado"), t("Filas")]}
+              rows={audit.map((a, i) => ({
+                key: String(i),
+                cells: [new Date(a.tsMs).toLocaleTimeString(), a.connection, a.tool, a.query ?? "—", t(OUTCOME[a.outcome]), a.rows === null ? "—" : String(a.rows)],
+              }))}
+            />
+          </div>
+        ) : (
+          <div className="muted">{t("Sin peticiones todavía.")}</div>
+        )}
+
+        <div className="modal-actions">
+          <span className="spacer" />
+          <button type="button" onClick={onClose}>
+            {t("Cerrar")}
+          </button>
+          {grant ? (
+            <button type="button" className="danger" disabled={busy} onClick={() => void revoke()}>
+              {t("Revocar acceso")}
+            </button>
+          ) : (
+            <button type="submit" className="primary" disabled={!canGive}>
+              {t("Dar acceso")}
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}

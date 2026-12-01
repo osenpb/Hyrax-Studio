@@ -14,7 +14,7 @@ MCP client ──stdio──> hyrax-mcp (no secrets) ──loopback + token─�
 
 - **`hyrax-mcp`** (M2): a small executable that speaks MCP over stdio. It never reads `profiles.json` or the credential store. It only forwards requests to Hyrax and returns the answer.
 - **Hyrax app**: opens the connections, holds the secrets, applies every rule. If the app is closed the MCP does not answer.
-- **Channel**: newline-delimited JSON over a TCP socket bound to `127.0.0.1` on a random port. A fresh 256-bit token is created every time the app starts and written, with the port, to `mcp-channel.json` in the app config directory (a per-user folder). Every request carries the token; the app compares it in constant time and closes the socket on a mismatch. The file is deleted when the app exits normally. Why not a named pipe: loopback plus a token is the same on every platform and the token file is as protected as `profiles.json`.
+- **Channel**: newline-delimited JSON over a TCP socket bound to `127.0.0.1` on a random port. The socket only exists while at least one grant is active: it opens with the first grant and closes when the last one is revoked or expires. Each time it opens it gets a fresh 256-bit token, written with the port to `mcp-channel.json` in the app config directory (a per-user folder). Every request carries the token; the app compares it in constant time and closes the socket on a mismatch. The file is deleted when the socket closes, and a stale one is removed at startup. Why not a named pipe: loopback plus a token is the same on every platform and the token file is as protected as `profiles.json`.
 
 ## Grants
 

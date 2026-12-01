@@ -132,6 +132,27 @@ export interface CompletionTable {
 
 export type RelationKind = "table" | "view" | "matview" | "foreign";
 
+export type AiLevel = "structure" | "data";
+
+/** Un acceso activo para IA (el id es el de la conexión guardada). */
+export interface AiGrant {
+  id: string;
+  alias: string;
+  engine: Engine;
+  production: boolean;
+  level: AiLevel;
+  secondsLeft: number;
+}
+
+export interface AiAuditEntry {
+  tsMs: number;
+  connection: string;
+  tool: string;
+  query: string | null;
+  outcome: "ok" | "denied" | "error";
+  rows: number | null;
+}
+
 export interface RelationInfo {
   name: string;
   kind: RelationKind;
@@ -866,6 +887,11 @@ export const api = {
   ) => invoke<string>("mongo_update_many", { id, database, collection, filter, update, expected, confirm, confirmAll }),
   mongoDropCollection: (id: string, database: string, collection: string, confirm: string, confirmDatabase: string) =>
     invoke<string>("mongo_drop_collection", { id, database, collection, confirm, confirmDatabase }),
+  mcpGrant: (id: string, level: AiLevel, minutes: number, alias: string | null, confirm: string | null) =>
+    invoke<AiGrant>("mcp_grant", { id, level, minutes, alias, confirm }),
+  mcpRevoke: (id: string) => invoke<boolean>("mcp_revoke", { id }),
+  mcpStatus: () => invoke<AiGrant[]>("mcp_status"),
+  mcpAudit: (limit: number) => invoke<AiAuditEntry[]>("mcp_audit", { limit }),
   mongoDropDatabase: (id: string, database: string, confirm: string) => invoke<string>("mongo_drop_database", { id, database, confirm }),
   mongoCreateIndex: (id: string, database: string, collection: string, spec: MongoIndexSpec, confirm: string) =>
     invoke<string>("mongo_create_index", { id, database, collection, spec, confirm }),

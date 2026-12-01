@@ -21,6 +21,7 @@ let withMongoProfile = false;
 let withSqliteProfile = false;
 let withRedisProfile = false;
 let redisProduction = false;
+let aiGrants: { id: string; alias: string; level: string; production: boolean; engine: string; secondsLeft: number }[] = [];
 let productionMongo = false;
 let extraTable = false;
 let mongoConnectError = "";
@@ -176,6 +177,21 @@ vi.mock("@tauri-apps/api/core", () => ({
       }
       case "kv_geo_positions":
         return [{ lon: -3.7038, lat: 40.4168 }, null];
+      case "mcp_status":
+        return aiGrants;
+      case "mcp_audit":
+        return aiGrants.length
+          ? [{ tsMs: 1700000000000, connection: aiGrants[0].alias, tool: "run_query", query: "SELECT 1", outcome: "ok", rows: 1 }]
+          : [];
+      case "mcp_grant": {
+        const a = args as { id: string; level: string; minutes: number; alias: string | null };
+        const grant = { id: a.id, alias: a.alias ?? "dev_erp", level: a.level, production: productionProfile, engine: "postgres", secondsLeft: a.minutes * 60 };
+        aiGrants = [grant];
+        return grant;
+      }
+      case "mcp_revoke":
+        aiGrants = [];
+        return true;
       case "kv_search_indexes":
         return [{ name: "idx", docs: 12, on: "HASH", prefixes: ["doc:"], attributes: ["title (TEXT)", "price (NUMERIC)"] }];
       case "kv_search":
@@ -510,6 +526,7 @@ beforeEach(() => {
   withSqliteProfile = false;
   withRedisProfile = false;
   redisProduction = false;
+  aiGrants = [];
   productionMongo = false;
   extraTable = false;
   mongoConnectError = "";
@@ -1952,6 +1969,42 @@ describe("menú contextual y eliminar", () => {
 
     expect(await within(dialog()).findByText(/other objects depend on it/)).toBeTruthy();
     expect(dropButton().disabled).toBe(false);
+  });
+
+  it("dar acceso a la IA pide nivel, duración y alias, y se puede revocar", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(inSidebar().getAllByTitle("Acceso para IA")[0]);
+    const dlg = await screen.findByRole("dialog", { name: "Acceso para IA" });
+    expect(within(dlg).getByText(/pasa por el proveedor del modelo/)).toBeTruthy();
+    await user.selectOptions(within(dlg).getByLabelText("Nivel de acceso"), "structure");
+    await user.selectOptions(within(dlg).getByLabelText("Duración del acceso"), "30");
+    await user.clear(within(dlg).getByLabelText("Alias para la IA"));
+    await user.type(within(dlg).getByLabelText("Alias para la IA"), "erp");
+    await user.click(within(dlg).getByRole("button", { name: "Dar acceso" }));
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "mcp_grant").pop()?.args).toEqual({ id: "p1", level: "structure", minutes: 30, alias: "erp", confirm: null }));
+    expect(await within(dlg).findByText(/Acceso activo/)).toBeTruthy();
+    expect(within(dlg).getByText("SELECT 1")).toBeTruthy();
+    await user.click(within(dlg).getByRole("button", { name: "Revocar acceso" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "mcp_revoke")).toBe(true));
+    expect(await within(dlg).findByRole("button", { name: "Dar acceso" })).toBeTruthy();
+  });
+
+  it("en producción dar acceso a la IA exige escribir el nombre de la conexión", async () => {
+    productionProfile = true;
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(inSidebar().getAllByTitle("Acceso para IA")[0]);
+    const dlg = await screen.findByRole("dialog", { name: "Acceso para IA" });
+    expect(within(dlg).getByText(/Es una conexión de producción/)).toBeTruthy();
+    const give = within(dlg).getByRole("button", { name: "Dar acceso" }) as HTMLButtonElement;
+    expect(give.disabled).toBe(true);
+    await user.type(within(dlg).getByLabelText("Escribe el nombre de la conexión para confirmar"), "dev_erp");
+    expect(give.disabled).toBe(false);
+    await user.click(give);
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "mcp_grant").pop()?.args).toMatchObject({ id: "p1", level: "data", confirm: "dev_erp" }));
   });
 
   it("en producción no se ofrece eliminar tablas ni bases de datos", async () => {
