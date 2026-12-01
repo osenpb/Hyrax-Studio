@@ -1,0 +1,51 @@
+//! Comandos de la interfaz para el acceso de IA: dar, revocar y ver accesos, y ver la auditoría.
+
+use std::sync::Arc;
+
+use tauri::{AppHandle, Manager, State};
+
+use super::audit::Entry;
+use super::channel::Gateway;
+use super::grants::{GrantInfo, Level};
+use crate::profiles;
+
+#[tauri::command]
+pub async fn mcp_grant(
+    app: AppHandle,
+    gateway: State<'_, Arc<Gateway>>,
+    id: String,
+    level: Level,
+    minutes: u64,
+    alias: Option<String>,
+    confirm: Option<String>,
+) -> Result<GrantInfo, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let profile = profiles::find(&dir, &id)?;
+    let alias = alias.filter(|a| !a.trim().is_empty()).unwrap_or_else(|| profile.name.clone());
+    // En producción se escribe el nombre de la conexión, igual para todos los motores.
+    let info = gateway
+        .ctx
+        .grants
+        .grant(&id, &alias, profile.engine, profile.production, level, minutes, confirm.as_deref(), &profile.name)?;
+    let gateway: Arc<Gateway> = gateway.inner().clone();
+    if let Err(e) = gateway.ensure_started().await {
+        gateway.revoke(&id);
+        return Err(e);
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+pub fn mcp_revoke(gateway: State<'_, Arc<Gateway>>, id: String) -> bool {
+    gateway.revoke(&id)
+}
+
+#[tauri::command]
+pub fn mcp_status(gateway: State<'_, Arc<Gateway>>) -> Vec<GrantInfo> {
+    gateway.ctx.grants.list()
+}
+
+#[tauri::command]
+pub fn mcp_audit(gateway: State<'_, Arc<Gateway>>, limit: usize) -> Vec<Entry> {
+    gateway.ctx.audit.latest(limit.clamp(1, 500))
+}

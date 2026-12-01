@@ -495,6 +495,35 @@ const RULES: [string, string][] = [
   ],
   // --- eliminar ---
   ["Para eliminarlo hay que escribir su nombre exacto ({}).", "To drop it you must type its exact name ({1})."],
+  // --- acceso para IA (MCP) ---
+  ["No se pudo escribir la auditoría: {}", "Could not write the audit log: {1}"],
+  ["Petición no válida.", "Invalid request."],
+  ["Token no válido.", "Invalid token."],
+  ["Demasiadas peticiones por minuto. Espera un momento.", "Too many requests per minute. Wait a moment."],
+  [
+    "La respuesta supera el límite de tamaño. Pide menos filas o menos columnas.",
+    "The answer is over the size limit. Ask for fewer rows or fewer columns.",
+  ],
+  ["La petición es demasiado grande.", "The request is too large."],
+  ["No se pudo crear el token: {}", "Could not create the token: {1}"],
+  ["No se pudo abrir el canal local: {}", "Could not open the local channel: {1}"],
+  ["No se pudo escribir el archivo del canal: {}", "Could not write the channel file: {1}"],
+  [
+    "El alias debe tener entre 1 y {} caracteres y ningún carácter de control.",
+    "The alias must be 1 to {1} characters long with no control characters.",
+  ],
+  ["La duración del acceso debe ser de 30 minutos, 1 hora o 4 horas.", "The access must last 30 minutes, 1 hour or 4 hours."],
+  [
+    "Esta es una conexión de producción: para dar acceso a la IA hay que escribir el nombre de la conexión ({}).",
+    "This is a production connection: to give the AI access you must type the connection name ({1}).",
+  ],
+  ["Ya hay otra conexión con acceso que usa ese alias. Elige otro.", "Another connection with access already uses that alias. Pick another."],
+  ["Esa conexión no tiene acceso para la IA activo.", "That connection has no active AI access."],
+  ["Esa conexión solo permite ver la estructura, no los datos.", "That connection only allows viewing the structure, not the data."],
+  [
+    "Demasiadas consultas por minuto en esa conexión. Espera un momento.",
+    "Too many queries per minute on that connection. Wait a moment.",
+  ],
   [
     "Esta conexión está marcada como producción: el editor no ejecuta sentencias destructivas ({}). Hazlo desde una conexión que no sea de producción.",
     "This connection is marked as production: the editor does not run destructive statements ({1}). Do it from a connection that is not production.",

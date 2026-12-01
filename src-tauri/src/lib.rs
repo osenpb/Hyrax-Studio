@@ -10,6 +10,7 @@ mod export;
 mod files;
 mod import;
 mod kv;
+mod mcp;
 mod models;
 mod mongo;
 mod ops;
@@ -36,6 +37,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(sessions::Sessions::default())
         .manage(files::ApprovedPaths::default())
+        .setup(|app| {
+            use tauri::Manager;
+            let dir = app.path().app_config_dir()?;
+            app.manage(std::sync::Arc::new(mcp::channel::Gateway::new(dir)));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             engines::engine_catalog,
             commands::list_profiles,
@@ -145,6 +152,10 @@ pub fn run() {
             commands::mongo_export,
             commands::mongo_explain_find,
             commands::mongo_collection_stats,
+            mcp::commands::mcp_grant,
+            mcp::commands::mcp_revoke,
+            mcp::commands::mcp_status,
+            mcp::commands::mcp_audit,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Hyrax");
