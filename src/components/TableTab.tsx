@@ -27,6 +27,7 @@ import {
 } from "../editing";
 import { parseFilters } from "../filters";
 import { nextSorts } from "../localRows";
+import { quoteName } from "../copyFormats";
 import ResultGrid, { type GridEdit } from "./ResultGrid";
 import ExportMenu from "./ExportMenu";
 import ModeChip from "./ModeChip";
@@ -443,6 +444,7 @@ export default function TableTab({
                 onFilterChange={changeFilter}
                 edit={gridEdit}
                 columnTypes={columnTypes}
+                sqlTable={`${quoteName(schema)}.${quoteName(table)}`}
                 fkColumns={fkColumns}
                 onFollow={followForeignKey}
                 selectionActions={(selectedRows) => (

@@ -3,8 +3,11 @@ import type { InsertValue, ResultSet, SortKey } from "../api";
 import { copyText, toJsonRows, toTsv, tryParseJson } from "../clipboard";
 import Icon from "./Icon";
 import { columnKeys } from "../localRows";
+import { toInList, toInsert, toMarkdown } from "../copyFormats";
 import RowForm from "./RowForm";
 import { t } from "../i18n";
+
+type CopyFormat = "tsv" | "json" | "insert" | "markdown";
 
 export const ROW_HEIGHT = 25;
 const OVERSCAN = 15;
@@ -37,6 +40,8 @@ interface Props {
   edit?: GridEdit;
   /** Tipo de cada columna, para mostrar JSON y arreglos de forma adecuada en la vista de fila. */
   columnTypes?: Record<string, string>;
+  /** Tabla de la que salen las filas, ya entre comillas, para copiarlas como `INSERT`. */
+  sqlTable?: string;
   /** Columnas que forman parte de una clave foránea y permiten ir al registro relacionado. */
   fkColumns?: Set<string>;
   onFollow?: (rowIndex: number, column: string) => void;
@@ -220,6 +225,7 @@ export default function ResultGrid({
   selectionActions,
   edit,
   columnTypes,
+  sqlTable,
   fkColumns,
   onFollow,
 }: Props) {
@@ -321,10 +327,27 @@ export default function ResultGrid({
     timer.current = setTimeout(() => setCopied(null), 1500);
   };
 
-  const copyRows = async (format: "tsv" | "json") => {
+  const copy = async (text: string) => flash((await copyText(text)) ? t("Copiado") : t("No se pudo copiar"));
+
+  const copyRows = async (format: CopyFormat) => {
     const picked = selectedList.map((i) => result.rows[i]);
-    const text = format === "tsv" ? toTsv(result.columns, picked) : toJsonRows(result.columns, picked);
-    flash((await copyText(text)) ? t("Copiado") : t("No se pudo copiar"));
+    await copy(formatRows(format, result.columns, picked));
+  };
+
+  const formatRows = (format: CopyFormat, columns: string[], picked: (string | null)[][]) => {
+    if (format === "tsv") return toTsv(columns, picked);
+    if (format === "json") return toJsonRows(columns, picked);
+    if (format === "markdown") return toMarkdown(columns, picked);
+    return toInsert(columns, picked, sqlTable, columnTypes);
+  };
+
+  // La columna de la lista `IN`: la de la celda marcada o, si solo hay una, esa.
+  const inColumn = selected?.col ?? (result.columns.length === 1 ? 0 : null);
+  const copyInList = () => {
+    if (inColumn === null) return;
+    const text = toInList(selectedList.map((i) => result.rows[i][inColumn]), columnTypes?.[result.columns[inColumn]]);
+    if (text) void copy(text);
+    else flash(t("Solo hay valores NULL"));
   };
 
   const selectRow = (index: number, e: React.MouseEvent) => {
@@ -398,6 +421,24 @@ export default function ResultGrid({
           </button>
           <button className="small" onClick={() => void copyRows("json")}>
             <Icon name="copy" size={12} /> {t("Copiar JSON")}
+          </button>
+          <button className="small" onClick={() => void copyRows("insert")} title={t("Copiar como sentencia INSERT")}>
+            INSERT
+          </button>
+          <button className="small" onClick={() => void copyRows("markdown")} title={t("Copiar como tabla Markdown")}>
+            Markdown
+          </button>
+          <button
+            className="small"
+            onClick={copyInList}
+            disabled={inColumn === null}
+            title={
+              inColumn === null
+                ? t("Haz clic en una celda para elegir la columna")
+                : t("Copiar los valores de {name} para IN (…)", { name: result.columns[inColumn] })
+            }
+          >
+            IN (…)
           </button>
           {selectedList.length === 1 && (
             <button

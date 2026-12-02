@@ -1462,4 +1462,9 @@ Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" emp
   "{shown} de {total} filas cargadas": "{shown} of {total} loaded rows",
   "El resultado está recortado: las filas no cargadas quedan fuera.": "The result is truncated: rows that were not loaded are left out.",
   "Quitar orden y filtros": "Clear sorting and filters",
+  "Solo hay valores NULL": "There are only NULL values",
+  "Copiar como sentencia INSERT": "Copy as an INSERT statement",
+  "Copiar como tabla Markdown": "Copy as a Markdown table",
+  "Haz clic en una celda para elegir la columna": "Click a cell to choose the column",
+  "Copiar los valores de {name} para IN (…)": "Copy the values of {name} for IN (…)",
 };
