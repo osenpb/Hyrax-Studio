@@ -130,6 +130,25 @@ New residual risk: the content of an imported CSV/JSON is inserted as is; if it 
 - **Editing through views.** Only auto-updatable views over a single base table that show the whole primary key are editable; the change is plain `UPDATE`/`INSERT`/`DELETE` on the view with the same parameterization, typed casts and per-row concurrency check as tables, so PostgreSQL decides what is allowed (computed columns are refused).
 - **Dependency audit** (`cargo audit`, 2026-11-28): 8 notices, none in the new dependencies (`base64` was already in the tree; the MongoDB driver adds none). Five come from `russh` (RUSTSEC-2026-0492 to -0495, in the SSH client) and `crypto-bigint`, `rsa` (as before); `cookie` (RUSTSEC-2026-0594) and `url` (RUSTSEC-2026-0592, nested `blob:` URLs) come through Tauri. The `russh` ones need the SSH tunnel with a hostile server to matter; the tunnel pins the server host key, so an attacker would need to be that server. They will be fixed by updating `russh` and Tauri when patched versions are available (stage 14 review).
 
+## Update (2026-12-02): application audit
+
+Scope: a code review centred on the AI access (MCP), the surface added since the last review, data crossing into the webview, the write gates of the backend commands and the dependencies. Method: code reading, unit tests, `cargo audit`, `npm audit` and the SSH tunnel tests against a temporary loopback `sshd`. **It is not the full audit of stage 15**: there was no fuzzing, no hostile servers, and the fixes to the AI checks were not run against a real PostgreSQL or MongoDB server.
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| A-01 | High | The list of functions refused to the AI ignored quoted identifiers: `"set_config"(…)`, `"pg_read_file"(…)` or `"dblink"(…)` passed. With the `dblink` extension installed and a user allowed to use it, that opens another connection that is not read-only | **Fixed.** Quoted names are read too, and identifiers with Unicode escapes (`U&"…"`) are refused |
+| A-02 | High | The list was short: `dblink_send_query` and other variants, advisory locks (they outlive the rolled back transaction), replication slot functions, large object writes, and functions that run SQL given as text (`query_to_xml`, `ts_stat`, `crosstab`), which skip every other check | **Fixed.** Whole families are refused by prefix, plus the individual functions |
+| A-03 | High | A query that named a secret column in quotes (`SELECT "password" AS x`) was neither refused nor masked. In MongoDB the same happened with JSON escapes in a field name | **Fixed.** Quoted names and decoded JSON strings are checked. `$objectToArray`, which turns field names into values, is refused |
+| A-04 | Medium | The AI uses one connection per database and two simultaneous requests could mix their transactions, so a query could run outside its `BEGIN READ ONLY` (the session default stayed read-only) | **Fixed.** One query at a time on that connection |
+| A-05 | High | `cargo audit`: 9 vulnerabilities (`russh`, `url`, `cookie`, `crypto-bigint`, `rsa`, `curve25519-dalek`) | **Fixed.** `russh` 0.65, `url` 2.5.9 and updated lock file: 0 vulnerabilities. 7 warnings remain (unmaintained or yanked crates, and `glib`, only compiled on Linux). Server certificates are refused: only a pinned host key is trusted |
+| A-06 | Medium | Masking goes by name: a whole row selected as one value (`SELECT u::text FROM users u`), columns renamed in the `FROM` clause, or a database error message that quotes a value can show a secret to the AI | **Open (limit of the design).** The protection is a database user without access to those columns |
+| A-07 | Medium | The refused functions are a list: user defined or extension functions with side effects are not recognised | **Open (limit of the design).** Same remedy: a read-only database user |
+| A-08 | Low | "Test" and the permission check use the saved password with the host typed in the form, so after changing the host the password goes to the new one | **Open.** Possible change: ask for the password again when the server changes |
+| A-09 | Low | CSV export writes cells as they are; a spreadsheet may read one that starts with `=`, `+`, `-` or `@` as a formula | **Open.** Changing it would alter the exported data |
+| A-10 | Low | The file with the token of the local MCP channel relies on the permissions of the user folder | **Open.** Enough on Windows; on other systems it should be created readable only by its owner |
+
+Also checked: no `innerHTML`, `dangerouslySetInnerHTML` or `eval` in the interface; the window keeps only the "save file" permission and the strict CSP; the MongoDB writing commands go through `mongo_gate`; `npm audit` reports 0 vulnerabilities.
+
 ## Controls that protect production
 
 - New connections open **read-only**. Enabling write mode requires confirmation; on a connection marked as **production** you must type the database name, and the server checks it again.

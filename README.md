@@ -72,6 +72,7 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 
 **Safety**
 - Read-only by default; write mode needs confirmation and expires by itself after 10 minutes, enforced in the backend.
+- When you mark a PostgreSQL connection as **production**, Hyrax checks whether its user could write and warns you about excess permissions.
 - Connections can be marked as **production**, with stronger confirmation. On them, destructive actions are not offered and the backend refuses them: drops, bulk deletes, deleting rows from the table grid and, in the SQL editor, statements such as `DROP`, `TRUNCATE`, `DELETE` and `ALTER ... DROP`. What runs inside functions or `DO` blocks cannot be seen.
 - Passwords live in the operating system credential store, never in files. TLS with certificate verification.
 - Warnings for `DELETE`/`UPDATE` without `WHERE`, `DROP` and `TRUNCATE`, and a "Test (ROLLBACK)" button to see the effect without saving anything.
@@ -95,7 +96,7 @@ MCP client ──stdio──> hyrax-mcp (no secrets) ──loopback + token─�
 - The assistant sees an alias, never the host, user, password, key paths or tunnels. `hyrax-mcp` does not read the saved connections or the credential store.
 
 **Guardrails on every request**
-- Read tools only. PostgreSQL uses a separate read-only connection and runs one statement inside `BEGIN READ ONLY`, always rolled back; functions that change settings, end sessions or read server files are refused. MongoDB aggregation stages that write or run JavaScript are refused.
+- Read tools only. PostgreSQL uses a separate read-only connection and runs one statement inside `BEGIN READ ONLY`, always rolled back; functions that change settings, end sessions, read server files, open other connections or run SQL given as text are refused, even with a quoted name. MongoDB aggregation stages that write or run JavaScript are refused.
 - Columns and fields whose name looks like a secret (`password`, `token`, `hash`, `card_number`…) come back hidden, and queries that name them are refused.
 - 200 rows or documents, 10 seconds, 30 requests per minute per connection, and capped cell and answer sizes.
 - A local audit log with the time, connection, tool, query text and outcome, never the returned rows. If it cannot be written, access fails.
@@ -122,7 +123,7 @@ What you should know before trusting Hyrax:
 - Query history, and the text of the SQL editors restored on the next start, are stored in plain text on your machine while history is enabled.
 - With an SSH tunnel open, the local port (`127.0.0.1` only) accepts connections from any process on your machine for the duration of the session, as with any port forward; the database still requires its own authentication.
 - The tunnel, jump hosts and agent authentication were tested against a local `sshd` (the agent with a test one, not the Windows service or Pageant); SSH password authentication and TLS verification through a PostgreSQL tunnel have not been tested end to end. Each open database of a tunneled connection opens its own SSH session.
-- Dependencies: `cargo audit` flags `crypto-bigint` (timing variations, through `russh`) with no fix available yet; details in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
+- Dependencies: on 2026-12-02 `cargo audit` and `npm audit` reported no vulnerabilities (7 warnings about unmaintained or yanked crates). A full audit with fuzzing and hostile servers is still pending; findings and open items in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
 
 **Maturity**
 - Tested on **Windows** only.
