@@ -31,6 +31,10 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 **Query**
 - SQL editor with highlighting, context-aware autocomplete (aliases, `JOIN` suggested from foreign keys, functions with their signature), history, formatting and find/replace.
 - `Ctrl+Enter` or `F5` runs the selection or the statement under the cursor; `Ctrl+Shift+Enter` runs the whole script. `:name` parameters, time limit, cancel.
+- `Ctrl+click` or `F4` on a table name (or an alias of the statement) opens that table.
+- Checks as you type (PostgreSQL): after a pause the server *prepares* the statement under the cursor, without running it, and what it rejects is underlined. Off by default on production connections, because each failure is written to the server log.
+- Results can be sorted and filtered without running the query again (on the rows already loaded).
+- **Manual transaction** (PostgreSQL, with write mode on): run statements on a separate connection, look at the effect and then commit or roll back. Left idle, it rolls back by itself (10 minutes, 5 on production).
 - Execution plan as a tree (Explain/Analyze) with the most expensive node highlighted and warnings for bad estimates.
 - Scripts folder, `.sql` files and your own snippets.
 - Table and SQL editor tabs come back after reopening the app, without connecting until you ask.
@@ -39,10 +43,12 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 **Work with data**
 - Table viewer with pagination, multi-column sorting, per-column filters (`>5`, `=x`, `^x`, `null`…), estimated or exact count and a cell inspector with formatted JSON.
 - **Safe editing**: edited cells, new rows and deleted rows stay as pending changes; you review the SQL and all of it is applied together in one transaction, with concurrent-change detection. Updatable views can be edited too.
+- Select a block of cells (drag or `Shift+click`) to see count, sum, average, minimum and maximum, with exact decimals. Copy rows or cells as TSV, JSON, `INSERT`, Markdown or a list for `IN (…)`.
 - Import CSV/TSV/JSON with column mapping and a dry run first; export to CSV, JSON or `INSERT` statements, streamed.
 - Pin and compare results; compare two whole tables, in one connection or across two; row view as a form.
 
 **Design and operations (PostgreSQL)**
+- Table designer: columns, primary key, indexes and foreign keys of a new or existing table. It writes the `CREATE TABLE` or `ALTER TABLE` SQL and opens it in the editor; nothing runs until you run it.
 - ER diagrams of a schema or of a table and its neighbours, with domain grouping, saved as SVG or PNG or copied as Mermaid.
 - Design review with read-only rules (missing primary keys or foreign key indexes, redundant indexes, risky types…) and suggested SQL that is never run for you.
 - Schema comparison between two schemas or connections, with a script you review and run yourself.
