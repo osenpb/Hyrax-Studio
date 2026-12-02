@@ -34,6 +34,7 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 - Execution plan as a tree (Explain/Analyze) with the most expensive node highlighted and warnings for bad estimates.
 - Scripts folder, `.sql` files and your own snippets.
 - Table and SQL editor tabs come back after reopening the app, without connecting until you ask.
+- Quick bar and line charts from a SQL result.
 
 **Work with data**
 - Table viewer with pagination, multi-column sorting, per-column filters (`>5`, `=x`, `^x`, `null`…), estimated or exact count and a cell inspector with formatted JSON.
@@ -89,6 +90,7 @@ MCP client ──stdio──> hyrax-mcp (no secrets) ──loopback + token─�
 - Off by default. You give access per connection, to the structure only or to structure and data, for 30 minutes, 1 hour or 4 hours. Revoking is immediate and closing Hyrax revokes everything.
 - Production connections require typing the connection name.
 - For PostgreSQL, Hyrax warns you if the connection user could write.
+- To limit the AI to some schemas, Hyrax writes the SQL of a restricted read-only user for you to review and run.
 - The assistant sees an alias, never the host, user, password, key paths or tunnels. `hyrax-mcp` does not read the saved connections or the credential store.
 
 **Guardrails on every request**

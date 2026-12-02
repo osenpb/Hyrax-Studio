@@ -85,20 +85,57 @@ Proposed, not scheduled. Effort is a rough estimate.
 | ✅ | A sidebar filter that searches the whole open database (2026-12-02) | Shows only the schemas with matches; filters the collections of open MongoDB databases too; never connects to a closed one | Low |
 | ✅ | Favourites and recent tables (2026-12-02) | Pin what is used all the time. Tables and views of PostgreSQL and SQLite only | Low |
 | 🟡 | Excess permissions warning (2026-12-02) | Done when giving AI access to PostgreSQL; not yet when marking a connection as production | Low |
-| ⬜ | Backup and restore | `pg_dump` / `pg_restore` from the interface, with extra protection on production | Medium |
-| ⬜ | Quick charts | Bars or lines from a result without exporting it | Medium |
+| ⏸ | Backup and restore | `pg_dump` / `pg_restore` from the interface, with extra protection on production. Not for now (decided 2026-12-02) | Medium |
+| ✅ | Quick charts (2026-12-02) | Bars (first 50 rows) or a line (first 500) from a SQL result. See the possible improvements below | Medium |
 | 🟡 | pgvector support | Done: long vectors are summarised in the grid, with the whole value in the cell inspector. Pending: hide extension functions from the explorer; emit `CREATE EXTENSION` in schema comparison; help with HNSW and IVFFlat indexes. Not yet tested against pgvector | Low for the grid, more for the rest |
 
 **AI access**
 
 | Status | Idea | What it solves |
 |---|---|---|
-| ⬜ | The assistant proposes, you run | A tool that only leaves the SQL written in a Hyrax editor for review; it runs nothing |
-| ⬜ | Finer grants | Share only some schemas or tables instead of the whole database |
-| ⬜ | Per-query approval on production | Optionally see each query of the assistant before it runs |
+| ⏸ | The assistant proposes, you run (later, not a priority) | A tool that only leaves the SQL written in a Hyrax editor for review; it runs nothing |
+| ✅ | Finer grants (2026-12-02) | Done as the SQL of a read-only database user limited to some schemas, so the database enforces it. Per table: edit that SQL by hand |
+| ⏸ | Per-query approval on production (later) | Optionally see each query of the assistant before it runs |
 | ⬜ | Configurable masking | Add your own sensitive names per connection (already planned in `MCP.md`) |
 
-**Suggested order:** sidebar filter and favourites, then session restore, then per-schema AI grants. Charts and MySQL or SQL Server can wait unless the daily work asks for them. Before giving the app to other people, stage 14 still needs a signed installer and automatic updates.
+### Charts: possible improvements
+
+Today: bars or a line, one series, drawn in SVG without libraries from the rows already loaded in a SQL result.
+
+**What other clients offer** (from their documentation, searched 2026-12-02; check before relying on it):
+
+| Client | Charts |
+|---|---|
+| [DataGrip](https://www.jetbrains.com/help/datagrip/2025.2/tables-view-data.html) | Bar, pie, area, line, scatter, bubble, stock, area range and histogram; several series, grouping, export to PNG |
+| [DBeaver](https://dbeaver.com/docs/dbeaver/Managing-Charts) | Bar, line and pie, with aggregations and a row limit; not listed for the Community edition |
+| [pgAdmin 4](https://www.pgadmin.org/docs/pgadmin4/latest/query_tool.html) | Line, stacked line, bar, stacked bar and pie; zoom and download |
+| [TablePlus](https://tableplus.com/docs/gui-tools/metrics-board) | Bar, line and pie, and a dashboard (Metrics Board) to pin charts fed by queries |
+| Beekeeper Studio | No chart documentation found; it has a plugin system |
+
+**Without external libraries** (keeps the app small, more code of our own)
+
+| Improvement | Effort |
+|---|---|
+| Copy or save the chart as PNG or SVG | Low |
+| Charts in table tabs, pinned results and MongoDB aggregations | Low |
+| Group and aggregate the loaded rows (sum, count, average), saying that it covers only those rows | Medium |
+| Sort by value; place dates on a real time axis | Medium |
+| Several series (grouped or stacked bars, several lines) with a legend | Medium |
+| Histogram of a numeric column; scatter plot | Medium |
+| A board of saved charts that run again on request, like TablePlus | High |
+
+**With an external library** (sizes are compressed, measured by [a competitor of these libraries](https://tanstack.com/charts/latest/docs/comparison): take them as indicative)
+
+| Library | Size | License | Good for |
+|---|---|---|---|
+| uPlot | about 22 kB | MIT | Time series with many points, zoom |
+| Chart.js | about 45 to 60 kB | MIT | The common types with little code |
+| Observable Plot | about 85 to 95 kB | Permissive (check) | Exploring data: histograms, facets |
+| Apache ECharts | about 155 to 175 kB | Apache-2.0 | The widest set of types and interaction |
+
+**Recommendation:** stay without a library for export, grouping and a time axis. If zoom or thousands of points are needed, add uPlot; ECharts only if a dashboard with many chart types is wanted.
+
+Before giving the app to other people, stage 14 still needs a signed installer and automatic updates. Before giving the app to other people, stage 14 still needs a signed installer and automatic updates.
 
 ## Interface language
 
