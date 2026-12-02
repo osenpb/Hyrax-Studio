@@ -26,6 +26,7 @@ import {
   type Pending,
 } from "../editing";
 import { parseFilters } from "../filters";
+import { nextSorts } from "../localRows";
 import ResultGrid, { type GridEdit } from "./ResultGrid";
 import ExportMenu from "./ExportMenu";
 import ModeChip from "./ModeChip";
@@ -168,18 +169,7 @@ export default function TableTab({
 
   const sort = useCallback((column: string, additive: boolean) => {
     setOffset(0);
-    setSorts((prev) => {
-      const index = prev.findIndex((s) => s.column === column);
-      if (additive) {
-        if (index === -1) return [...prev, { column, descending: false }];
-        if (!prev[index].descending) return prev.map((s, i) => (i === index ? { ...s, descending: true } : s));
-        return prev.filter((_, i) => i !== index);
-      }
-      if (index !== -1 && prev.length === 1) {
-        return prev[0].descending ? [] : [{ column, descending: true }];
-      }
-      return [{ column, descending: false }];
-    });
+    setSorts((prev) => nextSorts(prev, column, additive));
   }, []);
 
   const countExact = () => {

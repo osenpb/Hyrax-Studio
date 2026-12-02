@@ -1459,4 +1459,7 @@ Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" emp
   // --- comparacion: reemplazos ---
   "Quitar la versión antigua de": "Remove the old version of",
   "Crear la versión nueva de": "Create the new version of",
+  "{shown} de {total} filas cargadas": "{shown} of {total} loaded rows",
+  "El resultado está recortado: las filas no cargadas quedan fuera.": "The result is truncated: rows that were not loaded are left out.",
+  "Quitar orden y filtros": "Clear sorting and filters",
 };

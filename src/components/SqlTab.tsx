@@ -21,7 +21,7 @@ import {
   setHistoryEnabled,
   type HistoryItem,
 } from "../history";
-import ResultGrid from "./ResultGrid";
+import LocalResult from "./LocalResult";
 import ChartDialog from "./ChartDialog";
 import { defaultColumns } from "../chart";
 import ExportMenu from "./ExportMenu";
@@ -584,7 +584,7 @@ export default function SqlTab({
             {current && isPlan && !plan && (
               <pre className="plan">{current.rows.map((r) => r[0] ?? "").join("\n")}</pre>
             )}
-            {current && !isPlan && <ResultGrid result={current} />}
+            {current && !isPlan && <LocalResult key={`${active}:${current.columns.join("|")}`} result={current} />}
           </div>
         </>
       )}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { InsertValue, ResultSet, SortKey } from "../api";
 import { copyText, toJsonRows, toTsv, tryParseJson } from "../clipboard";
 import Icon from "./Icon";
+import { columnKeys } from "../localRows";
 import RowForm from "./RowForm";
 import { t } from "../i18n";
 
@@ -25,6 +26,8 @@ export interface GridEdit {
 
 interface Props {
   result: ResultSet;
+  /** Mientras no cambie, los anchos elegidos se mantienen aunque cambien las filas (orden y filtros locales). */
+  layoutKey?: unknown;
   rowOffset?: number;
   sorts?: SortKey[];
   onSort?: (column: string, additive: boolean) => void;
@@ -208,6 +211,7 @@ function InsertCell(props: { value: InsertValue | undefined; column: string; onC
 
 export default function ResultGrid({
   result,
+  layoutKey,
   rowOffset = 0,
   sorts,
   onSort,
@@ -265,7 +269,7 @@ export default function ResultGrid({
   useEffect(() => () => clearTimeout(timer.current), []);
 
   // Anchos elegidos con el tirador; se reinician al cambiar de resultado.
-  useEffect(() => setSizes(null), [result]);
+  useEffect(() => setSizes(null), [layoutKey ?? result]);
   const headRow = useRef<HTMLTableRowElement>(null);
   const effective = sizes ?? widths;
 
@@ -373,6 +377,7 @@ export default function ResultGrid({
   }
 
   const pkSet = new Set(edit?.pkColumns ?? []);
+  const keys = columnKeys(result.columns);
   const total = result.rows.length;
   const first = virtual ? Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN) : 0;
   const last = virtual
@@ -432,14 +437,15 @@ export default function ResultGrid({
             <tr ref={headRow}>
               <th className="rownum">#</th>
               {result.columns.map((name, i) => {
-                const position = sorts?.findIndex((s) => s.column === name) ?? -1;
+                const sortKey = keys[i];
+                const position = sorts?.findIndex((s) => s.column === sortKey) ?? -1;
                 const key = position >= 0 ? sorts![position] : null;
                 return (
                   <th
                     key={i}
                     className={onSort ? "sortable" : undefined}
                     title={onSort ? t("Clic: ordenar · Mayús+clic: añadir otra columna al orden") : undefined}
-                    onClick={onSort ? (e) => onSort(name, e.shiftKey) : undefined}
+                    onClick={onSort ? (e) => onSort(sortKey, e.shiftKey) : undefined}
                   >
                     {name}
                     {pkSet.has(name) && <Icon name="key" size={11} className="ic-pk pk-mark" />}
@@ -473,8 +479,8 @@ export default function ResultGrid({
                       className="filter-input"
                       aria-label={`Filtrar ${name}`}
                       placeholder="filtrar…"
-                      value={filters?.[name] ?? ""}
-                      onChange={(e) => onFilterChange(name, e.target.value)}
+                      value={filters?.[keys[i]] ?? ""}
+                      onChange={(e) => onFilterChange(keys[i], e.target.value)}
                     />
                   </th>
                 ))}
