@@ -660,6 +660,12 @@ export default function App() {
   // En una pestaña de MongoDB (o con solo MongoDB conectado) el botón de la barra abre un shell, no un editor SQL.
   const onMongoSide = !!activeMongo || (!sqlTarget && !!mongoTarget);
 
+  // En la pantalla de inicio sin nada abierto no hay barra: solo tendría un botón desactivado.
+  const showTabbar = tabs.length > 0 || pins.length > 0 || !!sqlTarget || !!mongoTarget || !!kvTarget;
+  // Sin pestañas no hay contexto a la vista: el botón dice sobre qué conexión va a actuar.
+  const targetLabel = (name: string | undefined) => (tabs.length === 0 && name ? ` · ${name}` : "");
+  const profileName = (id: string | null) => profiles.find((p) => p.id === id)?.name;
+
   const cycleTheme = () => setTheme((cur) => (cur === "auto" ? "dark" : cur === "dark" ? "light" : "auto"));
 
   useEffect(() => {
@@ -1107,99 +1113,101 @@ export default function App() {
             </button>
           </div>
         )}
-        <div className="tabbar">
-          {tabs.map((t) => (
-            <div
-              key={t.id}
-              className={"tab" + (t.id === activeTab ? " active" : "") + (isProduction(t.connId) ? " prod" : "")}
-              onClick={() => setActiveTab(t.id)}
-              title={
-                t.kind === "collection"
-                  ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · ${t.database}.${t.collection}`
-                  : t.kind === "kvkey"
-                    ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · db${t.kvDb} · ${t.kvKey}`
-                    : t.kind === "kvserver" || t.kind === "kvpubsub"
-                    ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · ${serverLabelOf(t.connId)}`
-                    : t.kind === "table"
-                    ? `${nameOf(t.connId)} · ${t.schema}.${t.table}`
-                    : nameOf(t.connId)
-              }
-            >
-              <Icon
-                name={
-                  t.kind === "sql" || t.kind === "shell" || t.kind === "kvconsole"
-                    ? "terminal"
+        {showTabbar && (
+          <div className="tabbar">
+            {tabs.map((t) => (
+              <div
+                key={t.id}
+                className={"tab" + (t.id === activeTab ? " active" : "") + (isProduction(t.connId) ? " prod" : "")}
+                onClick={() => setActiveTab(t.id)}
+                title={
+                  t.kind === "collection"
+                    ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · ${t.database}.${t.collection}`
                     : t.kind === "kvkey"
-                      ? "key"
-                      : t.kind === "kvserver"
-                        ? "server"
-                      : t.kind === "kvpubsub"
-                        ? "sequence"
-                      : t.kind === "ops"
-                      ? "settings"
-                      : t.kind === "schemadiff"
-                        ? "compare"
-                        : t.kind === "diagram"
-                        ? "foreign"
-                        : t.kind === "review"
-                          ? "alert"
-                        : t.kind === "ddl"
-                          ? "code"
-                          : "table"
+                      ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · db${t.kvDb} · ${t.kvKey}`
+                      : t.kind === "kvserver" || t.kind === "kvpubsub"
+                      ? `${profiles.find((p) => p.id === t.connId)?.name ?? ""} · ${serverLabelOf(t.connId)}`
+                      : t.kind === "table"
+                      ? `${nameOf(t.connId)} · ${t.schema}.${t.table}`
+                      : nameOf(t.connId)
                 }
-                className={t.kind === "sql" || t.kind === "shell" || t.kind === "kvconsole" ? "ic-sql" : t.kind === "ddl" ? "ic-ddl" : "ic-table"}
-              />
-              <span className="tab-title">{t.title}</span>
-              <button
-                className="ghost icon-btn tab-close"
-                title={tr("Cerrar pestaña")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeTab(t.id);
-                }}
               >
-                <Icon name="close" size={12} />
+                <Icon
+                  name={
+                    t.kind === "sql" || t.kind === "shell" || t.kind === "kvconsole"
+                      ? "terminal"
+                      : t.kind === "kvkey"
+                        ? "key"
+                        : t.kind === "kvserver"
+                          ? "server"
+                        : t.kind === "kvpubsub"
+                          ? "sequence"
+                        : t.kind === "ops"
+                        ? "settings"
+                        : t.kind === "schemadiff"
+                          ? "compare"
+                          : t.kind === "diagram"
+                          ? "foreign"
+                          : t.kind === "review"
+                            ? "alert"
+                          : t.kind === "ddl"
+                            ? "code"
+                            : "table"
+                  }
+                  className={t.kind === "sql" || t.kind === "shell" || t.kind === "kvconsole" ? "ic-sql" : t.kind === "ddl" ? "ic-ddl" : "ic-table"}
+                />
+                <span className="tab-title">{t.title}</span>
+                <button
+                  className="ghost icon-btn tab-close"
+                  title={tr("Cerrar pestaña")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    closeTab(t.id);
+                  }}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              </div>
+            ))}
+            <span className="spacer" />
+            {pins.length > 0 && (
+              <button className="new-sql" onClick={() => setCompareOpen(true)} title={tr("Comparar resultados fijados")}>
+                <Icon name="compare" size={13} /> {tr("Comparar")} ({pins.length})
               </button>
-            </div>
-          ))}
-          <span className="spacer" />
-          {pins.length > 0 && (
-            <button className="new-sql" onClick={() => setCompareOpen(true)} title={tr("Comparar resultados fijados")}>
-              <Icon name="compare" size={13} /> {tr("Comparar")} ({pins.length})
-            </button>
-          )}
-          {onKvSide ? (
-            <button
-              className="new-sql"
-              disabled={!kvTarget}
-              onClick={() => kvTarget && openKvConsole(kvTarget, activeKv?.kvDb)}
-              title={tr("Nueva consola de Redis")}
-            >
-              <Icon name="plus" size={13} /> {tr("Consola")}
-            </button>
-          ) : onMongoSide ? (
-            // la pestaña de una colección ya tiene su propio botón «Shell», que lleva la consulta actual
-            activeMongo?.kind === "collection" ? null : (
-            <button
-              className="new-sql"
-              disabled={!mongoTarget}
-              onClick={() => mongoTarget && openShell(mongoTarget, activeMongo?.database)}
-              title={tr("Nuevo shell de MongoDB")}
-            >
-              <Icon name="plus" size={13} /> Shell
-            </button>
-            )
-          ) : (
-            <button
-              className="new-sql"
-              disabled={!sqlTarget}
-              onClick={() => sqlTarget && openSql(sqlTarget)}
-              title={sqlTarget ? tr("Nuevo editor SQL en {name}", { name: nameOf(sqlTarget) }) : tr("Conéctate primero")}
-            >
-              <Icon name="plus" size={13} /> SQL
-            </button>
-          )}
-        </div>
+            )}
+            {onKvSide ? (
+              <button
+                className="new-sql"
+                disabled={!kvTarget}
+                onClick={() => kvTarget && openKvConsole(kvTarget, activeKv?.kvDb)}
+                title={tr("Nueva consola de Redis")}
+              >
+                <Icon name="plus" size={13} /> {tr("Consola")}{targetLabel(profileName(kvTarget))}
+              </button>
+            ) : onMongoSide ? (
+              // la pestaña de una colección ya tiene su propio botón «Shell», que lleva la consulta actual
+              activeMongo?.kind === "collection" ? null : (
+              <button
+                className="new-sql"
+                disabled={!mongoTarget}
+                onClick={() => mongoTarget && openShell(mongoTarget, activeMongo?.database)}
+                title={tr("Nuevo shell de MongoDB")}
+              >
+                <Icon name="plus" size={13} /> Shell{targetLabel(profileName(mongoTarget))}
+              </button>
+              )
+            ) : (
+              <button
+                className="new-sql"
+                disabled={!sqlTarget}
+                onClick={() => sqlTarget && openSql(sqlTarget)}
+                title={sqlTarget ? tr("Nuevo editor SQL en {name}", { name: nameOf(sqlTarget) }) : tr("Conéctate primero")}
+              >
+                <Icon name="plus" size={13} /> SQL{targetLabel(sqlTarget ? nameOf(sqlTarget) : undefined)}
+              </button>
+            )}
+          </div>
+        )}
         <div className="tab-content">
           {tabs.length === 0 && (
             <StartScreen

@@ -1471,6 +1471,21 @@ describe("etapa 9: navegar el esquema", () => {
     expect(calls.some((c) => c.cmd === "list_relations" && c.args.id === "p1::erp_db" && c.args.schema === "billing")).toBe(true);
   });
 
+  it("la pantalla de inicio no tiene barra de pestañas hasta que hay algo conectado, y el botón dice sobre qué actúa", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    expect(document.querySelector(".tabbar")).toBeNull();
+
+    await user.click(inSidebar().getByText("dev_erp"));
+    await screen.findByText("erp_db");
+    await waitFor(() => expect(document.querySelector(".tabbar .new-sql")?.textContent).toContain("SQL · dev_erp / "));
+
+    // Con una pestaña abierta el contexto ya está a la vista: el botón vuelve a ser corto.
+    await user.click(document.querySelector(".tabbar .new-sql") as HTMLElement);
+    await waitFor(() => expect(document.querySelector(".tabbar .new-sql")?.textContent?.trim()).toBe("SQL"));
+  });
+
   it("el pie de la barra lateral enseña los atajos y al pulsarlos abre la paleta", async () => {
     const user = userEvent.setup();
     render(<App />);
