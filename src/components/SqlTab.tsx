@@ -12,6 +12,7 @@ import {
 } from "../api";
 import { findDangers, type Danger } from "../sqlscan";
 import { nameChain, tableAt } from "../sqlNames";
+import { checksEnabled, problemRange, setChecksEnabled, worthChecking } from "../sqlChecks";
 import { substituteParams, uniqueParams } from "../params";
 import { parsePlan } from "../plan";
 import { askExportPath } from "../exporting";
@@ -51,9 +52,12 @@ interface Props {
   onOpenTable?: (schema: string, table: string) => void;
   /** El motor admite confirmar o revertir a mano. */
   canTransact?: boolean;
+  /** El motor puede avisar de errores sin ejecutar. */
+  canCheck?: boolean;
 }
 
 const ROW_LIMIT = 5000;
+const CHECK_DELAY_MS = 900;
 
 const TIMEOUTS = [
   { ms: 15000, label: "15 s" },
@@ -82,6 +86,7 @@ export default function SqlTab({
   onPin,
   onOpenTable,
   canTransact = false,
+  canCheck = false,
 }: Props) {
   const profileId = profileOfSession(connId);
   const editor = useRef<SqlEditorHandle>(null);
@@ -108,6 +113,9 @@ export default function SqlTab({
   const [txBusy, setTxBusy] = useState(false);
   const openTx = useRef<string | null>(null);
   openTx.current = tx?.id ?? null;
+  const [checksOn, setChecksOn] = useState(() => checksEnabled(production));
+  const [problem, setProblem] = useState<string | null>(null);
+  const [edited, setEdited] = useState(0);
   const tables = useRef<CompletionTable[]>([]);
   const runner = useRef<(all: boolean) => void>(() => undefined);
   const formatter = useRef<() => void>(() => undefined);
@@ -120,6 +128,34 @@ export default function SqlTab({
     },
     [],
   );
+
+  // Tras una pausa al escribir se repasa la sentencia del cursor. Con una transacción manual abierta no: lo que
+  // ella creó no se ve desde la otra conexión.
+  useEffect(() => {
+    setProblem(null);
+    editor.current?.setProblem(null);
+    if (!canCheck || !checksOn || edited === 0 || running || tx) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const statement = editor.current?.cursorStatement();
+      if (!statement || !worthChecking(statement.text, statement.before)) return;
+      api
+        .checkSql(connId, statement.text)
+        .then((found) => {
+          if (cancelled || !found) return;
+          setProblem(found.message);
+          const range = problemRange(statement.text, found.position);
+          if (range) {
+            editor.current?.setProblem({ from: statement.from + range.from, to: statement.from + range.to, message: found.message });
+          }
+        })
+        .catch(() => undefined);
+    }, CHECK_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [edited, checksOn, canCheck, connId, running, tx === null]);
 
   useEffect(() => {
     if (!running) return;
@@ -461,6 +497,23 @@ export default function SqlTab({
         >
           Historial{history.length > 0 ? ` (${history.length})` : ""}
         </button>
+        {canCheck && (
+          <label
+            className="inline-check"
+            title={t("Al dejar de escribir, el servidor revisa la sentencia sin ejecutarla. Los fallos quedan en su registro.")}
+          >
+            <input
+              type="checkbox"
+              checked={checksOn}
+              onChange={(e) => {
+                setChecksOn(e.target.checked);
+                setChecksEnabled(production, e.target.checked);
+                setEdited((n) => n + 1);
+              }}
+            />
+            {t("Avisos")}
+          </label>
+        )}
         <ExportMenu onExport={exportResult} disabled={running || exporting || tx !== null} />
         <label className="inline-select" title={t("Tiempo máximo por consulta")}>
           {t("Límite")}
@@ -649,13 +702,23 @@ export default function SqlTab({
       <SqlEditor
         ref={editor}
         initialValue={initialSql ?? "SELECT 1;"}
-        onChange={onTextChange}
+        onChange={(text) => {
+          setEdited((n) => n + 1);
+          onTextChange?.(text);
+        }}
         onRun={(all) => runner.current(all)}
         onFormat={() => formatter.current()}
         onSave={() => saver.current()}
         onGoto={goTo}
       />
       <div className="split-h" onMouseDown={startSplit} title={t("Arrastra para cambiar la altura del editor")} />
+
+      {problem && (
+        <div className="sql-problem" role="status">
+          <Icon name="alert" size={13} />
+          <span>{problem}</span>
+        </div>
+      )}
 
       {notice && (
         <div className="alert alert-ok">

@@ -15,6 +15,7 @@ use crate::edit::{ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
 use crate::relational::{Operations, RelationalEngine, TableRef};
 use crate::scripts;
+use crate::sqlcheck::{self, SqlProblem};
 use crate::sessions::{self, Sessions};
 use crate::sqlite::{self, SqliteSession};
 use crate::tablecmp;
@@ -1396,6 +1397,13 @@ async fn writable_origin(state: &State<'_, Sessions>, key: &str) -> Result<Arc<S
         return Err("La sesión está en solo lectura: habilita la escritura para usar la transacción, o revierte.".to_string());
     }
     Ok(origin)
+}
+
+/// Aviso del editor: lo que el servidor objetaría a una sentencia, sin ejecutarla.
+#[tauri::command]
+pub async fn check_sql(state: State<'_, Sessions>, id: String, sql: String) -> Result<Option<SqlProblem>, String> {
+    let session = session(&state, &id).await?;
+    sqlcheck::check(&session, &sql).await
 }
 
 #[tauri::command]

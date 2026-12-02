@@ -124,7 +124,7 @@ vi.mock("@tauri-apps/api/core", () => ({
           {
             id: "postgres",
             category: "relational",
-            capabilities: ["sql", "schemas", "row_editing", "schema_tools", "operations", "explain", "indexes", "import", "export", "read_only_session", "cancel", "ssh_tunnel", "database_admin", "manual_transaction"],
+            capabilities: ["sql", "schemas", "row_editing", "schema_tools", "operations", "explain", "indexes", "import", "export", "read_only_session", "cancel", "ssh_tunnel", "database_admin", "manual_transaction", "sql_check"],
           },
           { id: "mongodb", category: "document", capabilities: ["explain", "indexes", "import", "export", "shell"] },
           {
@@ -454,6 +454,10 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "apply_changes":
         if (applyError) throw applyError;
         return { updated: 1, deleted: 0, inserted: 0 };
+      case "check_sql":
+        return String(args.sql).includes("totl")
+          ? { message: "column \"totl\" does not exist", position: String(args.sql).indexOf("totl") + 1 }
+          : null;
       case "tx_begin":
         return { tx: "tx1", idleSeconds: 600 };
       case "tx_run":
@@ -1290,6 +1294,27 @@ describe("seguridad en producción y en el editor SQL", () => {
     expect((screen.getByRole("button", { name: "Confirmar cambios" }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Revertir" }));
     await waitFor(() => expect(calls.find((c) => c.cmd === "tx_finish")?.args.commit).toBe(false));
+  });
+
+  it("el editor subraya lo que el servidor objeta, sin ejecutar la consulta", async () => {
+    localStorage.removeItem("hyrax-history:p1");
+    const user = userEvent.setup();
+    render(<App />);
+    await openSqlTab(user);
+    await waitFor(() => expect(document.querySelector(".cm-content")).not.toBeNull());
+    const editor = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-content")!)!;
+    const type = (insert: string) =>
+      act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert }, selection: { anchor: insert.length } }));
+
+    type("SELECT 1;\nSELECT totl FROM orders");
+    expect(await screen.findByText('column "totl" does not exist', undefined, { timeout: 4000 })).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "check_sql")?.args.sql).toBe("SELECT totl FROM orders");
+    expect(document.querySelector(".cm-problem")?.textContent).toBe("totl");
+    expect(calls.some((c) => c.cmd === "run_sql")).toBe(false);
+
+    type("SELECT total FROM orders");
+    await waitFor(() => expect(screen.queryByText('column "totl" does not exist')).toBeNull());
+    expect(document.querySelector(".cm-problem")).toBeNull();
   });
 
   it("en producción habilitar escritura exige escribir el nombre de la base", async () => {

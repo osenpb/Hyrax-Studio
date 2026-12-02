@@ -51,6 +51,8 @@ pub enum Capability {
     DatabaseAdmin,
     /// Transacción manual en el editor SQL (confirmar o revertir).
     ManualTransaction,
+    /// El editor puede preguntar al servidor si una sentencia es válida sin ejecutarla.
+    SqlCheck,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -86,6 +88,7 @@ pub fn capabilities(engine: Engine) -> Vec<Capability> {
             SshTunnel,
             DatabaseAdmin,
             ManualTransaction,
+            SqlCheck,
         ],
         // MongoDB no tiene solo lectura por sesión ni túnel SSH todavía (etapa 14 del plan).
         Engine::Mongodb => vec![Explain, Indexes, Import, Export, Shell],

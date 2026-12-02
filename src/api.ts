@@ -124,6 +124,12 @@ export interface SchemaInfo {
   isSystem: boolean;
 }
 
+export interface SqlProblem {
+  message: string;
+  /** Carácter del error, contando desde 1. */
+  position: number | null;
+}
+
 export interface TransactionRun {
   output: QueryOutput | null;
   error: string | null;
@@ -951,6 +957,7 @@ export const api = {
     rows: (string | null)[][],
     dryRun: boolean,
   ) => invoke<ImportResult>("import_rows", { id, schema, table, columns, rows, dryRun }),
+  checkSql: (id: string, sql: string) => invoke<SqlProblem | null>("check_sql", { id, sql }),
   txBegin: (id: string) => invoke<{ tx: string; idleSeconds: number }>("tx_begin", { id }),
   txRun: (tx: string, sql: string, limit: number, timeoutMs: number) =>
     invoke<TransactionRun>("tx_run", { tx, sql, limit, timeoutMs }),

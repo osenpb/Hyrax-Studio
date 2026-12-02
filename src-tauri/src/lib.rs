@@ -25,6 +25,7 @@ mod scripts;
 mod tablecmp;
 mod secrets;
 mod sessions;
+mod sqlcheck;
 mod sqlite;
 mod sqlscan;
 mod tunnel;
@@ -71,6 +72,7 @@ pub fn run() {
             commands::preview_changes,
             commands::apply_changes,
             commands::run_sql_dry,
+            commands::check_sql,
             commands::tx_begin,
             commands::tx_run,
             commands::tx_finish,

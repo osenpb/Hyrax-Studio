@@ -1450,6 +1450,7 @@ export default function App() {
                   onPin={pinResult}
                   onOpenTable={(schema, table) => openTable(t.connId, schema, table)}
                   canTransact={engineCan(engineOfSession(t.connId), "manual_transaction")}
+                  canCheck={engineCan(engineOfSession(t.connId), "sql_check")}
                 />
               )}
             </div>

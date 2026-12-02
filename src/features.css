@@ -2479,3 +2479,6 @@ button.engine-card:hover {
 
 .tx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 12px; font-size: 12px; background: var(--warn-soft); border-bottom: 1px solid var(--warn); flex: none; }
 .tx-bar.aborted { border-bottom-color: var(--danger); }
+
+.cm-problem { text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
+.sql-problem { display: flex; align-items: center; gap: 8px; padding: 4px 12px; font-size: 12px; font-family: var(--mono); color: var(--danger); border-bottom: 1px solid var(--border); flex: none; }

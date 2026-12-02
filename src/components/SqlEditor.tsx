@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -48,6 +48,10 @@ export interface SqlEditorHandle {
   setSchema: (schema: Record<string, string[]>) => void;
   setExtras: (extras: EditorExtras) => void;
   focus: () => void;
+  /** La sentencia donde está el cursor, con su posición en el texto; `null` si hay una selección o está vacío. */
+  cursorStatement: () => { from: number; text: string; before: string } | null;
+  /** Subraya un trozo del texto con su explicación; `null` lo quita. Cualquier cambio del texto también lo quita. */
+  setProblem: (problem: { from: number; to: number; message: string } | null) => void;
 }
 
 interface Props {
@@ -174,6 +178,25 @@ const currentStatement = ViewPlugin.fromClass(
   },
   { decorations: (v) => v.decorations },
 );
+
+const problemEffect = StateEffect.define<{ from: number; to: number; message: string } | null>();
+
+const problemField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    let next = tr.docChanged ? Decoration.none : value;
+    for (const effect of tr.effects) {
+      if (!effect.is(problemEffect)) continue;
+      const p = effect.value;
+      next =
+        p && p.to > p.from && p.to <= tr.state.doc.length
+          ? Decoration.set([Decoration.mark({ class: "cm-problem", attributes: { title: p.message } }).range(p.from, p.to)])
+          : Decoration.none;
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 const wordBefore = (ctx: Parameters<CompletionSource>[0]) => {
   const word = ctx.matchBefore(/[A-Za-z_]\w*/);
@@ -369,6 +392,7 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
           language.current.of(sqlSupport()),
           extras.current.of(sources(snippetSource)),
           readOnly ? [] : currentStatement,
+          problemField,
           syntaxHighlighting(highlight),
           theme,
           keymap.of([
@@ -436,6 +460,14 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
       });
     },
     focus: () => view.current?.focus(),
+    cursorStatement: () => {
+      const v = view.current;
+      if (!v || !v.state.selection.main.empty) return null;
+      const text = v.state.doc.toString();
+      const found = statementAt(text, v.state.selection.main.head);
+      return found ? { from: found.from, text: found.text, before: text.slice(0, found.from) } : null;
+    },
+    setProblem: (problem) => view.current?.dispatch({ effects: problemEffect.of(problem) }),
   }));
 
   return <div className={"editor-host" + (fill ? " fill" : "")} ref={host} />;

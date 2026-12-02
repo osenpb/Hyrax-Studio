@@ -24,7 +24,8 @@ export type Capability =
   | "cancel"
   | "ssh_tunnel"
   | "database_admin"
-  | "manual_transaction";
+  | "manual_transaction"
+  | "sql_check";
 
 export interface EngineInfo {
   id: Engine;

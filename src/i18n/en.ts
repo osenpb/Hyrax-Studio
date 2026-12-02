@@ -1485,4 +1485,6 @@ Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" emp
   "Revertir": "Roll back",
   "Transacción confirmada: los cambios quedaron guardados.": "Transaction committed: the changes were saved.",
   "Transacción revertida: no se guardó ningún cambio.": "Transaction rolled back: no change was saved.",
+  "Al dejar de escribir, el servidor revisa la sentencia sin ejecutarla. Los fallos quedan en su registro.": "When you stop typing, the server checks the statement without running it. Failures show up in its log.",
+  "Avisos": "Checks",
 };
