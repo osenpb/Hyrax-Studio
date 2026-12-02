@@ -191,6 +191,160 @@ async fn postgres_tools_read_but_can_never_change_anything() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Las formas de saltarse las comprobaciones que encontró la auditoría (A-01 a A-04), contra un servidor real.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "necesita un PostgreSQL desechable (HYRAX_WRITE_TEST_*) con la extensión dblink disponible"]
+async fn postgres_checks_hold_against_the_audit_bypasses() {
+    use crate::testing::{profile, run, value};
+    let p = profile(false);
+    let admin = crate::db::connect(&p).await.unwrap();
+    run(
+        &admin,
+        "DROP SCHEMA IF EXISTS hyrax_audit CASCADE; CREATE SCHEMA hyrax_audit; CREATE EXTENSION IF NOT EXISTS dblink; \
+         CREATE TABLE hyrax_audit.users (id int PRIMARY KEY, \"Name\" text, password text); \
+         INSERT INTO hyrax_audit.users VALUES (1,'ana','topsecret-1'), (2,'luis','topsecret-2')",
+    )
+    .await;
+    let target = format!("host=127.0.0.1 port=5432 dbname={} user={} password={}", p.database, p.user, p.password);
+    let write = format!("SELECT \"dblink_exec\"('{target}', 'INSERT INTO hyrax_audit.users VALUES (99, ''x'', ''y'')')");
+
+    // El peligro es real: sin las comprobaciones de Hyrax, esto escribe aun dentro de `BEGIN READ ONLY`.
+    run(&admin, "BEGIN READ ONLY").await;
+    run(&admin, &write).await;
+    run(&admin, "ROLLBACK").await;
+    assert_eq!(value(&admin, "SELECT count(*) FROM hyrax_audit.users").await.as_deref(), Some("3"), "dblink escribe por otra conexión");
+    run(&admin, "DELETE FROM hyrax_audit.users WHERE id = 99").await;
+
+    let dir = temp("pg-audit");
+    write_profiles(
+        &dir,
+        json!([{ "id": "p1", "name": "Mi ERP", "host": p.host, "port": p.port, "database": p.database, "user": p.user, "password": p.password,
+                 "sslMode": "disable", "readOnly": false, "production": false, "engine": "postgres" }]),
+    );
+    let ctx = std::sync::Arc::new(Context::new(&dir));
+    let grant = || ctx.grants.grant("p1", "erp", Engine::Postgres, false, Level::Data, 30, None, "Mi ERP").unwrap();
+    grant();
+    let ask = |sql: String| {
+        let ctx = ctx.clone();
+        async move { call(&ctx, "run_query", json!({ "connection": "erp", "sql": sql })).await }
+    };
+
+    for sql in [
+        write.clone(),
+        format!("SELECT public.dblink_send_query('c', 'x') -- {target}"),
+        format!("SELECT query_to_xml('select dblink_exec(''{target}'', ''DELETE FROM hyrax_audit.users'')', true, true, '')"),
+        r#"SELECT "set_config"('default_transaction_read_only', 'off', false)"#.to_string(),
+        r#"SELECT pg_catalog."pg_read_file"('PG_VERSION')"#.to_string(),
+        r#"SELECT U&"pg\005Fread\005Ffile"('PG_VERSION')"#.to_string(),
+        "SELECT pg_advisory_lock(1)".to_string(),
+        "SELECT lo_from_bytea(0, 'x')".to_string(),
+        "SELECT $1$ , pg_terminate_backend(1) , $1$".to_string(),
+    ] {
+        let message = error(&ask(sql.clone()).await);
+        assert!(message.contains("no está permitid") || message.contains("no están permitidos"), "{sql}: {message}");
+    }
+    grant();
+    for sql in [
+        r#"SELECT "password" AS x FROM hyrax_audit.users"#,
+        r#"SELECT id FROM hyrax_audit.users u WHERE u."password" LIKE 'top%'"#,
+        "SELECT * FROM ts_stat('select password::tsvector from hyrax_audit.users')",
+    ] {
+        let answer = ask(sql.to_string()).await;
+        assert!(answer.get("error").is_some() && !answer.to_string().contains("topsecret"), "{sql}: {answer}");
+    }
+    assert_eq!(value(&admin, "SELECT count(*) FROM hyrax_audit.users").await.as_deref(), Some("2"), "nada se escribió ni se borró");
+    assert_eq!(value(&admin, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'").await.as_deref(), Some("0"));
+
+    // Los nombres entre comillas normales siguen funcionando.
+    let legit = ask(r#"SELECT "id", "Name" FROM "hyrax_audit"."users" ORDER BY "id""#.to_string()).await;
+    assert_eq!(ok(&legit)["rows"], json!([["1", "ana"], ["2", "luis"]]));
+
+    // Peticiones simultáneas: cada una corre dentro de su propia transacción de solo lectura. Dentro de un bloque,
+    // `now()` (inicio de la transacción) no coincide con el inicio de la sentencia.
+    grant();
+    let tasks: Vec<_> = (0..25)
+        .map(|_| tokio::spawn(ask("SELECT now() = statement_timestamp() AS suelta, current_setting('transaction_read_only') AS ro, pg_sleep(0.05)".to_string())))
+        .collect();
+    for task in tasks {
+        let answer = task.await.unwrap();
+        let row = &ok(&answer)["rows"][0];
+        assert_eq!((row[0].as_str(), row[1].as_str()), (Some("f"), Some("on")), "{answer}");
+    }
+
+    // El aviso de permisos: el administrador puede escribir; el usuario que escribe Hyrax, no.
+    let found = crate::commands::connection_write_access(p.clone()).await.unwrap();
+    assert!(found.superuser && found.writable_tables > 0, "{found:?}");
+    if let Ok(path) = std::env::var("HYRAX_ROLE_SCRIPT") {
+        let script = std::fs::read_to_string(path).unwrap();
+        run(&admin, "CREATE SCHEMA hyrax_private; CREATE TABLE hyrax_private.pay (id int); INSERT INTO hyrax_private.pay VALUES (1)").await;
+        run(&admin, &script).await;
+        let mut limited = p.clone();
+        limited.user = "hyrax_ai_test".into();
+        limited.password = "disposable-role".into();
+        limited.read_only = true;
+        let found = crate::commands::connection_write_access(limited.clone()).await.unwrap();
+        assert_eq!((found.superuser, found.writable_tables, found.creatable_schemas), (false, 0, 0), "{found:?}");
+        let session = crate::db::connect(&limited).await.unwrap();
+        assert_eq!(value(&session, "SELECT count(*) FROM hyrax_audit.users").await.as_deref(), Some("2"));
+        let denied = crate::db::err(session.client.simple_query("SELECT * FROM hyrax_private.pay").await.unwrap_err());
+        assert!(denied.contains("permission denied"), "{denied}");
+        run(&admin, "CREATE TABLE hyrax_audit.later (id int)").await;
+        assert_eq!(value(&session, "SELECT count(*) FROM hyrax_audit.later").await.as_deref(), Some("0"), "las tablas nuevas también se leen");
+        run(&admin, "DROP SCHEMA hyrax_private CASCADE; DROP OWNED BY hyrax_ai_test; DROP ROLE hyrax_ai_test").await;
+    }
+
+    run(&admin, "DROP SCHEMA hyrax_audit CASCADE").await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Lo mismo para MongoDB: nombres escritos con escapes y `$objectToArray`.
+#[tokio::test]
+#[ignore = "necesita un MongoDB desechable (HYRAX_MCP_MONGO_HOST y HYRAX_MCP_MONGO_PORT)"]
+async fn mongo_checks_hold_against_the_audit_bypasses() {
+    let host = std::env::var("HYRAX_MCP_MONGO_HOST").expect("falta HYRAX_MCP_MONGO_HOST");
+    let port: u16 = std::env::var("HYRAX_MCP_MONGO_PORT").expect("falta HYRAX_MCP_MONGO_PORT").parse().unwrap();
+    let dir = temp("mongo-audit");
+    write_profiles(
+        &dir,
+        json!([{ "id": "m1", "name": "Mi Mongo", "host": host, "port": port, "database": "hyrax_mcp_audit", "user": "", "password": "",
+                 "sslMode": "disable", "readOnly": true, "production": false, "engine": "mongodb" }]),
+    );
+    let admin = crate::mongo::connect(&crate::profiles::find(&dir, "m1").unwrap()).await.unwrap();
+    let users = admin.database("hyrax_mcp_audit").collection::<mongodb::bson::Document>("users");
+    users.drop().await.unwrap();
+    users.insert_one(mongodb::bson::doc! { "name": "ana", "password": "pw-secret" }).await.unwrap();
+
+    // El peligro es real: el servidor sí entiende el nombre escrito con un escape y convierte los campos en valores.
+    for pipeline in [r#"[{"$project": {"x": "$password"}}]"#, r#"[{"$project": {"x": {"$objectToArray": "$$ROOT"}}}]"#] {
+        let stages = crate::mongo::query::parse_pipeline(pipeline).unwrap();
+        let page = crate::mongo::browse::aggregate(&admin, "hyrax_mcp_audit", "users", stages, 5, std::time::Duration::from_secs(5)).await.unwrap();
+        assert!(page.documents.join("").contains("pw-secret"), "{pipeline}");
+    }
+
+    let ctx = Context::new(&dir);
+    ctx.grants.grant("m1", "mongo", Engine::Mongodb, false, Level::Data, 30, None, "Mi Mongo").unwrap();
+    let base = |extra: Value| {
+        let mut full = json!({ "connection": "mongo", "database": "hyrax_mcp_audit", "collection": "users" });
+        full.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        full
+    };
+    for (tool, extra, expect) in [
+        ("aggregate", json!({ "pipeline": r#"[{"$project": {"x": "$password"}}]"# }), "dato sensible"),
+        ("find", json!({ "filter": r#"{"password": {"$regex": "^p"}}"# }), "dato sensible"),
+        ("aggregate", json!({ "pipeline": r#"[{"$project": {"x": {"$objectToArray": "$$ROOT"}}}]"# }), "objectToArray"),
+        ("aggregate", json!({ "pipeline": r#"[{"$project": {"x": {"$objectToArray": "$$ROOT"}}}]"# }), "objectToArray"),
+        ("find", json!({ "projection": { "x": { "$objectToArray": "$$ROOT" } } }), "objectToArray"),
+    ] {
+        let answer = call(&ctx, tool, base(extra.clone())).await;
+        assert!(error(&answer).contains(expect) && !answer.to_string().contains("pw-secret"), "{extra}: {answer}");
+    }
+    let plain = call(&ctx, "find", base(json!({}))).await;
+    assert!(ok(&plain).to_string().contains("ana") && !ok(&plain).to_string().contains("pw-secret"), "{plain}");
+
+    admin.database("hyrax_mcp_audit").drop().await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // --- MongoDB --------------------------------------------------------------------------------------
 
 #[tokio::test]
