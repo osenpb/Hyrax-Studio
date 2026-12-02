@@ -6,11 +6,11 @@
 
 <p align="center">
   A lightweight desktop database client, built so you don't break production.<br />
-  PostgreSQL, SQLite, Redis, and MongoDB read-only exploration.<br />
+  PostgreSQL, SQLite, MongoDB and Redis, with guarded read-only access for AI assistants.<br />
   Rust + Tauri 2 on the backend, React + TypeScript on the front end.
 </p>
 
-> **Status: early version (0.1).** It is used daily in development, but it has not been tested against a real production cluster or outside Windows. Read [Current limitations](#current-limitations) before relying on it.
+> **Status: early version (0.1).** It is in use against production databases on Windows. Linux and macOS have not been tested and there is no signed installer yet. Read [Current limitations](#current-limitations) before relying on it.
 
 ## Why Hyrax Studio
 
@@ -18,31 +18,41 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 
 ## What it does
 
-**Browse**
+**AI access (MCP)** lets an assistant such as Claude Code query the connections you choose, production included, without receiving credentials and with read tools only. See [how it is protected](#ai-access-mcp).
+
+**Browse (PostgreSQL)**
 - Server → databases → schemas → tables/views → columns tree, lazy-loaded and filterable.
-- `Ctrl+N` jumps to any table, view, function, procedure or sequence by name; `Ctrl+Shift+N` finds a table or view across every database of your open connections; `Ctrl+Shift+A` opens the command palette.
-- DDL for tables, views, functions and sequences, generated from the catalog.
+- `Ctrl+N` jumps to any object by name (tables, views, functions, sequences, indexes, constraints, triggers, types); `Ctrl+Shift+N` finds a table or view across every database of your open connections; `Ctrl+Shift+A` opens the command palette.
+- DDL generated from the catalog.
 - Foreign keys are navigable both ways: from a value to the related row and, from a row, to whatever references it.
 - **Structure** tab: columns, keys, indexes, constraints, triggers, statistics and size.
 
 **Query**
-- SQL editor with highlighting, autocomplete (aliases, `JOIN` suggested from foreign keys, functions with their signature, snippets), history, formatting and find/replace.
+- SQL editor with highlighting, context-aware autocomplete (aliases, `JOIN` suggested from foreign keys, functions with their signature), history, formatting and find/replace.
 - `Ctrl+Enter` or `F5` runs the selection or the statement under the cursor; `Ctrl+Shift+Enter` runs the whole script. `:name` parameters, time limit, cancel.
 - Execution plan as a tree (Explain/Analyze) with the most expensive node highlighted and warnings for bad estimates.
-- Open and save scripts as `.sql` files.
+- Scripts folder, `.sql` files and your own snippets.
 
 **Work with data**
 - Table viewer with pagination, multi-column sorting, per-column filters (`>5`, `=x`, `^x`, `null`…), estimated or exact count and a cell inspector with formatted JSON.
-- **Safe editing**: edited cells, new rows and deleted rows stay as pending changes; you review the SQL and all of it is applied together in one transaction, with concurrent-change detection.
+- **Safe editing**: edited cells, new rows and deleted rows stay as pending changes; you review the SQL and all of it is applied together in one transaction, with concurrent-change detection. Updatable views can be edited too.
 - Import CSV/TSV/JSON with column mapping and a dry run first; export to CSV, JSON or `INSERT` statements, streamed.
-- Pin and compare results; row view as a form.
-- Right-click on tables, views and databases: open, view DDL, new query, copy name and drop (requires write mode, shows the SQL and asks you to type the name).
+- Pin and compare results; compare two whole tables, in one connection or across two; row view as a form.
 
-**MongoDB (read-only)**
-- Tree of databases, collections and views; collection tab with a quick filter (`status=OPEN age>30 name~ana`) or JSON filter, sort, fields and paging, estimated or exact counts.
-- **Autocomplete** in the filter, sort and fields bars: field names (including nested ones such as `shipping.city`), operators and the values seen in the loaded documents; it also works inside a JSON filter (keys, `$` operators and values). Arrow keys and Tab or Enter choose, Esc closes and Ctrl+Space opens the list.
-- **Documents, Table or JSON view** of the collection. *Documents* (the default) is the mongosh / Compass list style (`_id: ObjectId('…')`, keys without quotes); *JSON* is Extended JSON. The document viewer alternates between the mongosh style (default), a tree (every BSON type visible) and JSON. The app remembers your choice. Filters that run JavaScript on the server (`$where`, `$function`) are rejected.
-- PostgreSQL and MongoDB connections can be open at the same time.
+**Design and operations (PostgreSQL)**
+- ER diagrams of a schema or of a table and its neighbours, with domain grouping, saved as SVG or PNG or copied as Mermaid.
+- Design review with read-only rules (missing primary keys or foreign key indexes, redundant indexes, risky types…) and suggested SQL that is never run for you.
+- Schema comparison between two schemas or connections, with a script you review and run yourself.
+- Operations tab: sessions, blocking, locks, tables, indexes, roles, privileges and extensions; cancel or terminate a session.
+
+**SQLite**
+- Open a database file to browse, query, edit rows, import and export. Read-only is enforced by the engine (`PRAGMA query_only`).
+
+**MongoDB**
+- Tree of databases, collections and views; collection tab with a quick filter (`status=OPEN age>30 name~ana`) or JSON filter, sort, fields, paging, estimated or exact counts and field autocomplete.
+- Documents, Table or JSON view in the mongosh / Compass style, keeping every BSON type.
+- A shell tab for a safe subset of `find` and `aggregate` (parsed, no JavaScript runs), `explain` as a tree, indexes, statistics, schema by sampling and export to JSON, NDJSON and CSV.
+- Writing, only with write mode on: insert, edit and delete documents, bulk changes with a preview, import with a dry run, indexes and drops ([details](docs/MONGODB.md)).
 
 **Redis**
 - Key browser (`SCAN`, never `KEYS`) with a folder tree split on `:`, a viewer and editor for every type (string, hash, list, set, sorted set, stream with consumer groups), JSON, hexadecimal and bit views, keys that are not UTF-8, expiry countdown and auto refresh.
@@ -51,18 +61,49 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 - TLS, mutual TLS, ACL users and an SSH tunnel. Redis has no per-session read-only mode: the app starts read-only and offers only read commands, but the real barrier is an ACL user with `+@read`.
 
 **Connect**
-- A start screen with your saved connections (engine badge, production mark, most recently used first) and a "New connection" button per engine.
-- Saved connections, with pasting of `postgresql://user:password@host:5432/db?sslmode=…`, or `mongodb://…` strings (the engine is detected from the scheme).
-- **SSH tunnel** with a private key or a password. The SSH server's host key is never accepted blindly: the first time its SHA-256 fingerprint is shown for you to confirm, it is pinned to the connection, and if it ever changes Hyrax refuses to connect.
+- A start screen with your saved connections (engine badge, production mark, most recently used first).
+- Paste `postgresql://…`, `mongodb://…` or `redis://…` strings; the engine is detected from the scheme.
+- Import connections from DBeaver and pgAdmin (passwords are never read).
+- **SSH tunnel** with a private key, a password or the SSH agent, through up to 3 jump hosts. A server's host key is never accepted blindly: the first time its SHA-256 fingerprint is shown for you to confirm, it is pinned to the connection, and if it ever changes Hyrax refuses to connect.
 
 **Safety**
-- Read-only by default; write mode needs confirmation and expires by itself after 10 minutes, enforced on the server side.
-- Connections can be marked as **production**, with stronger confirmation.
+- Read-only by default; write mode needs confirmation and expires by itself after 10 minutes, enforced in the backend.
+- Connections can be marked as **production**, with stronger confirmation. On them, destructive actions are not offered and the backend refuses them: drops, bulk deletes and, in the SQL editor, statements such as `DROP`, `TRUNCATE`, `DELETE` and `ALTER ... DROP`. What runs inside functions or `DO` blocks cannot be seen.
 - Passwords live in the operating system credential store, never in files. TLS with certificate verification.
 - Warnings for `DELETE`/`UPDATE` without `WHERE`, `DROP` and `TRUNCATE`, and a "Test (ROLLBACK)" button to see the effect without saving anything.
 - Details and residual risks in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
 
-**English and Spanish** interface (English by default): the gear icon in the sidebar opens Settings, where you change the language, the theme and erase saved data. The change applies instantly and is remembered on the device. Dark, light or automatic theme. Inter and JetBrains Mono fonts are bundled with the app.
+**English and Spanish** interface (English by default): the gear icon in the sidebar opens Settings, where you change the language, the theme and erase saved data. Dark, light or automatic theme. Inter and JetBrains Mono fonts are bundled with the app.
+
+## AI access (MCP)
+
+`hyrax-mcp` is a small [MCP](https://modelcontextprotocol.io) server that connects an AI client to Hyrax. It works with **PostgreSQL and MongoDB**.
+
+```
+MCP client ──stdio──> hyrax-mcp (no secrets) ──loopback + token──> Hyrax ──read-only tools──> database
+```
+
+**You decide what it sees**
+- Off by default. You give access per connection, to the structure only or to structure and data, for 30 minutes, 1 hour or 4 hours. Revoking is immediate and closing Hyrax revokes everything.
+- Production connections require typing the connection name.
+- The assistant sees an alias, never the host, user, password, key paths or tunnels. `hyrax-mcp` does not read the saved connections or the credential store.
+
+**Guardrails on every request**
+- Read tools only. PostgreSQL uses a separate read-only connection and runs one statement inside `BEGIN READ ONLY`, always rolled back; functions that change settings, end sessions or read server files are refused. MongoDB aggregation stages that write or run JavaScript are refused.
+- Columns and fields whose name looks like a secret (`password`, `token`, `hash`, `card_number`…) come back hidden, and queries that name them are refused.
+- 200 rows or documents, 10 seconds, 30 requests per minute per connection, and capped cell and answer sizes.
+- A local audit log with the time, connection, tool, query text and outcome, never the returned rows. If it cannot be written, access fails.
+- The local channel listens on `127.0.0.1` only while some access is active, with a new token each time.
+
+**What it does not guarantee.** Masking goes by name: a secret in a column with an innocent name, or a whole row selected as one value, is not caught. MongoDB has no read-only session. For production, connect with a database user that can only read (the `read` role in MongoDB) and cannot see sensitive columns. Whatever the assistant reads is sent to your AI provider.
+
+**Set it up.** Keep `hyrax-mcp` in the same folder as Hyrax (a build from source leaves both in `src-tauri/target/release`) and register it:
+
+```
+claude mcp add hyrax --scope user -- "C:\Hyrax\hyrax-mcp.exe"
+```
+
+The lock button in the sidebar shows this command with your own path, the access of each connection and the latest requests. Design and details in [docs/MCP.md](docs/MCP.md).
 
 ## Current limitations
 
@@ -70,34 +111,32 @@ What you should know before trusting Hyrax:
 
 **Security**
 - **The app's read-only mode is a guardrail, not a barrier.** Someone who knows Postgres can find ways around it (for example, server-side functions). The real protection is connecting with a database account that has **no write permissions**.
-- The production confirmation only works if you mark the connection as production; Hyrax cannot guess it.
+- The production protections only work if you mark the connection as production; Hyrax cannot guess it.
 - With `ssl=require` (no verification) a man in the middle could impersonate the server. Use "Encrypted and verify the certificate".
 - Query history is stored in plain text on your machine while it is enabled.
-- With an SSH tunnel open, the local port (`127.0.0.1` only) accepts connections from any process on your machine for the duration of the session, as with any port forward; Postgres still requires its own authentication.
-- The tunnel was tested against a local `sshd` with a private key; SSH password authentication and TLS verification through the tunnel have not been tested end to end. Each open database of a tunneled connection opens its own SSH session.
+- With an SSH tunnel open, the local port (`127.0.0.1` only) accepts connections from any process on your machine for the duration of the session, as with any port forward; the database still requires its own authentication.
+- The tunnel, jump hosts and agent authentication were tested against a local `sshd` (the agent with a test one, not the Windows service or Pageant); SSH password authentication and TLS verification through a PostgreSQL tunnel have not been tested end to end. Each open database of a tunneled connection opens its own SSH session.
 - Dependencies: `cargo audit` flags `crypto-bigint` (timing variations, through `russh`) with no fix available yet; details in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
 
 **Maturity**
-- Tested on **Windows** only. Linux and macOS have not been tested.
-- Not tested against a real production cluster, only against disposable PostgreSQL 17 instances.
+- Tested on **Windows** only.
+- Automated and end-to-end tests run against disposable servers; managed cloud services have not been tested.
 - No signed installer and no automatic updates yet.
 - Requires PostgreSQL 11 or later.
 
-**Data and performance**
+**Data and performance (PostgreSQL)**
 - All values are shown as text (Postgres simple protocol); there are no native types in the grid.
 - A result with more than 100,000 rows is cancelled on the server and shown as "100,000+"; up to 5,000 rows per result are kept on screen.
 - Import supports up to 200,000 rows or 64 MB per file, in UTF-8.
-- Editing requires tables with a **primary key**; views are read-only.
-- Comparing results only compares the loaded rows (up to 5,000), not whole tables.
+- Editing requires a **primary key**; views that PostgreSQL cannot update automatically are read-only.
 - `:name` parameters are substituted as escaped literals, not as bound protocol parameters, and are not detected inside strings, comments or `$$` blocks.
 
 **Not available yet**
-- SSH tunnel with `ssh-agent`, jump hosts (`ProxyJump`) or reading `~/.ssh/known_hosts`: today only a private key file or a password, with the fingerprint pinned to the connection. Connection strings with libpq parameters other than `sslmode` and `sslrootcert`.
-- Importing connections from DBeaver or pgAdmin.
-- ER diagrams, schema comparison, session monitor, role and privilege management.
-- Dropping schemas; "Go to object" does not list indexes, constraints or triggers as entries of their own.
-- Context-aware keyword autocomplete, a scripts panel and custom snippets.
-- **MongoDB** is read-only for now: you can connect (local or company servers, replica sets, TLS with a custom CA), browse databases and collections, filter, sort and page through documents, and inspect each one with its BSON types. There is no query console, `explain`, index view, export or writing yet ([plan](docs/MONGODB.md)). MongoDB has no per-session read-only mode, so use a user with the `read` role. A company server with a private CA needs its CA as a PEM file (MongoDB uses its own certificate roots, not the Windows store).
+- AI access for SQLite and Redis.
+- MySQL / MariaDB, SQL Server and cloud authentication (IAM, Azure AD). `mongodb+srv://`, Redis Cluster and Sentinel.
+- An SSH tunnel for MongoDB replica sets. A MongoDB server with a private CA needs it as a PEM file.
+- Reading `~/.ssh/known_hosts`. Connection strings with libpq parameters other than `sslmode` and `sslrootcert`.
+- Installing extensions or managing roles from the interface (the Operations tab only reads them).
 
 The full plan is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -107,6 +146,7 @@ The full plan is in [docs/ROADMAP.md](docs/ROADMAP.md).
 2. Choose "Encrypted and verify the certificate".
 3. Mark the connection as production.
 4. Enable write mode only when needed and always review the SQL before applying.
+5. If you give an AI assistant access, use that read-only account, the shortest duration, and "structure only" when that is enough.
 
 ## Saved data and how to erase it
 
@@ -131,7 +171,7 @@ npm test                         # UI, with a mocked backend
 cd src-tauri && cargo test       # backend unit tests
 ```
 
-The backend integration tests are marked `#[ignore]` and need real servers. The read tests use `HYRAX_TEST_HOST/PORT/DB/USER/PASSWORD`. The **write** tests use `HYRAX_WRITE_TEST_*` and refuse to run unless the database is named `scratch`: use them only with a disposable Postgres, never with real data. The TLS tests also need `HYRAX_TLS_CA_PATH`. The MongoDB connection test needs a disposable `mongod` (`HYRAX_MONGO_TEST_HOST` and `HYRAX_MONGO_TEST_PORT`); it only reads the server version.
+The backend integration tests are marked `#[ignore]` and need real servers. The read tests use `HYRAX_TEST_HOST/PORT/DB/USER/PASSWORD`. The **write** tests use `HYRAX_WRITE_TEST_*` and refuse to run unless the database is named `scratch`: use them only with a disposable Postgres, never with real data. The TLS tests also need `HYRAX_TLS_CA_PATH`. The MongoDB tests need a disposable `mongod` (`HYRAX_MONGO_TEST_HOST` and `HYRAX_MONGO_TEST_PORT`).
 
 ```
 cargo test -- --include-ignored
@@ -142,7 +182,9 @@ cargo test -- --include-ignored
 - [docs/ROADMAP.md](docs/ROADMAP.md): finished and pending stages.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): structure and design decisions.
 - [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md): security review and residual risks.
-- [docs/MONGODB.md](docs/MONGODB.md): plan for MongoDB support.
+- [docs/MCP.md](docs/MCP.md): AI access, its design and rules.
+- [docs/MONGODB.md](docs/MONGODB.md): MongoDB support.
+- [docs/MULTI-ENGINE.md](docs/MULTI-ENGINE.md): support for several engines.
 - [SECURITY.md](SECURITY.md): how to report vulnerabilities.
 
 ## Project status and contributions
