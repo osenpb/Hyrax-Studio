@@ -21,7 +21,8 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 **AI access (MCP)** lets an assistant such as Claude Code query the connections you choose, production included, without receiving credentials and with read tools only. See [how it is protected](#ai-access-mcp).
 
 **Browse (PostgreSQL)**
-- Server → databases → schemas → tables/views → columns tree, lazy-loaded and filterable.
+- Server → databases → schemas → tables/views → columns tree, lazy-loaded. The filter searches every schema of the databases you have open.
+- Favorite and recent tables at the top of the sidebar; opening a table from a search unfolds the tree down to it.
 - `Ctrl+N` jumps to any object by name (tables, views, functions, sequences, indexes, constraints, triggers, types); `Ctrl+Shift+N` finds a table or view across every database of your open connections; `Ctrl+Shift+A` opens the command palette.
 - DDL generated from the catalog.
 - Foreign keys are navigable both ways: from a value to the related row and, from a row, to whatever references it.
@@ -32,6 +33,7 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 - `Ctrl+Enter` or `F5` runs the selection or the statement under the cursor; `Ctrl+Shift+Enter` runs the whole script. `:name` parameters, time limit, cancel.
 - Execution plan as a tree (Explain/Analyze) with the most expensive node highlighted and warnings for bad estimates.
 - Scripts folder, `.sql` files and your own snippets.
+- Table and SQL editor tabs come back after reopening the app, without connecting until you ask.
 
 **Work with data**
 - Table viewer with pagination, multi-column sorting, per-column filters (`>5`, `=x`, `^x`, `null`…), estimated or exact count and a cell inspector with formatted JSON.
@@ -86,6 +88,7 @@ MCP client ──stdio──> hyrax-mcp (no secrets) ──loopback + token─�
 **You decide what it sees**
 - Off by default. You give access per connection, to the structure only or to structure and data, for 30 minutes, 1 hour or 4 hours. Revoking is immediate and closing Hyrax revokes everything.
 - Production connections require typing the connection name.
+- For PostgreSQL, Hyrax warns you if the connection user could write.
 - The assistant sees an alias, never the host, user, password, key paths or tunnels. `hyrax-mcp` does not read the saved connections or the credential store.
 
 **Guardrails on every request**
@@ -113,7 +116,7 @@ What you should know before trusting Hyrax:
 - **The app's read-only mode is a guardrail, not a barrier.** Someone who knows Postgres can find ways around it (for example, server-side functions). The real protection is connecting with a database account that has **no write permissions**.
 - The production protections only work if you mark the connection as production; Hyrax cannot guess it.
 - With `ssl=require` (no verification) a man in the middle could impersonate the server. Use "Encrypted and verify the certificate".
-- Query history is stored in plain text on your machine while it is enabled.
+- Query history, and the text of the SQL editors restored on the next start, are stored in plain text on your machine while history is enabled.
 - With an SSH tunnel open, the local port (`127.0.0.1` only) accepts connections from any process on your machine for the duration of the session, as with any port forward; the database still requires its own authentication.
 - The tunnel, jump hosts and agent authentication were tested against a local `sshd` (the agent with a test one, not the Windows service or Pageant); SSH password authentication and TLS verification through a PostgreSQL tunnel have not been tested end to end. Each open database of a tunneled connection opens its own SSH session.
 - Dependencies: `cargo audit` flags `crypto-bigint` (timing variations, through `russh`) with no fix available yet; details in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
