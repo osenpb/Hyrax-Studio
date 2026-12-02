@@ -2112,3 +2112,37 @@ button.engine-card:hover {
   max-height: 260px;
   overflow: auto;
 }
+
+/* Atajos de teclado al pie de la barra lateral */
+.sidebar-shortcuts {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-top: 1px solid var(--border);
+}
+.sidebar-shortcuts button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.sidebar-shortcuts .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-shortcuts .keys {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+.sidebar-shortcuts kbd {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+}

@@ -1026,6 +1026,11 @@ export default function App() {
         onReconnect={reconnect}
         onNew={() => setDialog({ profile: null })}
         openRequest={openRequest}
+        shortcuts={[
+          { keys: ["Ctrl", "N"], label: tr("Ir a objeto"), disabled: !sqlTarget, run: () => setPalette("objects") },
+          { keys: ["Ctrl", tr("Mayús"), "N"], label: tr("Buscar en todas las bases"), disabled: !sqlTarget, run: () => setPalette("everywhere") },
+          { keys: ["Ctrl", tr("Mayús"), "A"], label: tr("Comandos"), run: () => setPalette("commands") },
+        ]}
         mongoConnected={Object.fromEntries(Object.keys(mongoConnected).map((k) => [k, true]))}
         onMongoConnect={connectMongo}
         kvConnected={Object.fromEntries(Object.keys(kvConnected).map((k) => [k, true]))}

@@ -103,6 +103,13 @@ type DropTarget =
   | { type: "object"; connId: string; schema: string; name: string; kind: RelationKind }
   | { type: "database"; profile: ConnectionProfile; database: string };
 
+export interface Shortcut {
+  keys: string[];
+  label: string;
+  disabled?: boolean;
+  run: () => void;
+}
+
 interface Props {
   profiles: ConnectionProfile[];
   connected: Record<string, SessionInfo>;
@@ -139,6 +146,8 @@ interface Props {
   onDatabaseDropped: (profileId: string, database: string) => void;
   /** La pantalla de inicio pide abrir una conexión (n cambia en cada petición). */
   openRequest?: { id: string; n: number } | null;
+  /** Atajos de teclado que se enseñan al pie; al pulsarlos hacen lo mismo que el teclado. */
+  shortcuts?: Shortcut[];
   /** Conexiones de MongoDB con la sesión abierta (por id de conexión). */
   mongoConnected?: Record<string, boolean>;
   onMongoConnect: (profileId: string) => Promise<boolean>;
@@ -937,6 +946,20 @@ export default function Sidebar(props: Props) {
           );
         })}
       </div>
+      {props.shortcuts && (
+        <nav className="sidebar-shortcuts" aria-label={t("Atajos de teclado")}>
+          {props.shortcuts.map((s) => (
+            <button key={s.label} className="ghost" disabled={s.disabled} onClick={s.run}>
+              <span className="label">{s.label}</span>
+              <span className="keys">
+                {s.keys.map((k) => (
+                  <kbd key={k}>{k}</kbd>
+                ))}
+              </span>
+            </button>
+          ))}
+        </nav>
+      )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {drop &&
         (() => {

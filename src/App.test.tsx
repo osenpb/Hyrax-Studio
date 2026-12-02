@@ -1425,6 +1425,21 @@ describe("etapa 9: navegar el esquema", () => {
     });
   });
 
+  it("el pie de la barra lateral enseña los atajos y al pulsarlos abre la paleta", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const footer = await screen.findByRole("navigation", { name: "Atajos de teclado" });
+    const goto = within(footer).getByRole("button", { name: /Ir a objeto/ }) as HTMLButtonElement;
+    expect(goto.disabled).toBe(true);
+    expect(goto.textContent).toContain("CtrlN");
+
+    await user.click(await inSidebar().findByText("dev_erp"));
+    await screen.findByText("erp_db");
+    await waitFor(() => expect(goto.disabled).toBe(false));
+    await user.click(goto);
+    expect(await screen.findByRole("textbox", { name: "Ir a objeto" })).toBeTruthy();
+  });
+
   it("Ctrl+Mayús+N busca tablas en todas las bases, avisa de las que no se pudieron leer y conecta al abrir", async () => {
     const user = userEvent.setup();
     render(<App />);
