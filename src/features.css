@@ -2493,3 +2493,9 @@ button.engine-card:hover {
 .design-grid tr.dropped input { text-decoration: line-through; opacity: 0.5; }
 .design-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }
 .design-sql { margin-top: 12px; max-height: 220px; overflow: auto; padding: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; font-family: var(--mono); font-size: 12px; user-select: text; }
+.table-designer label.design-name { flex-direction: row; justify-content: flex-start; }
+.table-designer label.design-name input { width: 320px; flex: none; }
+.table-designer .design-row input:not([type="checkbox"]) { width: auto; flex: 1 1 130px; min-width: 0; }
+.table-designer .design-row select { width: auto; flex: none; }
+.table-designer .design-row strong { flex: 0 0 92px; }
+.table-designer .design-row label.inline-check { flex-direction: row; }
