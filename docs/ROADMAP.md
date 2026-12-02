@@ -73,6 +73,33 @@ Design and the nine steps are in [MULTI-ENGINE.md](MULTI-ENGINE.md).
 - ✅ Step 6: Redis (stages R1 to R5, 2026-11-30 to 2026-12-01): everything in `docs/MULTI-ENGINE.md` except Cluster and Sentinel (optional, not started).
 - ⬜ Steps 5, 7, 8 and 9: the document contract, MySQL/MariaDB, SQL Server and cloud connection methods.
 
+## Ideas backlog (noted 2026-12-02)
+
+Proposed, not scheduled. Effort is a rough estimate.
+
+**Everyday use**
+
+| Status | Idea | What it solves | Effort |
+|---|---|---|---|
+| ⬜ | Session restore | Tabs and unsaved SQL editors come back after reopening the app | Medium |
+| ⬜ | A sidebar filter that searches the whole open database | Today it only looks inside the schemas already expanded and hides nothing else; apply it to MongoDB collections too, without connecting to closed databases | Low |
+| ⬜ | Favourites and recent tables | Pin what is used all the time, without walking many schemas | Low |
+| ⬜ | Excess permissions warning | When marking a connection as production or giving AI access, say if the user can write | Low |
+| ⬜ | Backup and restore | `pg_dump` / `pg_restore` from the interface, with extra protection on production | Medium |
+| ⬜ | Quick charts | Bars or lines from a result without exporting it | Medium |
+| ⬜ | pgvector support | Summarise embeddings in the grid and view them in full apart; hide extension functions from the explorer; emit `CREATE EXTENSION` in schema comparison; help with HNSW and IVFFlat indexes. Not yet tested against pgvector | Low for the grid, more for the rest |
+
+**AI access**
+
+| Status | Idea | What it solves |
+|---|---|---|
+| ⬜ | The assistant proposes, you run | A tool that only leaves the SQL written in a Hyrax editor for review; it runs nothing |
+| ⬜ | Finer grants | Share only some schemas or tables instead of the whole database |
+| ⬜ | Per-query approval on production | Optionally see each query of the assistant before it runs |
+| ⬜ | Configurable masking | Add your own sensitive names per connection (already planned in `MCP.md`) |
+
+**Suggested order:** sidebar filter and favourites, then session restore, then per-schema AI grants. Charts and MySQL or SQL Server can wait unless the daily work asks for them. Before giving the app to other people, stage 14 still needs a signed installer and automatic updates.
+
 ## Interface language
 
 - ✅ English (default) and Spanish, switchable in Settings and applied instantly; backend errors translated; regression tests for both languages.
