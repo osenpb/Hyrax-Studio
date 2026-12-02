@@ -573,6 +573,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** Las conexiones de la portada están escondidas: se despliegan y se busca el botón. */
+async function onStart(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
+  const toggle = await screen.findByRole("button", { name: /^(Conexiones|Connections)\s*\d+$/ });
+  if (toggle.getAttribute("aria-expanded") !== "true") await user.click(toggle);
+  return screen.findByRole("button", { name });
+}
+
 describe("navegador", () => {
   it("al abrir el servidor lista sus bases de datos", async () => {
     const user = userEvent.setup();
@@ -3019,7 +3026,7 @@ describe("SQLite en la barra lateral y el editor", () => {
   const connectSqlite = async (user: ReturnType<typeof userEvent.setup>) => {
     withSqliteProfile = true;
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con ventas_lite/ }));
+    await user.click(await onStart(user, /Conectar con ventas_lite/));
     await inSidebar().findByText("ventas.db");
   };
   const itemsOf = async () => (await screen.findAllByRole("menuitem")).map((i) => i.textContent ?? "");
@@ -3087,7 +3094,7 @@ describe("SQLite en la barra lateral y el editor", () => {
   it("PostgreSQL sigue ofreciendo todo eso", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
+    await user.click(await onStart(user, /Conectar con dev_erp/));
     await inSidebar().findByText("erp_db");
     fireEvent.contextMenu(inSidebar().getByText("dev_erp"));
     const items = await itemsOf();
@@ -3294,7 +3301,7 @@ describe("pantalla de inicio", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    const start = await screen.findByRole("button", { name: /Conectar con mongo_demo/ });
+    const start = await onStart(user, /Conectar con mongo_demo/);
     expect(within(start).getByText("MongoDB")).toBeTruthy();
     const pg = screen.getByRole("button", { name: /Conectar con dev_erp/ });
     expect(within(pg).getByText("PostgreSQL")).toBeTruthy();
@@ -3338,16 +3345,30 @@ describe("pantalla de inicio", () => {
   it("abrir una conexión desde el inicio la conecta y la deja como reciente", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
+    await user.click(await onStart(user, /Conectar con dev_erp/));
     await waitFor(() => expect(calls.some((c) => c.cmd === "connect_profile" && c.args.id === "p1")).toBe(true));
     expect(JSON.parse(localStorage.getItem("hyrax-recent") ?? "[]")).toEqual(["p1"]);
+  });
+
+  it("las conexiones están escondidas hasta pulsar la flecha, que dice cuántas hay", async () => {
+    withMongoProfile = true;
+    const user = userEvent.setup();
+    render(<App />);
+    const toggle = await screen.findByRole("button", { name: /^Conexioness*2$/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: /^Conectar con / })).toBeNull();
+    await user.click(toggle);
+    expect(screen.getAllByRole("button", { name: /^Conectar con / })).toHaveLength(2);
+    await user.click(toggle);
+    expect(screen.queryByRole("button", { name: /^Conectar con / })).toBeNull();
   });
 
   it("las recientes van primero", async () => {
     withMongoProfile = true;
     localStorage.setItem("hyrax-recent", JSON.stringify(["m1"]));
+    const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole("button", { name: /Conectar con dev_erp/ });
+    await onStart(user, /Conectar con dev_erp/);
     const names = screen.getAllByRole("button", { name: /^Conectar con / }).map((b) => b.getAttribute("title"));
     expect(names).toEqual(["Conectar con mongo_demo", "Conectar con dev_erp"]);
   });
@@ -3357,7 +3378,7 @@ describe("MongoDB: explorar", () => {
   const openCollection = async (user: ReturnType<typeof userEvent.setup>) => {
     withMongoProfile = true;
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
     await screen.findByText("Ana");
@@ -3368,7 +3389,7 @@ describe("MongoDB: explorar", () => {
     mongoSystemDbs = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
 
     expect(await inSidebar().findByText("ventas")).toBeTruthy();
     expect(inSidebar().queryByText("admin")).toBeNull();
@@ -3388,7 +3409,7 @@ describe("MongoDB: explorar", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
 
     expect(await inSidebar().findByText("ventas")).toBeTruthy();
     expect(calls.some((c) => c.cmd === "mongo_connect" && c.args.id === "m1")).toBe(true);
@@ -3405,7 +3426,7 @@ describe("MongoDB: explorar", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await user.click(await inSidebar().findByText("ventas"));
     await inSidebar().findByText("orders");
     await user.type(screen.getByPlaceholderText("Filtrar tablas…"), "open");
@@ -3501,7 +3522,7 @@ describe("MongoDB: explorar", () => {
     const user = userEvent.setup();
     withMongoProfile = true;
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
     expect(await screen.findByText(/Operation exceeded time limit/)).toBeTruthy();
@@ -3512,7 +3533,7 @@ describe("MongoDB: explorar", () => {
     const user = userEvent.setup();
     withMongoProfile = true;
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     expect(await screen.findByText(/No se pudo conectar: .*Server selection timeout/)).toBeTruthy();
     expect(inSidebar().queryByText("ventas")).toBeNull();
   });
@@ -3521,7 +3542,7 @@ describe("MongoDB: explorar", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
+    await user.click(await onStart(user, /Conectar con dev_erp/));
     await inSidebar().findByText("erp_db");
     await user.click(inSidebar().getByText("mongo_demo"));
     await inSidebar().findByText("ventas");
@@ -3541,7 +3562,7 @@ describe("MongoDB: explorar", () => {
   it("reconectar vuelve a abrir la sesión de PostgreSQL sin cerrar el árbol", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
+    await user.click(await onStart(user, /Conectar con dev_erp/));
     await inSidebar().findByText("erp_db");
 
     await user.click(inSidebar().getByTitle("Reconectar (usa las credenciales guardadas)"));
@@ -3555,7 +3576,7 @@ describe("MongoDB: explorar", () => {
     reconnectFails = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
+    await user.click(await onStart(user, /Conectar con dev_erp/));
     await inSidebar().findByText("erp_db");
 
     await user.click(inSidebar().getByTitle("Reconectar (usa las credenciales guardadas)"));
@@ -3567,7 +3588,7 @@ describe("MongoDB: explorar", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await inSidebar().findByText("ventas");
 
     await user.click(inSidebar().getByTitle("Reconectar (usa las credenciales guardadas)"));
@@ -3579,7 +3600,7 @@ describe("MongoDB: explorar", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await inSidebar().findByText("ventas");
     await user.click(inSidebar().getByTitle("Desconectar"));
     await waitFor(() => expect(inSidebar().queryByText("ventas")).toBeNull());
@@ -3591,7 +3612,7 @@ describe("vista JSON de MongoDB", () => {
   const openCollection = async (user: ReturnType<typeof userEvent.setup>) => {
     withMongoProfile = true;
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
     await screen.findByText("Ana");
@@ -3642,7 +3663,7 @@ describe("MongoDB: autocompletado de la búsqueda", () => {
   const openCollection = async (user: ReturnType<typeof userEvent.setup>) => {
     withMongoProfile = true;
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
     await screen.findByText("Ana");
@@ -3740,7 +3761,7 @@ describe("vista de documentos al estilo mongosh", () => {
   const openCollection = async (user: ReturnType<typeof userEvent.setup>) => {
     withMongoProfile = true;
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
     await screen.findByText("Ana");
@@ -3780,7 +3801,7 @@ describe("MongoDB: formato por omisión y preferencia", () => {
   const open = async (user: ReturnType<typeof userEvent.setup>) => {
     withMongoProfile = true;
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
   };
@@ -3897,12 +3918,13 @@ describe("interfaz en inglés", () => {
   it("la pantalla de inicio y la barra lateral salen en inglés, sin acentos del español", async () => {
     setLang("en");
     withMongoProfile = true;
+    const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText("Desktop database client")).toBeTruthy();
     expect(screen.getByRole("button", { name: "New PostgreSQL connection" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "New MongoDB connection" })).toBeTruthy();
     expect(screen.getByText("Connections")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Connect to mongo_demo" })).toBeTruthy();
+    expect(await onStart(user, "Connect to mongo_demo")).toBeTruthy();
     expect(screen.getByText(/New connections open in read-only mode\./)).toBeTruthy();
     noSpanish(document.body);
     expect(attrs(document.body).filter((a) => SPANISH.test(a))).toEqual([]);
@@ -3942,7 +3964,7 @@ describe("interfaz en inglés", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Connect to mongo_demo" }));
+    await user.click(await onStart(user, "Connect to mongo_demo"));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
     await screen.findByText("Ana");
@@ -3974,7 +3996,7 @@ describe("interfaz en inglés", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Connect to mongo_demo" }));
+    await user.click(await onStart(user, "Connect to mongo_demo"));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
     await screen.findByText("Ana");
@@ -4112,7 +4134,7 @@ describe("errores del backend en inglés", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Connect to mongo_demo" }));
+    await user.click(await onStart(user, "Connect to mongo_demo"));
     expect(await screen.findByText("Could not connect: Could not connect to MongoDB: Server selection timeout")).toBeTruthy();
   });
 
@@ -4122,7 +4144,7 @@ describe("errores del backend en inglés", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Connect to mongo_demo" }));
+    await user.click(await onStart(user, "Connect to mongo_demo"));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
     expect(await screen.findByText("The collection name is not valid.")).toBeTruthy();
@@ -4133,7 +4155,7 @@ describe("errores del backend en inglés", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     await user.click(await inSidebar().findByText("ventas"));
     await user.dblClick(await inSidebar().findByText("orders"));
     expect(await screen.findByText("El nombre de la colección no es válido.")).toBeTruthy();
@@ -4143,7 +4165,7 @@ describe("errores del backend en inglés", () => {
 describe("crear una base de datos", () => {
   const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
+    await user.click(await onStart(user, /Conectar con dev_erp/));
     await inSidebar().findByText("erp_db");
     fireEvent.contextMenu(inSidebar().getByText("dev_erp"));
     await user.click(await screen.findByRole("menuitem", { name: /Crear base de datos/ }));
@@ -4202,7 +4224,7 @@ describe("crear una base de datos", () => {
     readOnlyState = false;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
+    await user.click(await onStart(user, /Conectar con dev_erp/));
     fireEvent.contextMenu(await inSidebar().findByText("postgres"));
     expect(await screen.findByRole("menuitem", { name: /Crear base de datos/ })).toBeTruthy();
   });
@@ -4301,7 +4323,7 @@ describe("carpetas de conexiones por categoría y motor", () => {
     );
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con dev_erp/ }));
+    await user.click(await onStart(user, /Conectar con dev_erp/));
     await inSidebar().findByText("erp_db");
     expect(hiddenBody("dev_erp", 0)).toBe(false);
     expect(hiddenBody("dev_erp", 1)).toBe(false);
@@ -4325,7 +4347,7 @@ describe("crear una colección de MongoDB", () => {
   const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     withMongoProfile = true;
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await onStart(user, /Conectar con mongo_demo/));
     fireEvent.contextMenu(await inSidebar().findByText("ventas"));
     await user.click(await screen.findByRole("menuitem", { name: /Crear colección/ }));
     return screen.findByRole("dialog", { name: "Crear colección" });

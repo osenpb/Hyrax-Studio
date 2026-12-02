@@ -65,7 +65,7 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 - TLS, mutual TLS, ACL users and an SSH tunnel. Redis has no per-session read-only mode: the app starts read-only and offers only read commands, but the real barrier is an ACL user with `+@read`.
 
 **Connect**
-- A start screen with your saved connections (engine badge, production mark, most recently used first).
+- A start screen with your saved connections (engine badge, production mark, most recently used first), hidden behind a **Connections** arrow until you open it.
 - Paste `postgresql://…`, `mongodb://…` or `redis://…` strings; the engine is detected from the scheme.
 - Import connections from DBeaver and pgAdmin (passwords are never read).
 - **SSH tunnel** with a private key, a password or the SSH agent, through up to 3 jump hosts. A server's host key is never accepted blindly: the first time its SHA-256 fingerprint is shown for you to confirm, it is pinned to the connection, and if it ever changes Hyrax refuses to connect.

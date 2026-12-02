@@ -820,6 +820,37 @@ select.small {
   letter-spacing: 0.6px;
   color: var(--muted);
 }
+.start-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -6px;
+  padding: 3px 6px;
+  border: none;
+  background: transparent;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+.start-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.start-toggle svg {
+  transition: transform 0.12s;
+}
+.start-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.start-count {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-soft);
+  font-size: 11px;
+  letter-spacing: 0;
+}
 .start-list {
   list-style: none;
   margin: 0;

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ConnectionProfile, Engine } from "../api";
 import { categoryLabel, ENGINES, engineSpec, UPCOMING_ENGINES } from "../engines";
 import EngineLogo from "./EngineLogo";
@@ -16,6 +17,8 @@ interface Props {
 /** Pantalla de inicio: una lista simple y rápida, sin tarjetas pesadas ni imágenes por conexión. */
 export default function StartScreen({ profiles, onNew, onImport, onOpen, logo }: Props) {
   const ordered = sortByRecent(profiles, recentIds());
+  /** Escondidas al llegar: la portada no enseña servidores ni usuarios sin pedirlo. */
+  const [shown, setShown] = useState(false);
   return (
     <div className="start">
       <div className="start-head">
@@ -63,13 +66,23 @@ export default function StartScreen({ profiles, onNew, onImport, onOpen, logo }:
         </button>
       </div>
 
-      <h2 className="start-title">{t("Conexiones")}</h2>
+      <h2 className="start-title">
+        {ordered.length === 0 ? (
+          t("Conexiones")
+        ) : (
+          <button type="button" className="start-toggle" aria-expanded={shown} onClick={() => setShown((s) => !s)}>
+            <Icon name="chevron" size={13} />
+            <span>{t("Conexiones")}</span>
+            <span className="start-count">{ordered.length}</span>
+          </button>
+        )}
+      </h2>
       {ordered.length === 0 ? (
         <p className="start-empty">
           {t("Todavía no hay conexiones. Crea una con los botones de arriba; también puedes pegar una cadena de conexión en el formulario y se detecta el motor.")}{" "}
           <code>postgresql://…</code> <code>mongodb://…</code>
         </p>
-      ) : (
+      ) : !shown ? null : (
         <ul className="start-list">
           {ordered.map((p) => (
             <li key={p.id}>
