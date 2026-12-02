@@ -174,20 +174,39 @@ select.small {
   border-top: 1px solid var(--border);
 }
 
-/* Estructura de la tabla. */
+/* Estructura de la tabla. Cada sección tiene su color (`--tone`), que tiñe el título y la cabecera. */
 .structure {
   flex: 1;
   overflow: auto;
   padding: 4px 16px 20px;
 }
 .structure section {
+  --tone: var(--accent);
   margin-top: 18px;
 }
+.structure .struct-fks {
+  --tone: var(--tok-type);
+}
+.structure .struct-refs {
+  --tone: #a98bff;
+}
+.structure .struct-indexes {
+  --tone: var(--warn);
+}
+.structure .struct-constraints {
+  --tone: var(--ok);
+}
+.structure .struct-triggers {
+  --tone: #e879b9;
+}
 .structure h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   margin: 0 0 8px;
   font-size: 12.5px;
   letter-spacing: 0.02em;
-  color: var(--text-soft);
+  color: var(--tone);
   text-transform: uppercase;
 }
 .struct-table {
@@ -201,9 +220,6 @@ select.small {
   white-space: normal;
   word-break: break-word;
   max-width: 640px;
-}
-.struct-table .cascade {
-  color: var(--warn);
 }
 .struct-none {
   margin: 0;
@@ -219,17 +235,97 @@ select.small {
 }
 .stats {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 20px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
   margin: 0;
   font-size: 12.5px;
 }
+.stats > div {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--tone);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tone) 7%, transparent);
+}
 .stats dt {
   color: var(--muted);
+  font-size: 11.5px;
 }
 .stats dd {
-  margin: 0;
+  margin: 2px 0 0;
   font-family: var(--mono);
+  font-size: 14px;
+}
+.structure .struct-table th {
+  background: color-mix(in srgb, var(--tone) 11%, var(--surface-2));
+  color: var(--text-soft);
+  border-bottom: 2px solid color-mix(in srgb, var(--tone) 55%, transparent);
+}
+.struct-table .struct-name {
+  font-weight: 600;
+}
+.struct-table .struct-ref {
+  color: var(--tok-type);
+}
+.struct-table tr.struct-pk td {
+  background: color-mix(in srgb, var(--warn) 7%, transparent);
+}
+.struct-type {
+  --kind: var(--text-soft);
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--kind) 13%, transparent);
+  color: var(--kind);
+}
+.type-number {
+  --kind: var(--tok-number);
+}
+.type-text {
+  --kind: var(--tok-string);
+}
+.type-time {
+  --kind: var(--tok-keyword);
+}
+.type-bool {
+  --kind: var(--warn);
+}
+.type-json {
+  --kind: #e879b9;
+}
+.type-id {
+  --kind: #a98bff;
+}
+.struct-chip {
+  --kind: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kind) 15%, transparent);
+  color: var(--kind);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+}
+.struct-chip.chip-quiet {
+  background: transparent;
+  font-weight: 400;
+}
+.struct-chip.chip-accent {
+  --kind: var(--accent);
+}
+.struct-chip.chip-ok {
+  --kind: var(--ok);
+}
+.struct-chip.chip-warn {
+  --kind: var(--warn);
+}
+.struct-chip.chip-danger {
+  --kind: var(--danger);
+}
+.struct-chip.chip-fk {
+  --kind: var(--tok-type);
 }
 .tag + .tag,
 .struct-table .tag {

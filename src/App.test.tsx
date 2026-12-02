@@ -524,6 +524,7 @@ import { parseFilter } from "./filters";
 import { toJsonRows, toTsv, tryParseJson } from "./clipboard";
 import { emptyPending, pendingCount, pkOf, rowKeyOf, stageCellEdit, stageDelete, summarize, toChangeSet } from "./editing";
 import { findDangers } from "./sqlscan";
+import { typeFamily } from "./components/StructureView";
 import App from "./App";
 
 const emptyRects = Object.assign([], { item: () => null });
@@ -1673,6 +1674,10 @@ describe("etapa 9: navegar el esquema", () => {
     await user.type(await screen.findByRole("textbox", { name: "Comandos" }), "nuevo editor");
     await user.keyboard("{Enter}");
     expect(await screen.findByText("Ejecutar todo")).toBeTruthy();
+  });
+
+  it("la estructura da color a cada tipo de dato según su familia", () => {
+    expect(["bigint", "character varying(10)", "timestamp without time zone", "boolean", "jsonb", "text[]", "uuid", "double precision", "interval", "point"].map(typeFamily)).toEqual(["number", "text", "time", "bool", "json", "json", "id", "number", "time", "other"]);
   });
 
   it("la pestaña Estructura muestra FKs, referencias, índices y estadísticas", async () => {

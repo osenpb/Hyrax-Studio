@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ForeignKey, TableStructure } from "../api";
 import { bytes, count } from "../format";
 import Icon from "./Icon";
@@ -10,6 +11,32 @@ interface Props {
 }
 
 const cols = (names: string[]) => names.join(", ");
+
+/** Familia de un tipo, para darle color: se reconoce por el nombre, también en arreglos y con longitud. */
+export function typeFamily(dataType: string): "number" | "text" | "time" | "bool" | "json" | "id" | "other" {
+  const type = dataType.toLowerCase();
+  if (type.endsWith("[]") || /^(json|jsonb|xml)\b/.test(type)) return "json";
+  if (/^(timestamp|date|time|interval|datetime)/.test(type)) return "time";
+  if (/^(bool)/.test(type)) return "bool";
+  if (/^(uuid|oid)\b/.test(type)) return "id";
+  if (/^(small|big|tiny|medium)?(int|serial)|^(integer|numeric|decimal|real|double|float|money)/.test(type)) return "number";
+  if (/(char|text|clob|name$)/.test(type)) return "text";
+  return "other";
+}
+
+function Section({ id, icon, title, count, children }: { id: string; icon: string; title: string; count?: number; children: ReactNode }) {
+  return (
+    <section className={"struct-section struct-" + id}>
+      <h3>
+        <Icon name={icon} size={13} />
+        <span>{count === undefined ? title : `${title} (${count})`}</span>
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+const Chip = ({ tone, children }: { tone: string; children: ReactNode }) => <span className={"struct-chip chip-" + tone}>{children}</span>;
 
 function FkTable({
   fks,
@@ -39,15 +66,19 @@ function FkTable({
             : { schema: fk.refSchema, table: fk.refTable };
           return (
             <tr key={`${fk.schema}.${fk.table}.${fk.name}`}>
-              <td>{fk.name}</td>
-              <td>{incoming ? `${fk.schema}.${fk.table} (${cols(fk.columns)})` : cols(fk.columns)}</td>
-              <td>
+              <td className="struct-name">{fk.name}</td>
+              <td className={incoming ? "struct-ref" : ""}>{incoming ? `${fk.schema}.${fk.table} (${cols(fk.columns)})` : cols(fk.columns)}</td>
+              <td className={incoming ? "" : "struct-ref"}>
                 {incoming
                   ? cols(fk.refColumns)
                   : `${fk.refSchema}.${fk.refTable} (${cols(fk.refColumns)})`}
               </td>
-              <td>{fk.onUpdate}</td>
-              <td className={fk.onDelete === "CASCADE" ? "cascade" : ""}>{fk.onDelete}</td>
+              <td>
+                <Chip tone={fk.onUpdate === "NO ACTION" ? "quiet" : "warn"}>{fk.onUpdate}</Chip>
+              </td>
+              <td>
+                <Chip tone={fk.onDelete === "CASCADE" ? "danger" : fk.onDelete === "NO ACTION" ? "quiet" : "warn"}>{fk.onDelete}</Chip>
+              </td>
               <td>
                 <button
                   className="small"
@@ -83,8 +114,7 @@ export default function StructureView({ structure, error, onOpenTable }: Props) 
     <div className="structure">
       {structure.comment && <p className="struct-comment">{structure.comment}</p>}
 
-      <section>
-        <h3>{t("Columnas")} ({structure.columns.length})</h3>
+      <Section id="columns" icon="table" title={t("Columnas")} count={structure.columns.length}>
         <table className="grid struct-table">
           <thead>
             <tr>
@@ -100,45 +130,56 @@ export default function StructureView({ structure, error, onOpenTable }: Props) 
           </thead>
           <tbody>
             {structure.columns.map((c, i) => (
-              <tr key={c.name}>
+              <tr key={c.name} className={c.isPrimaryKey ? "struct-pk" : undefined}>
                 <td className="rownum">{i + 1}</td>
-                <td>{c.name}</td>
+                <td className="struct-name">{c.name}</td>
                 <td>
-                  {c.dataType}
+                  <span className={"struct-type type-" + typeFamily(c.dataType)}>{c.dataType}</span>
                   {c.identity && <span className="tag tag-ok">identity {c.identity.toLowerCase()}</span>}
                   {c.generated && <span className="tag tag-ok">{t("generada")}</span>}
                 </td>
-                <td>{c.nullable ? t("sí") : t("no")}</td>
+                <td>
+                  <Chip tone={c.nullable ? "quiet" : "accent"}>{c.nullable ? t("sí") : t("no")}</Chip>
+                </td>
                 <td className={c.default === null ? "null" : ""}>{c.default ?? "—"}</td>
-                <td>{c.isPrimaryKey ? <Icon name="key" className="ic-pk" /> : ""}</td>
-                <td>{fkColumns.has(c.name) ? <Icon name="foreign" className="ic-fk" /> : ""}</td>
+                <td>
+                  {c.isPrimaryKey && (
+                    <Chip tone="warn">
+                      <Icon name="key" size={11} /> PK
+                    </Chip>
+                  )}
+                </td>
+                <td>
+                  {fkColumns.has(c.name) && (
+                    <Chip tone="fk">
+                      <Icon name="foreign" size={11} /> FK
+                    </Chip>
+                  )}
+                </td>
                 <td className={c.comment ? "" : "null"}>{c.comment ?? "—"}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </section>
+      </Section>
 
-      <section>
-        <h3>{t("Claves foráneas")} ({structure.foreignKeys.length})</h3>
+      <Section id="fks" icon="foreign" title={t("Claves foráneas")} count={structure.foreignKeys.length}>
         {structure.foreignKeys.length === 0 ? (
           <p className="muted struct-none">{t("Esta tabla no referencia a otras.")}</p>
         ) : (
           <FkTable fks={structure.foreignKeys} incoming={false} onOpenTable={onOpenTable} />
         )}
-      </section>
+      </Section>
 
-      <section>
-        <h3>{t("Referenciada por")} ({structure.referencedBy.length})</h3>
+      <Section id="refs" icon="goto" title={t("Referenciada por")} count={structure.referencedBy.length}>
         {structure.referencedBy.length === 0 ? (
           <p className="muted struct-none">{t("Ninguna otra tabla la referencia.")}</p>
         ) : (
           <FkTable fks={structure.referencedBy} incoming onOpenTable={onOpenTable} />
         )}
-      </section>
+      </Section>
 
-      <section>
-        <h3>{t("Índices")} ({structure.indexes.length})</h3>
+      <Section id="indexes" icon="search" title={t("Índices")} count={structure.indexes.length}>
         {structure.indexes.length === 0 ? (
           <p className="muted struct-none">{t("Sin índices.")}</p>
         ) : (
@@ -154,10 +195,10 @@ export default function StructureView({ structure, error, onOpenTable }: Props) 
             <tbody>
               {structure.indexes.map((i) => (
                 <tr key={i.name}>
-                  <td>{i.name}</td>
+                  <td className="struct-name">{i.name}</td>
                   <td className="wrap-cell">{i.definition}</td>
                   <td>
-                    {i.primary ? t("primaria") : i.unique ? t("única") : t("normal")}
+                    <Chip tone={i.primary ? "warn" : i.unique ? "ok" : "quiet"}>{i.primary ? t("primaria") : i.unique ? t("única") : t("normal")}</Chip>
                     {!i.valid && <span className="tag tag-danger">{t("inválido")}</span>}
                   </td>
                   <td>{bytes(i.sizeBytes)}</td>
@@ -166,10 +207,9 @@ export default function StructureView({ structure, error, onOpenTable }: Props) 
             </tbody>
           </table>
         )}
-      </section>
+      </Section>
 
-      <section>
-        <h3>{t("Restricciones")} ({plainConstraints.length})</h3>
+      <Section id="constraints" icon="lock" title={t("Restricciones")} count={plainConstraints.length}>
         {plainConstraints.length === 0 ? (
           <p className="muted struct-none">{t("Sin restricciones de clave, unicidad ni CHECK.")}</p>
         ) : (
@@ -184,9 +224,9 @@ export default function StructureView({ structure, error, onOpenTable }: Props) 
             <tbody>
               {plainConstraints.map((c) => (
                 <tr key={c.name}>
-                  <td>{c.name}</td>
+                  <td className="struct-name">{c.name}</td>
                   <td>
-                    {c.kind}
+                    <Chip tone={c.kind === "primary" ? "warn" : c.kind === "unique" ? "ok" : "accent"}>{c.kind}</Chip>
                     {!c.validated && <span className="tag tag-warn">{t("sin validar")}</span>}
                   </td>
                   <td className="wrap-cell">{c.definition}</td>
@@ -195,10 +235,9 @@ export default function StructureView({ structure, error, onOpenTable }: Props) 
             </tbody>
           </table>
         )}
-      </section>
+      </Section>
 
-      <section>
-        <h3>{t("Triggers")} ({structure.triggers.length})</h3>
+      <Section id="triggers" icon="func" title={t("Triggers")} count={structure.triggers.length}>
         {structure.triggers.length === 0 ? (
           <p className="muted struct-none">{t("Sin triggers.")}</p>
         ) : (
@@ -213,39 +252,50 @@ export default function StructureView({ structure, error, onOpenTable }: Props) 
             <tbody>
               {structure.triggers.map((t) => (
                 <tr key={t.name}>
-                  <td>{t.name}</td>
+                  <td className="struct-name">{t.name}</td>
                   <td className="wrap-cell">{t.definition}</td>
-                  <td>{t.enabled ? "activo" : "desactivado"}</td>
+                  <td>
+                    <Chip tone={t.enabled ? "ok" : "danger"}>{t.enabled ? "activo" : "desactivado"}</Chip>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-      </section>
+      </Section>
 
-      <section>
-        <h3>{t("Estadísticas")}</h3>
+      <Section id="stats" icon="chart" title={t("Estadísticas")}>
         <dl className="stats">
-          <dt>{t("Filas (estimado)")}</dt>
-          <dd>{count(s.estimatedRows)}</dd>
-          <dt>{t("Tamaño total")}</dt>
-          <dd>{bytes(s.totalBytes)}</dd>
-          <dt>{t("Datos / índices")}</dt>
-          <dd>
-            {bytes(s.tableBytes)} / {bytes(s.indexBytes)}
-          </dd>
-          <dt>{t("Filas muertas")}</dt>
-          <dd>{count(s.deadTuples)}</dd>
-          <dt>{t("Último vacuum")}</dt>
-          <dd>{s.lastVacuum ?? "nunca"}</dd>
-          <dt>{t("Último analyze")}</dt>
-          <dd>{s.lastAnalyze ?? "nunca"}</dd>
-          <dt>{t("Lecturas secuenciales / por índice")}</dt>
-          <dd>
-            {count(s.seqScans)} / {count(s.idxScans)}
-          </dd>
+          <div>
+            <dt>{t("Filas (estimado)")}</dt>
+            <dd>{count(s.estimatedRows)}</dd>
+          </div>
+          <div>
+            <dt>{t("Tamaño total")}</dt>
+            <dd>{bytes(s.totalBytes)}</dd>
+          </div>
+          <div>
+            <dt>{t("Datos / índices")}</dt>
+            <dd>{bytes(s.tableBytes)} / {bytes(s.indexBytes)}</dd>
+          </div>
+          <div>
+            <dt>{t("Filas muertas")}</dt>
+            <dd>{count(s.deadTuples)}</dd>
+          </div>
+          <div>
+            <dt>{t("Último vacuum")}</dt>
+            <dd>{s.lastVacuum ?? "nunca"}</dd>
+          </div>
+          <div>
+            <dt>{t("Último analyze")}</dt>
+            <dd>{s.lastAnalyze ?? "nunca"}</dd>
+          </div>
+          <div>
+            <dt>{t("Lecturas secuenciales / por índice")}</dt>
+            <dd>{count(s.seqScans)} / {count(s.idxScans)}</dd>
+          </div>
         </dl>
-      </section>
+      </Section>
     </div>
   );
 }
