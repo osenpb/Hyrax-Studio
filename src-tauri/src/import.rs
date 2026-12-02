@@ -92,6 +92,19 @@ pub async fn import_rows(
         return Err("La sesión está en modo solo lectura. Habilita la escritura para importar.".to_string());
     }
     let table_columns = load_editable_columns(session, schema, table).await?;
+    // Las vistas actualizables se editan fila a fila, pero no se importa en ellas.
+    let is_view = session
+        .client
+        .query_one(
+            "SELECT c.relkind = 'v' FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2",
+            &[&schema, &table],
+        )
+        .await
+        .map_err(db::err)?
+        .get::<_, bool>(0);
+    if is_view {
+        return Err("No se puede importar en vistas: elige la tabla.".to_string());
+    }
     let targets = resolve_columns(columns, &table_columns)?;
     check_rows(columns.len(), rows)?;
     let sql = build_insert_sql(schema, table, &targets);
