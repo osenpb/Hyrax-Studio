@@ -54,6 +54,7 @@ export const en: Record<string, string> = {
   "Pasa el ratón por el gráfico para ver cada valor.": "Hover over the chart to read each value.",
   "No hay valores que dibujar.": "There are no values to draw.",
   "Se dibujan las primeras {n} filas, en el orden del resultado. Agrupa u ordena en la consulta para ver otra cosa.": "The first {n} rows are drawn, in the order of the result. Group or sort in the query to see something else.",
+  "En producción no se borran filas": "Rows are not deleted in production",
   "Atajos de teclado": "Keyboard shortcuts",
   "Nuevo editor SQL": "New SQL editor",
   "Recargar bases de datos": "Reload databases",

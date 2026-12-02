@@ -997,6 +997,7 @@ impl RelationalEngine for SqliteSession {
 
     async fn apply_changes(&self, schema: &str, table: &str, changes: &ChangeSet) -> Result<ApplyResult, String> {
         check_schema(schema)?;
+        edit::refuse_deletes_in_production(self.production, changes)?;
         if self.is_read_only() {
             return Err(READ_ONLY_MESSAGE.to_string());
         }

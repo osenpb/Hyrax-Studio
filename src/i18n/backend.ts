@@ -718,6 +718,7 @@ const RULES: [string, string][] = [
   ["El nombre de la colección no puede empezar ni terminar con espacios.", "The collection name cannot start or end with spaces."],
   ["El prefijo «system.» está reservado para MongoDB.", "The “system.” prefix is reserved for MongoDB."],
   ["En producción hay que escribir el nombre de la base de datos para confirmar.", "In production you must type the database name to confirm."],
+  ["En producción Hyrax no borra filas: quita las filas marcadas para eliminar.", "In production Hyrax does not delete rows: remove the rows marked for deletion."],
   // --- shell de MongoDB ---
   ["Se esperaba «{}» en la posición {}.", "Expected “{1}” at position {2}."],
   ["Se esperaba un texto entre comillas en la posición {}.", "Expected a quoted text at position {1}."],

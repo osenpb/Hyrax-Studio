@@ -478,7 +478,7 @@ export default function TableTab({
                       </select>
                     )}
                     {editing && (
-                      <button className="small danger" onClick={() => markDeleted(selectedRows)}>
+                      <button className="small danger" disabled={production} title={production ? t("En producción no se borran filas") : undefined} onClick={() => markDeleted(selectedRows)}>
                         <Icon name="trash" size={12} /> {t("Marcar para eliminar")}
                       </button>
                     )}

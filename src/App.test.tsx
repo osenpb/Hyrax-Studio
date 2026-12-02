@@ -1042,6 +1042,19 @@ describe("edición de datos en el visor", () => {
     expect(button.title).toContain("solo lectura");
   });
 
+  it("en producción no se pueden marcar filas para eliminar", async () => {
+    readOnlyState = false;
+    productionProfile = true;
+    const user = userEvent.setup();
+    render(<App />);
+    await openOrdersEditable(user);
+    await user.click(screen.getByText("Editar datos"));
+    await user.click(screen.getByTitle(/seleccionar fila/));
+    const button = (await screen.findByText("Marcar para eliminar")).closest("button") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe("En producción no se borran filas");
+  });
+
   it("edita una celda, revisa el SQL y aplica en una transacción", async () => {
     readOnlyState = false;
     const user = userEvent.setup();

@@ -71,7 +71,7 @@ DataGrip and DBeaver do a lot, sometimes too much, and they are heavy. Hyrax Stu
 
 **Safety**
 - Read-only by default; write mode needs confirmation and expires by itself after 10 minutes, enforced in the backend.
-- Connections can be marked as **production**, with stronger confirmation. On them, destructive actions are not offered and the backend refuses them: drops, bulk deletes and, in the SQL editor, statements such as `DROP`, `TRUNCATE`, `DELETE` and `ALTER ... DROP`. What runs inside functions or `DO` blocks cannot be seen.
+- Connections can be marked as **production**, with stronger confirmation. On them, destructive actions are not offered and the backend refuses them: drops, bulk deletes, deleting rows from the table grid and, in the SQL editor, statements such as `DROP`, `TRUNCATE`, `DELETE` and `ALTER ... DROP`. What runs inside functions or `DO` blocks cannot be seen.
 - Passwords live in the operating system credential store, never in files. TLS with certificate verification.
 - Warnings for `DELETE`/`UPDATE` without `WHERE`, `DROP` and `TRUNCATE`, and a "Test (ROLLBACK)" button to see the effect without saving anything.
 - Details and residual risks in [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).

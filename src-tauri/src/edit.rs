@@ -326,12 +326,21 @@ pub async fn preview_changes(
     Ok(preview(&plan(schema, table, &columns, changes)?))
 }
 
+/// En producción la rejilla modifica e inserta, pero no borra filas (como el editor, que no ejecuta `DELETE`).
+pub fn refuse_deletes_in_production(production: bool, changes: &ChangeSet) -> Result<(), String> {
+    if production && !changes.deletes.is_empty() {
+        return Err("En producción Hyrax no borra filas: quita las filas marcadas para eliminar.".to_string());
+    }
+    Ok(())
+}
+
 pub async fn apply_changes(
     session: &Session,
     schema: &str,
     table: &str,
     changes: &ChangeSet,
 ) -> Result<ApplyResult, String> {
+    refuse_deletes_in_production(session.production, changes)?;
     if db::is_read_only(&session.client).await? {
         return Err("La sesión está en modo solo lectura. Habilita la escritura para aplicar cambios.".to_string());
     }
@@ -446,6 +455,14 @@ mod tests {
         assert!(p.display.contains("'it''s'::text"));
         assert!(p.display.contains("\"price\" IS NOT DISTINCT FROM NULL::numeric(10,2)"));
         assert!(!p.sql.contains("it's"));
+    }
+
+    #[test]
+    fn production_refuses_row_deletes_but_not_other_changes() {
+        let deletes = ChangeSet { deletes: vec![RowDelete { pk: map(&[("id", "1".to_string())]) }], ..Default::default() };
+        assert!(refuse_deletes_in_production(true, &deletes).unwrap_err().contains("producción"));
+        assert!(refuse_deletes_in_production(false, &deletes).is_ok());
+        assert!(refuse_deletes_in_production(true, &ChangeSet::default()).is_ok());
     }
 
     #[test]
