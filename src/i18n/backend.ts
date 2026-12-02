@@ -717,6 +717,7 @@ const RULES: [string, string][] = [
   ["La etapa {} debe ser un objeto.", "Stage {1} must be an object."],
   ["El nombre de la colección no puede empezar ni terminar con espacios.", "The collection name cannot start or end with spaces."],
   ["El prefijo «system.» está reservado para MongoDB.", "The “system.” prefix is reserved for MongoDB."],
+  ["Los permisos del usuario solo se comprueban en PostgreSQL.", "User permissions are only checked on PostgreSQL."],
   ["En producción hay que escribir el nombre de la base de datos para confirmar.", "In production you must type the database name to confirm."],
   ["En producción Hyrax no borra filas: quita las filas marcadas para eliminar.", "In production Hyrax does not delete rows: remove the rows marked for deletion."],
   // --- shell de MongoDB ---

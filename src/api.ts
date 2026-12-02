@@ -973,6 +973,7 @@ export const api = {
   deleteProfile: (id: string) => invoke<void>("delete_profile", { id }),
   resetAppData: (confirm: string) => invoke<number>("reset_app_data", { confirm }),
   testConnection: (profile: ConnectionProfile) => invoke<string>("test_connection", { profile }),
+  connectionWriteAccess: (profile: ConnectionProfile) => invoke<AiWriteAccess>("connection_write_access", { profile }),
   connect: (id: string, database: string) =>
     invoke<SessionInfo>("connect_profile", { id, database }),
   setReadOnly: (id: string, enabled: boolean, confirm?: string) =>

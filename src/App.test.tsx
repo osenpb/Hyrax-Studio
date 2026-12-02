@@ -26,6 +26,8 @@ let productionMongo = false;
 let extraTable = false;
 let billingSchema = false;
 let writableTables = 0;
+let writeAccess = { superuser: false, writableTables: 0, creatableSchemas: 0 };
+let writeAccessError: string | null = null;
 let mongoConnectError = "";
 let mongoFindError = "";
 let mongoSystemDbs = false;
@@ -193,6 +195,9 @@ vi.mock("@tauri-apps/api/core", () => ({
         aiGrants = [grant];
         return grant;
       }
+      case "connection_write_access":
+        if (writeAccessError) throw writeAccessError;
+        return writeAccess;
       case "mcp_write_access":
         return { superuser: false, writableTables: writableTables, creatableSchemas: 0 };
       case "mcp_revoke":
@@ -549,6 +554,8 @@ beforeEach(() => {
   reconnectFails = false;
   createError = null;
   testConnectionError = null;
+  writeAccess = { superuser: false, writableTables: 0, creatableSchemas: 0 };
+  writeAccessError = null;
   pickedSqlite = null;
   localStorage.removeItem("hyrax-recent");
   localStorage.removeItem("hyrax-quick-access");
@@ -3331,6 +3338,35 @@ describe("pantalla de inicio", () => {
 
     await user.click(within(grid).getByRole("button", { name: /Nueva conexión Redis/ }));
     expect((await screen.findByLabelText("Puerto") as HTMLInputElement).value).toBe("6379");
+  });
+
+  it("marcar producción avisa si el usuario puede escribir, y el aviso caduca al cambiar los datos", async () => {
+    writeAccess = { superuser: false, writableTables: 7, creatableSchemas: 1 };
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /Nueva conexión PostgreSQL/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Marcar como producción/ }));
+    expect(await screen.findByText(/Permisos excesivos: el usuario puede escribir \(tablas con escritura: 7; schemas donde puede crear: 1\)/)).toBeTruthy();
+    expect(calls.filter((c) => c.cmd === "connection_write_access").pop()?.args.profile).toMatchObject({ production: true, engine: "postgres" });
+
+    await user.type(screen.getByLabelText("Host"), "x");
+    expect(screen.queryByText(/Permisos excesivos/)).toBeNull();
+    writeAccess = { superuser: false, writableTables: 0, creatableSchemas: 0 };
+    await user.click(screen.getByRole("button", { name: "Comprobar permisos" }));
+    expect(await screen.findByText(/El usuario no puede escribir en esta base/)).toBeTruthy();
+  });
+
+  it("si los permisos no se pueden comprobar lo dice, y solo se miran en PostgreSQL de producción", async () => {
+    writeAccessError = "sin conexión";
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /Nueva conexión PostgreSQL/ }));
+    await user.click(screen.getByRole("button", { name: "Probar" }));
+    expect(calls.map((c) => c.cmd)).not.toContain("connection_write_access");
+    await user.click(screen.getByRole("checkbox", { name: /Marcar como producción/ }));
+    expect(await screen.findByText("No se pudieron comprobar los permisos del usuario de la base.")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "Documentos" }));
+    expect(screen.queryByRole("button", { name: "Comprobar permisos" })).toBeNull();
   });
 
   it("Nueva conexión PostgreSQL abre el formulario de PostgreSQL", async () => {

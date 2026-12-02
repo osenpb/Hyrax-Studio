@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { api, errorText, MAX_SSH_JUMPS, noMongo, noSsh, type ConnectionProfile, type Engine, type SshSettings } from "../api";
+import { api, errorText, MAX_SSH_JUMPS, noMongo, noSsh, type AiWriteAccess, type ConnectionProfile, type Engine, type SshSettings } from "../api";
 import { detectEngine, parseConnectionString, parseMongoUri, parseRedisUri } from "../connstring";
 import { CATEGORIES, categoryOf, engineCan, enginesOf, engineSpec, type EngineCategory } from "../engines";
 import { t } from "../i18n";
 import EngineLogo from "./EngineLogo";
+import Icon from "./Icon";
 import SshHopFields from "./SshHopFields";
 
 interface Props {
@@ -45,6 +46,38 @@ function blank(engine: Engine = "postgres"): ConnectionProfile {
 
 /** Nombre del archivo de una ruta de Windows o de Unix. */
 const baseName = (path: string) => path.trim().split(/[\\/]/).pop() ?? "";
+
+/** El aviso de permisos excesivos de una conexión de producción. */
+function WriteAccessNotice({ checking, result, disabled, onCheck }: { checking: boolean; result: { found: AiWriteAccess | null } | null; disabled: boolean; onCheck: () => void }) {
+  if (checking) return <div className="muted">{t("Comprobando los permisos del usuario…")}</div>;
+  const found = result?.found;
+  if (found) {
+    if (!found.superuser && found.writableTables === 0 && found.creatableSchemas === 0) {
+      return <div className="alert alert-ok">{t("El usuario no puede escribir en esta base: es lo recomendable en producción.")}</div>;
+    }
+    return (
+      <div className="alert alert-error" role="alert">
+        <Icon name="alert" size={15} />
+        <span>
+          {found.superuser
+            ? t("Permisos excesivos: el usuario es superusuario. En producción conviene una cuenta de solo lectura.")
+            : t("Permisos excesivos: el usuario puede escribir (tablas con escritura: {tables}; schemas donde puede crear: {schemas}). En producción conviene una cuenta de solo lectura.", {
+                tables: found.writableTables,
+                schemas: found.creatableSchemas,
+              })}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="write-access">
+      <span className="muted">{result ? t("No se pudieron comprobar los permisos del usuario de la base.") : t("Sin comprobar si el usuario de la base puede escribir.")}</span>
+      <button type="button" className="small" disabled={disabled} onClick={onCheck}>
+        {t("Comprobar permisos")}
+      </button>
+    </div>
+  );
+}
 
 export default function ConnectionDialog({ initial, initialEngine, onSave, onClose }: Props) {
   const [p, setP] = useState<ConnectionProfile>(
@@ -247,12 +280,36 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
     return text;
   };
 
+  // Al marcar una conexión de PostgreSQL como producción se mira si su usuario podría escribir. El resultado solo vale
+  // para los datos de conexión con los que se obtuvo.
+  const accessKey = (q: ConnectionProfile) => JSON.stringify([q.host, q.port, q.database, q.user, q.password, q.sslMode, q.caCertPath, q.ssh]);
+  const [access, setAccess] = useState<{ key: string; found: AiWriteAccess | null } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkAccess = async (q: ConnectionProfile) => {
+    const key = accessKey(q);
+    setChecking(true);
+    try {
+      setAccess({ key, found: await api.connectionWriteAccess(q) });
+    } catch {
+      setAccess({ key, found: null });
+    } finally {
+      setChecking(false);
+    }
+  };
+  const checksAccess = p.production && p.engine === "postgres";
+  const current = checksAccess && access?.key === accessKey(p) ? access : null;
+  const markProduction = (on: boolean) => {
+    set("production", on);
+    if (on && p.engine === "postgres" && valid) void checkAccess({ ...p, production: true });
+  };
+
   const test = async () => {
     setBusy(true);
     setMessage(null);
     try {
       const version = await api.testConnection(p);
       setMessage({ ok: true, text: version });
+      if (checksAccess) await checkAccess(p);
     } catch (e) {
       setMessage({ ok: false, text: explainError(errorText(e)) });
     } finally {
@@ -556,7 +613,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
           </span>
         </label>
         <label className="check">
-          <input type="checkbox" checked={p.production} onChange={(e) => set("production", e.target.checked)} />
+          <input type="checkbox" checked={p.production} onChange={(e) => markProduction(e.target.checked)} />
           <span>
             <strong>{t("Marcar como producción")}</strong>
             <small>
@@ -566,6 +623,7 @@ export default function ConnectionDialog({ initial, initialEngine, onSave, onClo
             </small>
           </span>
         </label>
+        {checksAccess && <WriteAccessNotice checking={checking} result={current} disabled={!valid || busy} onCheck={() => void checkAccess(p)} />}
         {message && <div className={"alert " + (message.ok ? "alert-ok" : "alert-error")}>{message.text}</div>}
         <div className="modal-actions">
           <button onClick={test} disabled={!valid || busy}>

@@ -157,6 +157,7 @@ pub fn run() {
             mcp::commands::mcp_revoke,
             mcp::commands::mcp_status,
             mcp::commands::mcp_write_access,
+            commands::connection_write_access,
             mcp::commands::mcp_audit,
         ])
         .run(tauri::generate_context!())

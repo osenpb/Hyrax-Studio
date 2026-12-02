@@ -6,6 +6,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::connimport;
 use crate::creating;
 use crate::db::Session;
+use crate::mcp::privileges::{self, WriteAccess};
 use crate::models::*;
 use crate::kv;
 use crate::mongo;
@@ -551,6 +552,20 @@ pub async fn test_connection(profile: ConnectionProfile) -> Result<String, Strin
     }
     let session = db::connect(&profile).await?;
     db::server_version(&session.client).await
+}
+
+/// Qué podría escribir el usuario de una conexión PostgreSQL que se está configurando (se avisa al marcarla como
+/// producción). Abre una conexión de solo lectura, consulta el catálogo y la cierra.
+#[tauri::command]
+pub async fn connection_write_access(profile: ConnectionProfile) -> Result<WriteAccess, String> {
+    let mut profile = profile;
+    if profile.engine != Engine::Postgres {
+        return Err("Los permisos del usuario solo se comprueban en PostgreSQL.".to_string());
+    }
+    load_secrets(&mut profile)?;
+    profile.read_only = true;
+    let session = db::connect(&profile).await?;
+    privileges::write_access(&session).await
 }
 
 #[tauri::command]

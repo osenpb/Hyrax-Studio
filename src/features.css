@@ -820,6 +820,12 @@ select.small {
   letter-spacing: 0.6px;
   color: var(--muted);
 }
+.write-access {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .start-toggle {
   display: inline-flex;
   align-items: center;
