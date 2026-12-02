@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import logo from "../assets/hyrax-64.png";
 import {
   api,
@@ -103,6 +103,14 @@ type DropTarget =
   | { type: "object"; connId: string; schema: string; name: string; kind: RelationKind }
   | { type: "database"; profile: ConnectionProfile; database: string };
 
+export interface RevealRequest {
+  session: string;
+  schema: string;
+  table: string;
+  kind: RelationKind;
+  n: number;
+}
+
 export interface Shortcut {
   keys: string[];
   label: string;
@@ -146,6 +154,8 @@ interface Props {
   onDatabaseDropped: (profileId: string, database: string) => void;
   /** La pantalla de inicio pide abrir una conexión (n cambia en cada petición). */
   openRequest?: { id: string; n: number } | null;
+  /** Despliega el árbol hasta una tabla o vista abierta desde un buscador (n cambia en cada petición). */
+  reveal?: RevealRequest | null;
   /** Atajos de teclado que se enseñan al pie; al pulsarlos hacen lo mismo que el teclado. */
   shortcuts?: Shortcut[];
   /** Conexiones de MongoDB con la sesión abierta (por id de conexión). */
@@ -500,7 +510,53 @@ export default function Sidebar(props: Props) {
     if (opening && !cache[id]?.relations[schema]) await loadRelations(id, schema);
   };
 
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const pendingScroll = useRef(false);
+  const treeRef = useRef<HTMLDivElement>(null);
+
+  const revealN = props.reveal?.n;
+  useEffect(() => {
+    const target = props.reveal;
+    if (!target) return;
+    const { session, schema, table, kind } = target;
+    const profile = profiles.find((p) => p.id === profileOfSession(session));
+    if (!profile) return;
+    const database = databaseOfSession(session);
+    const tk = key("table", session, schema, table);
+    revealEngine(profile.engine ?? "postgres");
+    toggle(key("conn", profile.id), true);
+    toggle(key("db", profile.id, database), true);
+    toggle(key("schema", session, schema), true);
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      next.delete(key("group", session, schema, kind));
+      return next;
+    });
+    // Un filtro que escondería la tabla se borra; si la deja a la vista, se respeta.
+    setFilter((prev) => (table.toLowerCase().includes(prev.trim().toLowerCase()) ? prev : ""));
+    setRevealed(tk);
+    pendingScroll.current = true;
+    void (async () => {
+      if (!databases[profile.id]) await loadDatabases(profile, session);
+      if (!cache[session]?.schemas?.some((s) => s.name === schema)) await loadSchemas(session);
+      // Se vuelve a leer si la tabla no está en lo ya cargado (pudo crearse después).
+      if (!cache[session]?.relations[schema]?.some((r) => r.name === table)) await loadRelations(session, schema);
+    })();
+    // Solo debe reaccionar a una petición nueva.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealN]);
+
+  // La fila aparece cuando termina de cargarse el árbol: se desplaza hasta ella una sola vez.
+  useEffect(() => {
+    if (!pendingScroll.current) return;
+    const row = treeRef.current?.querySelector("[data-revealed]");
+    if (!row) return;
+    pendingScroll.current = false;
+    row.scrollIntoView?.({ block: "center" });
+  });
+
   const clickTable = async (id: string, schema: string, table: string) => {
+    setRevealed(null);
     const k = key("table", id, schema, table);
     const opening = !expanded.has(k);
     toggle(k, opening);
@@ -601,6 +657,8 @@ export default function Sidebar(props: Props) {
           iconClass={"ic-" + rel.kind}
           expandable
           expanded={open}
+          active={revealed === tk}
+          revealed={revealed === tk}
           title={t("Doble clic para abrir los datos · clic derecho para más acciones")}
           onClick={() => clickTable(id, schema, rel.name)}
           onDoubleClick={() => props.onOpenTable(id, schema, rel.name)}
@@ -691,7 +749,7 @@ export default function Sidebar(props: Props) {
         <Icon name="search" size={13} />
         <input placeholder={t("Filtrar tablas…")} value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
-      <div className="tree">
+      <div className="tree" ref={treeRef}>
         {profiles.length === 0 && (
           <div className="empty-hint">
             <Icon name="server" size={28} />

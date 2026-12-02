@@ -24,6 +24,7 @@ let redisProduction = false;
 let aiGrants: { id: string; alias: string; level: string; production: boolean; engine: string; secondsLeft: number }[] = [];
 let productionMongo = false;
 let extraTable = false;
+let billingSchema = false;
 let mongoConnectError = "";
 let mongoFindError = "";
 let mongoSystemDbs = false;
@@ -423,8 +424,10 @@ vi.mock("@tauri-apps/api/core", () => ({
         return [
           { name: "public", isSystem: false },
           { name: "information_schema", isSystem: true },
+          ...(billingSchema ? [{ name: "billing", isSystem: false }] : []),
         ];
       case "list_relations":
+        if (args.schema === "billing") return [{ name: "invoice_lines", kind: "view" }];
         if (args.id === "sq1::ventas.db") return [{ name: "pedidos", kind: "table" }, { name: "pedidos_altos", kind: "view" }];
         return args.id === "p1::erp_db"
           ? [{ name: "orders", kind: "table" }, ...(extraTable ? [{ name: "customers", kind: "table" }] : [])]
@@ -531,6 +534,7 @@ beforeEach(() => {
   aiGrants = [];
   productionMongo = false;
   extraTable = false;
+  billingSchema = false;
   mongoConnectError = "";
   mongoFindError = "";
   mongoSystemDbs = false;
@@ -1423,6 +1427,48 @@ describe("etapa 9: navegar el esquema", () => {
       const open = calls.filter((c) => c.cmd === "table_data").pop();
       expect(open?.args.table).toBe("totals");
     });
+  });
+
+  it("abrir una tabla desde Ctrl+N despliega el árbol hasta ella aunque esté plegado y filtrado", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await inSidebar().findByText("dev_erp"));
+    await user.click(await inSidebar().findByText("erp_db"));
+    await inSidebar().findByText("orders");
+    // Se pliega la carpeta del motor (sin cambiar de base) y se deja un filtro que escondería la tabla.
+    await user.click(inSidebar().getByText("PostgreSQL"));
+    await user.type(screen.getByPlaceholderText("Filtrar tablas…"), "zzz");
+    expect(inSidebar().queryByText("orders")).toBeNull();
+
+    await user.keyboard("{Control>}n{/Control}");
+    const search = await screen.findByRole("textbox", { name: "Ir a objeto" });
+    await screen.findByText("order_total(id bigint)");
+    await user.type(search, "orders");
+    await user.keyboard("{Enter}");
+
+    const row = await waitFor(() => {
+      const found = document.querySelector(".sidebar [data-revealed]");
+      expect(found?.textContent).toContain("orders");
+      return found!;
+    });
+    expect(row.classList.contains("active")).toBe(true);
+    expect((screen.getByPlaceholderText("Filtrar tablas…") as HTMLInputElement).value).toBe("");
+  });
+
+  it("abrir desde la búsqueda entre bases despliega la base y el schema de la tabla", async () => {
+    billingSchema = true;
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await inSidebar().findByText("dev_erp"));
+    await screen.findByText("erp_db");
+
+    await user.keyboard("{Control>}{Shift>}n{/Shift}{/Control}");
+    await user.type(await screen.findByRole("textbox", { name: "Buscar en todas las bases" }), "invoice_l");
+    await screen.findByText("invoice_lines");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(document.querySelector(".sidebar [data-revealed]")?.textContent).toContain("invoice_lines"));
+    expect(calls.some((c) => c.cmd === "list_relations" && c.args.id === "p1::erp_db" && c.args.schema === "billing")).toBe(true);
   });
 
   it("el pie de la barra lateral enseña los atajos y al pulsarlos abre la paleta", async () => {

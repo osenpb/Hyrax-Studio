@@ -13,11 +13,12 @@ import {
   type KvConnectInfo,
   type ObjectKind,
   type ObjectRef,
+  type RelationKind,
   type ResultSet,
   type SessionInfo,
 } from "./api";
 import { type Capability, categoryOf, engineCan, loadEngineCatalog } from "./engines";
-import Sidebar from "./components/Sidebar";
+import Sidebar, { type RevealRequest } from "./components/Sidebar";
 import ConnectionDialog from "./components/ConnectionDialog";
 import AiAccessDialog from "./components/AiAccessDialog";
 import AiAccessPanel from "./components/AiAccessPanel";
@@ -143,6 +144,8 @@ export default function App() {
   const kvCounter = useRef(0);
   const [kvRefresh, setKvRefresh] = useState(0);
   const [openRequest, setOpenRequest] = useState<{ id: string; n: number } | null>(null);
+  const [reveal, setReveal] = useState<RevealRequest | null>(null);
+  const revealCounter = useRef(0);
   const [toDelete, setToDelete] = useState<ConnectionProfile | null>(null);
   const [aiProfile, setAiProfile] = useState<ConnectionProfile | null>(null);
   const [aiPanel, setAiPanel] = useState(false);
@@ -724,8 +727,15 @@ export default function App() {
     if (!o || !sqlTarget) return;
     setPalette(null);
     const openable = o.kind === "table" || o.kind === "view" || o.kind === "matview" || o.kind === "foreign";
+    if (openable) revealInTree(sqlTarget, o);
     if (openable && !alternate) openTable(sqlTarget, o.schema, o.name);
     else openDdl(sqlTarget, o.schema, o.name, o.kind, o.oid);
+  };
+
+  /** Lo abierto desde un buscador se despliega también en el árbol. Solo tablas y vistas: lo demás no está en él. */
+  const revealInTree = (session: string, o: ObjectRef) => {
+    revealCounter.current += 1;
+    setReveal({ session, schema: o.schema, table: o.name, kind: o.kind as RelationKind, n: revealCounter.current });
   };
 
   const connectedRef = useRef(connected);
@@ -840,7 +850,9 @@ export default function App() {
     if (!(session in connectedRef.current) && !(await connect(found.id, found.database, session))) return;
     setSelectedConn(session);
     const { o } = found;
-    if (!alternate && (o.kind === "table" || o.kind === "view" || o.kind === "matview" || o.kind === "foreign")) {
+    const openable = o.kind === "table" || o.kind === "view" || o.kind === "matview" || o.kind === "foreign";
+    if (openable) revealInTree(session, o);
+    if (openable && !alternate) {
       openTable(session, o.schema, o.name);
     } else {
       openDdl(session, o.schema, o.name, o.kind, o.oid);
@@ -1026,6 +1038,7 @@ export default function App() {
         onReconnect={reconnect}
         onNew={() => setDialog({ profile: null })}
         openRequest={openRequest}
+        reveal={reveal}
         shortcuts={[
           { keys: ["Ctrl", "N"], label: tr("Ir a objeto"), disabled: !sqlTarget, run: () => setPalette("objects") },
           { keys: ["Ctrl", tr("Mayús"), "N"], label: tr("Buscar en todas las bases"), disabled: !sqlTarget, run: () => setPalette("everywhere") },

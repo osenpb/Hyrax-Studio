@@ -11,6 +11,8 @@ export interface RowProps {
   expanded?: boolean;
   active?: boolean;
   muted?: boolean;
+  /** Fila a la que hay que desplazar el árbol (el objeto abierto desde un buscador). */
+  revealed?: boolean;
   title?: string;
   actions?: ReactNode;
   onClick?: () => void;
@@ -24,6 +26,7 @@ export function Row(p: RowProps) {
       className={"tree-row" + (p.active ? " active" : "") + (p.muted ? " muted" : "")}
       style={{ paddingLeft: 8 + p.depth * 14 }}
       title={p.title}
+      data-revealed={p.revealed || undefined}
       onClick={p.onClick}
       onDoubleClick={p.onDoubleClick}
       onContextMenu={p.onContextMenu}
