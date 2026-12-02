@@ -721,6 +721,7 @@ const RULES: [string, string][] = [
   ["El prefijo «system.» está reservado para MongoDB.", "The “system.” prefix is reserved for MongoDB."],
   ["Los permisos del usuario solo se comprueban en PostgreSQL.", "User permissions are only checked on PostgreSQL."],
   ["No se puede importar en vistas: elige la tabla.", "Importing into views is not possible: choose the table."],
+  ["Ya existe una colección con ese nombre.", "A collection with that name already exists."],
   ["En producción hay que escribir el nombre de la base de datos para confirmar.", "In production you must type the database name to confirm."],
   ["En producción Hyrax no borra filas: quita las filas marcadas para eliminar.", "In production Hyrax does not delete rows: remove the rows marked for deletion."],
   // --- shell de MongoDB ---

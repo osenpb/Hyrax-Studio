@@ -132,6 +132,10 @@ pub async fn find(client: &Client, database: &str, collection: &str, p: FindPara
 pub async fn create_collection(client: &Client, database: &str, name: &str) -> Result<String, String> {
     query::validate_database(database)?;
     query::validate_new_collection(name)?;
+    // MongoDB 7 acepta «crear» una colección que ya existe: se comprueba antes para no decir que se creó.
+    if client.database(database).list_collection_names().await.map_err(err)?.iter().any(|n| n == name) {
+        return Err("Ya existe una colección con ese nombre.".to_string());
+    }
     client.database(database).create_collection(name).await.map_err(err)?;
     Ok(format!("db.createCollection({})", serde_json::Value::String(name.to_string())))
 }
@@ -263,7 +267,7 @@ mod tests {
         let op = create_collection(&client, DB, "nueva").await.unwrap();
         assert_eq!(op, r#"db.createCollection("nueva")"#);
         assert!(list_collections(&client, DB).await.unwrap().iter().any(|c| c.name == "nueva"));
-        assert!(create_collection(&client, DB, "nueva").await.unwrap_err().contains("MongoDB"));
+        assert!(create_collection(&client, DB, "nueva").await.unwrap_err().contains("Ya existe"));
         assert!(create_collection(&client, DB, "system.x").await.is_err());
 
         // Filtro, orden y paginación
