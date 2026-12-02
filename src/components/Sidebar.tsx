@@ -21,6 +21,7 @@ import MongoNode from "./MongoNode";
 import RedisNode from "./RedisNode";
 import DropDialog, { type DropRequest } from "./DropDialog";
 import CreateDatabaseDialog, { type CreateDatabaseRequest } from "./CreateDatabaseDialog";
+import { isFavorite, sameItem, type QuickAccess, type QuickItem } from "../quickAccess";
 import { copyText } from "../clipboard";
 import { t } from "../i18n";
 import { databaseOfSession, type Engine } from "../api";
@@ -148,7 +149,7 @@ interface Props {
   /** Abre el diálogo para comparar este esquema con otro. */
   onCompareSchema: (connId: string, schema: string) => void;
   onCompareTable: (connId: string, schema: string, table: string) => void;
-  onOpenTable: (connId: string, schema: string, table: string) => void;
+  onOpenTable: (connId: string, schema: string, table: string, kind: RelationKind) => void;
   onOpenDdl: (connId: string, schema: string, name: string, kind: ObjectKind) => void;
   onSetReadOnly: (key: string, enabled: boolean, confirm?: string) => Promise<void>;
   onObjectDropped: (connId: string, schema: string, name: string) => void;
@@ -159,6 +160,11 @@ interface Props {
   reveal?: RevealRequest | null;
   /** Atajos de teclado que se enseñan al pie; al pulsarlos hacen lo mismo que el teclado. */
   shortcuts?: Shortcut[];
+  /** Tablas y vistas favoritas y recientes, arriba del árbol. */
+  quick?: QuickAccess;
+  onOpenQuick?: (item: QuickItem) => void;
+  onToggleFavorite?: (item: QuickItem) => void;
+  onClearRecents?: () => void;
   /** Conexiones de MongoDB con la sesión abierta (por id de conexión). */
   mongoConnected?: Record<string, boolean>;
   onMongoConnect: (profileId: string) => Promise<boolean>;
@@ -711,6 +717,64 @@ export default function Sidebar(props: Props) {
     );
   };
 
+  const [closedQuick, setClosedQuick] = useState<Set<string>>(new Set());
+
+  const favoriteAction = (item: QuickItem) => {
+    const on = !!props.quick && isFavorite(props.quick, item);
+    return {
+      label: on ? t("Quitar de favoritos") : t("Añadir a favoritos"),
+      run: () => props.onToggleFavorite?.(item),
+    };
+  };
+
+  /** Una de las dos listas de arriba del árbol. Pulsar una entrada la abre, conectando si hace falta. */
+  const renderQuick = (id: "favorites" | "recents", label: string, items: QuickItem[]) => {
+    const shown = items.filter(
+      (i) => profiles.some((p) => p.id === profileOfSession(i.session)) && (!needle || i.table.toLowerCase().includes(needle)),
+    );
+    if (shown.length === 0) return null;
+    const open = !closedQuick.has(id) || needle.length > 0;
+    return (
+      <div className="tree-folder">
+        <Row
+          depth={0}
+          label={label}
+          icon="pin"
+          iconClass="ic-schema"
+          expandable
+          expanded={open}
+          onClick={() =>
+            setClosedQuick((prev) => {
+              const next = new Set(prev);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })
+          }
+          actions={id === "recents" ? <ActionButton title={t("Vaciar recientes")} icon="trash" onClick={() => props.onClearRecents?.()} /> : undefined}
+        />
+        {open &&
+          shown.map((item) => {
+            const profile = profiles.find((p) => p.id === profileOfSession(item.session))!;
+            const favorite = favoriteAction(item);
+            return (
+              <Row
+                key={JSON.stringify([item.session, item.schema, item.table])}
+                depth={1}
+                label={`${item.table} · ${item.schema}`}
+                icon={GROUPS.find((g) => g.kind === item.kind)?.icon ?? "table"}
+                iconClass={"ic-" + item.kind}
+                tag={profile.production ? { text: "PROD", tone: "danger" } : undefined}
+                title={`${profile.name} / ${databaseOfSession(item.session)} · ${item.schema}.${item.table}`}
+                onClick={() => props.onOpenQuick?.(item)}
+                onContextMenu={(e) => openMenu(e, [{ key: "fav", label: favorite.label, icon: <Icon name="pin" size={13} />, onClick: favorite.run }])}
+                actions={<ActionButton title={favorite.label} icon={id === "favorites" ? "close" : "pin"} onClick={favorite.run} />}
+              />
+            );
+          })}
+      </div>
+    );
+  };
+
   const renderRelation = (id: string, schema: string, rel: RelationInfo, icon: IconName) => {
     const tk = key("table", id, schema, rel.name);
     const open = expanded.has(tk);
@@ -728,10 +792,10 @@ export default function Sidebar(props: Props) {
           revealed={revealed === tk}
           title={t("Doble clic para abrir los datos · clic derecho para más acciones")}
           onClick={() => clickTable(id, schema, rel.name)}
-          onDoubleClick={() => props.onOpenTable(id, schema, rel.name)}
+          onDoubleClick={() => props.onOpenTable(id, schema, rel.name, rel.kind)}
           onContextMenu={(e) =>
             openMenu(e, [
-              { key: "open", label: t("Abrir datos"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenTable(id, schema, rel.name) },
+              { key: "open", label: t("Abrir datos"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenTable(id, schema, rel.name, rel.kind) },
               { key: "ddl", label: t("Ver DDL"), icon: <Icon name="code" size={13} />, onClick: () => props.onOpenDdl(id, schema, rel.name, rel.kind) },
               ...(rel.kind === "table" && can(id, "schema_tools")
                 ? [{ key: "er", label: t("Diagrama ER de esta tabla"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema, rel.name) }]
@@ -747,6 +811,14 @@ export default function Sidebar(props: Props) {
                   props.onOpenSql(id, `SELECT *\nFROM ${quoteIdent(schema)}.${quoteIdent(rel.name)}\nLIMIT 100;`),
               },
               { key: "copy", label: t("Copiar nombre"), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(`${schema}.${rel.name}`) },
+              ...(props.onToggleFavorite
+                ? [
+                    (() => {
+                      const favorite = favoriteAction({ session: id, schema, table: rel.name, kind: rel.kind });
+                      return { key: "fav", label: favorite.label, icon: <Icon name="pin" size={13} />, onClick: favorite.run };
+                    })(),
+                  ]
+                : []),
               ...(profiles.find((p) => p.id === profileOfSession(id))?.production
                 ? []
                 : [
@@ -764,7 +836,7 @@ export default function Sidebar(props: Props) {
           actions={
             <>
               <ActionButton title={t("Ver DDL")} icon="code" onClick={() => props.onOpenDdl(id, schema, rel.name, rel.kind)} />
-              <ActionButton title={t("Abrir datos")} icon="open" onClick={() => props.onOpenTable(id, schema, rel.name)} />
+              <ActionButton title={t("Abrir datos")} icon="open" onClick={() => props.onOpenTable(id, schema, rel.name, rel.kind)} />
             </>
           }
         />
@@ -826,6 +898,13 @@ export default function Sidebar(props: Props) {
             </button>
           </div>
         )}
+        {props.quick && renderQuick("favorites", t("Favoritos"), props.quick.favorites)}
+        {props.quick &&
+          renderQuick(
+            "recents",
+            t("Recientes"),
+            props.quick.recents.filter((r) => !props.quick!.favorites.some((f) => sameItem(f, r))),
+          )}
         {categoryGroups.map((cat) => {
           const categoryOpen = !folderPrefs.collapsed.includes(cat.category);
           const categoryPosition = categoryGroups.findIndex((g) => g.category === cat.category);

@@ -48,6 +48,7 @@ import { markRecent } from "./recent";
 import Icon, { type IconName } from "./components/Icon";
 import { clearHistory } from "./history";
 import { clearPositionsOf } from "./erPositions";
+import { addRecent, forget, loadQuickAccess, ofProfile, saveQuickAccess, toggleFavorite, type QuickAccess, type QuickItem } from "./quickAccess";
 import { rank } from "./fuzzy";
 
 interface Tab {
@@ -146,6 +147,8 @@ export default function App() {
   const [openRequest, setOpenRequest] = useState<{ id: string; n: number } | null>(null);
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const revealCounter = useRef(0);
+  const [quick, setQuick] = useState<QuickAccess>(loadQuickAccess);
+  useEffect(() => saveQuickAccess(quick), [quick]);
   const [toDelete, setToDelete] = useState<ConnectionProfile | null>(null);
   const [aiProfile, setAiProfile] = useState<ConnectionProfile | null>(null);
   const [aiPanel, setAiPanel] = useState(false);
@@ -481,7 +484,7 @@ export default function App() {
     closeTabsOf(profileId);
   };
 
-  const openTable = (connId: string, schema: string, table: string, filters?: ColumnFilter[]) => {
+  const openTable = (connId: string, schema: string, table: string, filters?: ColumnFilter[], kind?: RelationKind) => {
     const filtered = filters && filters.length > 0 ? filters : undefined;
     const id = `t:${connId}:${schema}.${table}` + (filtered ? `:${JSON.stringify(filtered)}` : "");
     const title = filtered
@@ -493,7 +496,14 @@ export default function App() {
         : [...prev, { id, kind: "table", connId, schema, table, title, filters: filtered }],
     );
     setActiveTab(id);
+    if (!filtered) {
+      // El tipo solo decide el icono: si quien abre no lo sabe, se usa el ya guardado.
+      setQuick((prev) => addRecent(prev, { session: connId, schema, table, kind: kind ?? kindOf(prev, connId, schema, table) }));
+    }
   };
+
+  const kindOf = (list: QuickAccess, session: string, schema: string, table: string) =>
+    [...list.favorites, ...list.recents].find((i) => i.session === session && i.schema === schema && i.table === table)?.kind ?? "table";
 
   const openSql = (connId: string, initialSql?: string) => {
     sqlCounter.current += 1;
@@ -605,6 +615,7 @@ export default function App() {
     await api.deleteProfile(id).catch((e) => setBanner(errorText(e)));
     clearHistory(id);
     clearPositionsOf(id);
+    setQuick((prev) => forget(prev, ofProfile(id)));
     forgetSessions(id);
     closeTabsOf(id);
     setToDelete(null);
@@ -618,6 +629,7 @@ export default function App() {
     setActiveTab(null);
     setConnected({});
     setPins([]);
+    setQuick({ favorites: [], recents: [] });
     await reloadProfiles();
   };
 
@@ -734,7 +746,7 @@ export default function App() {
     setPalette(null);
     const openable = o.kind === "table" || o.kind === "view" || o.kind === "matview" || o.kind === "foreign";
     if (openable) revealInTree(sqlTarget, o);
-    if (openable && !alternate) openTable(sqlTarget, o.schema, o.name);
+    if (openable && !alternate) openTable(sqlTarget, o.schema, o.name, undefined, o.kind as RelationKind);
     else openDdl(sqlTarget, o.schema, o.name, o.kind, o.oid);
   };
 
@@ -859,10 +871,19 @@ export default function App() {
     const openable = o.kind === "table" || o.kind === "view" || o.kind === "matview" || o.kind === "foreign";
     if (openable) revealInTree(session, o);
     if (openable && !alternate) {
-      openTable(session, o.schema, o.name);
+      openTable(session, o.schema, o.name, undefined, o.kind as RelationKind);
     } else {
       openDdl(session, o.schema, o.name, o.kind, o.oid);
     }
+  };
+
+  /** Abre una tabla de favoritos o recientes: conecta si hace falta y la despliega en el árbol. */
+  const openQuick = async (item: QuickItem) => {
+    const { session, schema, table, kind } = item;
+    if (!(session in connectedRef.current) && !(await connect(profileOfSession(session), databaseOfSession(session), session))) return;
+    setSelectedConn(session);
+    revealInTree(session, { schema, name: table, kind, detail: null, oid: 0 });
+    openTable(session, schema, table, undefined, kind);
   };
 
   const activeTabInfo = tabs.find((t) => t.id === activeTab) ?? null;
@@ -1074,23 +1095,29 @@ export default function App() {
         onCompareSchema={(connId, schema) => setSchemaDiffDialog({ id: connId, schema })}
         onCompareTable={(id, schema, table) => setTableCompare({ id, schema, table })}
         onSetReadOnly={changeReadOnly}
-        onObjectDropped={(connId, schema, name) =>
+        quick={quick}
+        onOpenQuick={(item) => void openQuick(item)}
+        onToggleFavorite={(item) => setQuick((prev) => toggleFavorite(prev, item))}
+        onClearRecents={() => setQuick((prev) => ({ ...prev, recents: [] }))}
+        onObjectDropped={(connId, schema, name) => {
+          setQuick((prev) => forget(prev, (i) => i.session === connId && i.schema === schema && i.table === name));
           closeTabsWhere(
             (t) =>
               t.connId === connId &&
               t.schema === schema &&
               t.table === name &&
               (t.kind === "table" || t.kind === "ddl"),
-          )
-        }
+          );
+        }}
         onDatabaseDropped={(profileId, database) => {
           const key = `${profileId}::${database}`;
+          setQuick((prev) => forget(prev, (i) => i.session === key));
           setConnected((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== key)));
           closeTabsWhere((t) => t.connId === key);
           setSelectedConn((cur) => (cur === key ? null : cur));
           setNote(tr("Base de datos {name} eliminada.", { name: database }));
         }}
-        onOpenTable={(connId, schema, table) => openTable(connId, schema, table)}
+        onOpenTable={(connId, schema, table, kind) => openTable(connId, schema, table, undefined, kind)}
         onOpenDdl={openDdl}
       />
       <div className="resizer" onMouseDown={startResize} />

@@ -544,6 +544,7 @@ beforeEach(() => {
   testConnectionError = null;
   pickedSqlite = null;
   localStorage.removeItem("hyrax-recent");
+  localStorage.removeItem("hyrax-quick-access");
   calls.length = 0;
   failDatabases = false;
   readOnlyState = true;
@@ -1512,6 +1513,28 @@ describe("etapa 9: navegar el esquema", () => {
     expect(inSidebar().getAllByText("information_schema").length).toBeGreaterThan(0);
   });
 
+  it("las tablas abiertas quedan en recientes, se pueden fijar como favoritas y abrirlas conecta si hace falta", async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+    await connectAndOpenOrders(user);
+    const recent = await inSidebar().findByText("orders · public");
+    expect(inSidebar().getByText("Recientes")).toBeTruthy();
+
+    await user.click(within(recent.closest(".tree-row") as HTMLElement).getByTitle("Añadir a favoritos"));
+    expect(inSidebar().getByText("Favoritos")).toBeTruthy();
+    expect(inSidebar().queryByText("Recientes")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("hyrax-quick-access")!).favorites).toEqual([{ session: "p1::erp_db", schema: "public", table: "orders", kind: "table" }]);
+
+    // Al reabrir la aplicación no hay sesiones: pulsar la favorita conecta, abre la tabla y la despliega.
+    first.unmount();
+    calls.length = 0;
+    render(<App />);
+    await user.click(await inSidebar().findByText("orders · public"));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "connect_profile" && c.args.database === "erp_db")).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "table_data" && c.args.table === "orders")).toBe(true));
+    await waitFor(() => expect(document.querySelector(".sidebar [data-revealed]")?.textContent).toContain("orders"));
+  });
+
   it("el pie de la barra lateral enseña los atajos y al pulsarlos abre la paleta", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -1967,6 +1990,7 @@ describe("menú contextual y eliminar", () => {
       "Comparar con otra tabla…",
       "Nueva consulta SELECT",
       "Copiar nombre",
+      "Añadir a favoritos",
       "Eliminar tabla…",
     ]);
 
@@ -3951,6 +3975,7 @@ describe("interfaz en inglés: PostgreSQL", () => {
       "Compare with another table…",
       "New SELECT query",
       "Copy name",
+      "Add to favorites",
       "Drop table…",
     ]);
     check("menú", menu);
