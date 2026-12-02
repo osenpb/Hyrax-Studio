@@ -1467,4 +1467,11 @@ Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" emp
   "Copiar como tabla Markdown": "Copy as a Markdown table",
   "Haz clic en una celda para elegir la columna": "Click a cell to choose the column",
   "Copiar los valores de {name} para IN (…)": "Copy the values of {name} for IN (…)",
+  "{n} celdas": "{n} cells",
+  "{n} NULL": "{n} NULL",
+  "Suma": "Sum",
+  "Promedio": "Average",
+  "Mín": "Min",
+  "Máx": "Max",
+  "Elige celdas de una sola columna": "Pick cells from a single column",
 };

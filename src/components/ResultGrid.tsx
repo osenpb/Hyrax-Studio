@@ -3,11 +3,17 @@ import type { InsertValue, ResultSet, SortKey } from "../api";
 import { copyText, toJsonRows, toTsv, tryParseJson } from "../clipboard";
 import Icon from "./Icon";
 import { columnKeys } from "../localRows";
+import { cellStats } from "../cellStats";
 import { toInList, toInsert, toMarkdown } from "../copyFormats";
 import RowForm from "./RowForm";
 import { t } from "../i18n";
 
 type CopyFormat = "tsv" | "json" | "insert" | "markdown";
+
+interface CellAt {
+  row: number;
+  col: number;
+}
 
 export const ROW_HEIGHT = 25;
 const OVERSCAN = 15;
@@ -79,8 +85,9 @@ export function summarizeVector(value: string): string | null {
   return `[${parts.length} dim] ${parts.slice(0, VECTOR_HEAD).join(", ")}, …`;
 }
 
-function cellClass(value: string | null, selected: boolean, dirty: boolean): string {
+function cellClass(value: string | null, selected: boolean, dirty: boolean, ranged: boolean): string {
   const classes: string[] = [];
+  if (ranged) classes.push("ranged");
   if (value === null) classes.push("null");
   else if (NUMERIC.test(value)) classes.push("num");
   else if (value === "t" || value === "f" || value === "true" || value === "false") classes.push("bool");
@@ -231,6 +238,9 @@ export default function ResultGrid({
 }: Props) {
   const [selected, setSelected] = useState<{ row: number; col: number } | null>(null);
   const [rows, setRows] = useState<Set<number>>(new Set());
+  // La otra esquina del bloque de celdas: con Mayús+clic o arrastrando desde la celda marcada.
+  const [corner, setCorner] = useState<CellAt | null>(null);
+  const dragFrom = useRef<CellAt | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [jsonRaw, setJsonRaw] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -248,6 +258,7 @@ export default function ResultGrid({
     setRows(new Set());
     setAnchor(null);
     setSelected(null);
+    setCorner(null);
     setEditing(null);
     setFormRow(null);
   }, [result]);
@@ -350,8 +361,52 @@ export default function ResultGrid({
     else flash(t("Solo hay valores NULL"));
   };
 
+  const range =
+    selected && corner && (corner.row !== selected.row || corner.col !== selected.col)
+      ? {
+          top: Math.min(selected.row, corner.row),
+          bottom: Math.max(selected.row, corner.row),
+          left: Math.min(selected.col, corner.col),
+          right: Math.max(selected.col, corner.col),
+        }
+      : null;
+  const inRange = (r: number, c: number) =>
+    range !== null && r >= range.top && r <= range.bottom && c >= range.left && c <= range.right;
+  const rangeColumns = range ? result.columns.slice(range.left, range.right + 1) : [];
+  const rangeRows = range ? result.rows.slice(range.top, range.bottom + 1).map((r) => r.slice(range.left, range.right + 1)) : [];
+  const stats = range ? cellStats(rangeRows.flat()) : null;
+
+  const extendTo = (at: CellAt) => {
+    setCorner(at);
+    setRows(new Set());
+    window.getSelection()?.removeAllRanges();
+  };
+
+  const pressCell = (at: CellAt, e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    if (e.shiftKey && selected) {
+      // Sin esto, Mayús+clic marcaría además el texto de la página.
+      e.preventDefault();
+      extendTo(at);
+      return;
+    }
+    dragFrom.current = at;
+    setSelected(at);
+    setCorner(null);
+  };
+
+  const dragOver = (at: CellAt, e: React.MouseEvent) => {
+    const from = dragFrom.current;
+    if (!from || (e.buttons & 1) === 0) return;
+    if (from.row === at.row && from.col === at.col && !corner) return;
+    extendTo(at);
+  };
+
+  const copyRange = async (format: CopyFormat) => copy(formatRows(format, rangeColumns, rangeRows));
+
   const selectRow = (index: number, e: React.MouseEvent) => {
     e.stopPropagation();
+    setCorner(null);
     if (e.shiftKey && anchor !== null) {
       const [from, to] = anchor < index ? [anchor, index] : [index, anchor];
       const next = new Set<number>();
@@ -377,17 +432,23 @@ export default function ResultGrid({
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "a") {
       e.preventDefault();
+      setCorner(null);
       setRows(new Set(result.rows.map((_, i) => i)));
     } else if (mod && e.key.toLowerCase() === "c") {
       if (rows.size > 0) {
         e.preventDefault();
         void copyRows("tsv");
+      } else if (range) {
+        e.preventDefault();
+        // Como en una hoja de cálculo: solo las celdas, sin encabezados.
+        void copy(toTsv(rangeColumns, rangeRows).split("\n").slice(1).join("\n"));
       } else if (cell !== undefined && window.getSelection()?.toString() === "") {
         e.preventDefault();
         void copyText(cell ?? "").then((ok) => flash(ok ? t("Copiado") : t("No se pudo copiar")));
       }
     } else if (e.key === "Escape") {
       setRows(new Set());
+      setCorner(null);
     }
   };
 
@@ -457,9 +518,54 @@ export default function ResultGrid({
           </button>
         </div>
       )}
+      {range && stats && (
+        <div className="selection-bar range-bar">
+          <strong>{t("{n} celdas", { n: stats.cells.toLocaleString() })}</strong>
+          {stats.nulls > 0 && <span>{t("{n} NULL", { n: stats.nulls.toLocaleString() })}</span>}
+          {stats.numbers && (
+            <span className="range-stats">
+              <span>{t("Suma")} <b>{stats.numbers.sum}</b></span>
+              <span>{t("Promedio")} <b>{stats.numbers.avg}</b></span>
+              <span>{t("Mín")} <b>{stats.numbers.min}</b></span>
+              <span>{t("Máx")} <b>{stats.numbers.max}</b></span>
+            </span>
+          )}
+          <button className="small" onClick={() => void copyRange("tsv")} title={t("Copiar como TSV con encabezados (pega bien en Excel)")}>
+            <Icon name="copy" size={12} /> {t("Copiar TSV")}
+          </button>
+          <button className="small" onClick={() => void copyRange("insert")} title={t("Copiar como sentencia INSERT")}>
+            INSERT
+          </button>
+          <button className="small" onClick={() => void copyRange("markdown")} title={t("Copiar como tabla Markdown")}>
+            Markdown
+          </button>
+          <button
+            className="small"
+            disabled={rangeColumns.length !== 1}
+            title={
+              rangeColumns.length !== 1
+                ? t("Elige celdas de una sola columna")
+                : t("Copiar los valores de {name} para IN (…)", { name: rangeColumns[0] })
+            }
+            onClick={() => {
+              const text = toInList(rangeRows.map((r) => r[0]), columnTypes?.[rangeColumns[0]]);
+              if (text) void copy(text);
+              else flash(t("Solo hay valores NULL"));
+            }}
+          >
+            IN (…)
+          </button>
+          {copied && <span className="muted">{copied}</span>}
+          <span className="spacer" />
+          <button className="ghost small" onClick={() => setCorner(null)}>
+            {t("Quitar selección")}
+          </button>
+        </div>
+      )}
       <div className="grid-scroll" ref={scroller} onScroll={virtual ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}>
         <table
-          className={"grid" + (virtual ? " virtual" : "") + (sizes ? " sized" : "")}
+          className={"grid" + (virtual ? " virtual" : "") + (sizes ? " sized" : "") + (range ? " ranging" : "")}
+          onMouseUp={() => (dragFrom.current = null)}
           style={
             effective
               ? { tableLayout: "fixed", width: ROWNUM_WIDTH + effective.reduce((a, b) => a + b, 0) }
@@ -607,8 +713,13 @@ export default function ResultGrid({
                     return (
                       <td
                         key={c}
-                        className={cellClass(shown, selected?.row === r && selected.col === c, dirty)}
-                        onClick={() => setSelected({ row: r, col: c })}
+                        className={cellClass(shown, selected?.row === r && selected.col === c, dirty, inRange(r, c))}
+                        onMouseDown={(e) => pressCell({ row: r, col: c }, e)}
+                        onMouseEnter={(e) => dragOver({ row: r, col: c }, e)}
+                        onClick={(e) => {
+                          // El bloque ya se resolvió al pulsar; el clic simple marca la celda (también desde el teclado).
+                          if (!e.shiftKey && !range) setSelected({ row: r, col: c });
+                        }}
                         onDoubleClick={() => {
                           if (edit?.enabled && !deleted && !pkSet.has(name)) setEditing({ row: r, col: c });
                         }}
@@ -643,7 +754,7 @@ export default function ResultGrid({
         </table>
         {result.rows.length === 0 && !edit?.inserts.length && <div className="grid-empty">{t("Sin filas")}</div>}
       </div>
-      {selected && (
+      {selected && !range && (
         <div className="inspector">
           <div className="inspector-head">
             <strong>{column}</strong>

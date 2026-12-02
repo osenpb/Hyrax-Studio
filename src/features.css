@@ -2470,3 +2470,9 @@ button.engine-card:hover {
 
 .local-view { display: flex; align-items: center; gap: 10px; padding: 3px 10px; font-size: 12px; color: var(--text-soft); background: var(--surface-2); border-bottom: 1px solid var(--border); }
 .local-view-warn { color: var(--warn); }
+
+.grid td.ranged { background: var(--accent-soft) !important; }
+.grid.ranging tbody { user-select: none; }
+.range-bar { flex-wrap: wrap; font-size: 12px; }
+.range-stats { display: inline-flex; flex-wrap: wrap; gap: 12px; color: var(--text-soft); }
+.range-stats b { color: var(--text); font-family: var(--mono); font-weight: 600; user-select: text; }
