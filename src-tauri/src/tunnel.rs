@@ -10,7 +10,7 @@ use std::time::Duration;
 use russh::client::{self, Handler};
 use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::agent::AgentIdentity;
-use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey};
+use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, JoinSet};
 
@@ -52,7 +52,12 @@ struct Verifier {
 impl Handler for Verifier {
     type Error = russh::Error;
 
-    async fn check_server_key(&mut self, key: &PublicKey) -> Result<bool, Self::Error> {
+    async fn check_server_key(&mut self, offered: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
+        // Hyrax confía en una huella concreta: un certificado de servidor no se acepta en su lugar.
+        if offered.certificate().is_some() {
+            return Ok(false);
+        }
+        let key = offered.public_key();
         let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
         *self.seen.lock().unwrap() = Some(fingerprint.clone());
         Ok(self.expected.as_deref() == Some(fingerprint.as_str()))
