@@ -55,6 +55,8 @@ interface Props {
   onRun: (all: boolean) => void;
   onFormat: () => void;
   onSave?: () => void;
+  /** Se llama con el texto entero cada vez que cambia. */
+  onChange?: (text: string) => void;
   readOnly?: boolean;
   fill?: boolean;
 }
@@ -260,7 +262,7 @@ const sources = (...list: CompletionSource[]): Extension[] =>
   list.map((autocomplete) => EditorState.languageData.of(() => [{ autocomplete }]));
 
 const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
-  { initialValue, onRun, onFormat, onSave, readOnly = false, fill = false },
+  { initialValue, onRun, onFormat, onSave, onChange, readOnly = false, fill = false },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -275,6 +277,8 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
   runRef.current = onRun;
   formatRef.current = onFormat;
   saveRef.current = onSave;
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
 
   useEffect(() => {
     if (!host.current) return;
@@ -326,6 +330,9 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
           ),
           phrases.current.of(EditorState.phrases.of(phrasesFor())),
           EditorState.readOnly.of(readOnly),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) changeRef.current?.(update.state.doc.toString());
+          }),
           lineNumbers(),
           highlightActiveLineGutter(),
           highlightActiveLine(),

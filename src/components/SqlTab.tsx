@@ -39,6 +39,7 @@ interface Props {
   /** El motor sabe mostrar el plan de ejecución; por omisión sí. */
   canExplain?: boolean;
   initialSql?: string;
+  onTextChange?: (text: string) => void;
   onSetReadOnly: (readOnly: boolean, confirm?: string) => Promise<void>;
   onTitle: (title: string) => void;
   onPin: (label: string, result: ResultSet) => void;
@@ -67,6 +68,7 @@ export default function SqlTab({
   production,
   canExplain = true,
   initialSql,
+  onTextChange,
   onSetReadOnly,
   onTitle,
   onPin,
@@ -531,6 +533,7 @@ export default function SqlTab({
       <SqlEditor
         ref={editor}
         initialValue={initialSql ?? "SELECT 1;"}
+        onChange={onTextChange}
         onRun={(all) => runner.current(all)}
         onFormat={() => formatter.current()}
         onSave={() => saver.current()}

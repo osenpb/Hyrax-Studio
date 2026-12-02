@@ -48,6 +48,8 @@ import { markRecent } from "./recent";
 import Icon, { type IconName } from "./components/Icon";
 import { clearHistory } from "./history";
 import { clearPositionsOf } from "./erPositions";
+import { loadSession, saveSession, type SavedSession } from "./session";
+import RestoredTab from "./components/RestoredTab";
 import { addRecent, forget, loadQuickAccess, ofProfile, saveQuickAccess, toggleFavorite, type QuickAccess, type QuickItem } from "./quickAccess";
 import { rank } from "./fuzzy";
 
@@ -61,6 +63,8 @@ interface Tab {
   filters?: ColumnFilter[];
   ddl?: { kind: ObjectKind; oid: number | null };
   initialSql?: string;
+  /** Viene de la sesión anterior y todavía no se ha conectado: no se lee nada hasta que se pida. */
+  restored?: boolean;
   /** Pestañas de colección de MongoDB. */
   database?: string;
   collection?: string;
@@ -76,6 +80,9 @@ interface Tab {
 }
 
 const MAX_PINS = 8;
+
+const restoredTabs = (saved: SavedSession): Tab[] =>
+  saved.tabs.map((t) => ({ id: t.id, kind: t.kind, connId: t.connId, title: t.title, schema: t.schema, table: t.table, initialSql: t.text, restored: true }));
 
 /** Cuánto vale el índice de nombres de la búsqueda entre todas las bases antes de volver a leerlo. */
 const INDEX_TTL_MS = 2 * 60 * 1000;
@@ -135,8 +142,14 @@ export default function App() {
   const [profiles, setProfiles] = useState<ConnectionProfile[]>([]);
   const [connected, setConnected] = useState<Record<string, SessionInfo>>({});
   const [selectedConn, setSelectedConn] = useState<string | null>(null);
-  const [tabs, setTabs] = useState<Tab[]>([]);
-  const [activeTab, setActiveTab] = useState<string | null>(null);
+  const [previous] = useState(loadSession);
+  const [tabs, setTabs] = useState<Tab[]>(() => restoredTabs(previous));
+  const [activeTab, setActiveTab] = useState<string | null>(previous.active);
+  /** Texto actual de cada editor SQL: no pasa por el estado para no redibujar la aplicación en cada tecla. */
+  const sqlTexts = useRef<Record<string, string>>({});
+  const sessionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const latestSession = useRef({ tabs, activeTab });
+  latestSession.current = { tabs, activeTab };
   const [dialog, setDialog] = useState<{ profile: ConnectionProfile | null; engine?: Engine } | null>(null);
   const mongoTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const [mongoConnected, setMongoConnected] = useState<Record<string, MongoConnectInfo>>({});
@@ -173,7 +186,8 @@ export default function App() {
   const [tableCompare, setTableCompare] = useState<TableRef | null>(null);
   const [schemaDiffDialog, setSchemaDiffDialog] = useState<{ id: string; schema: string } | "empty" | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const sqlCounter = useRef(0);
+  // Los editores restaurados conservan su número: los nuevos siguen a partir del mayor.
+  const sqlCounter = useRef(Math.max(0, ...previous.tabs.map((t) => Number(/^q:(\d+)$/.exec(t.id)?.[1] ?? 0))));
   const shellCounter = useRef(0);
   const pinCounter = useRef(0);
 
@@ -677,6 +691,26 @@ export default function App() {
   // Sin pestañas no hay contexto a la vista: el botón dice sobre qué conexión va a actuar.
   const targetLabel = (name: string | undefined) => (tabs.length === 0 && name ? ` · ${name}` : "");
   const profileName = (id: string | null) => profiles.find((p) => p.id === id)?.name;
+
+  const persistSession = useCallback(() => {
+    clearTimeout(sessionTimer.current);
+    saveSession(latestSession.current.tabs, latestSession.current.activeTab, sqlTexts.current);
+  }, []);
+  const persistSoon = () => {
+    clearTimeout(sessionTimer.current);
+    sessionTimer.current = setTimeout(persistSession, 400);
+  };
+  useEffect(persistSession, [tabs, activeTab, persistSession]);
+  useEffect(() => {
+    window.addEventListener("beforeunload", persistSession);
+    return () => window.removeEventListener("beforeunload", persistSession);
+  }, [persistSession]);
+
+  // En cuanto su base tiene sesión, una pestaña restaurada pasa a ser una pestaña normal.
+  useEffect(() => {
+    if (!tabs.some((t) => t.restored && t.connId in connected)) return;
+    setTabs((prev) => prev.map((t) => (t.restored && t.connId in connected ? { ...t, restored: false } : t)));
+  }, [tabs, connected]);
 
   const cycleTheme = () => setTheme((cur) => (cur === "auto" ? "dark" : cur === "dark" ? "light" : "auto"));
 
@@ -1247,7 +1281,17 @@ export default function App() {
           )}
           {tabs.map((t) => (
             <div key={t.id} className="tab-pane" hidden={t.id !== activeTab}>
-              {t.kind === "schemadiff" ? (
+              {t.restored ? (
+                <RestoredTab
+                  name={nameOf(t.connId)}
+                  known={profiles.some((p) => p.id === profileOfSession(t.connId))}
+                  production={isProduction(t.connId)}
+                  text={t.initialSql}
+                  onConnect={async () => {
+                    if (await connect(profileOfSession(t.connId), databaseOfSession(t.connId), t.connId)) setSelectedConn(t.connId);
+                  }}
+                />
+              ) : t.kind === "schemadiff" ? (
                 <SchemaCompareTab
                   sourceId={t.cmp!.sourceId}
                   sourceSchema={t.cmp!.sourceSchema}
@@ -1374,6 +1418,10 @@ export default function App() {
                   production={isProduction(t.connId)}
                   canExplain={engineCan(engineOfSession(t.connId), "explain")}
                   initialSql={t.initialSql}
+                  onTextChange={(text) => {
+                    sqlTexts.current[t.id] = text;
+                    persistSoon();
+                  }}
                   onSetReadOnly={(enabled, confirm) => changeReadOnly(t.connId, enabled, confirm)}
                   onTitle={(title) => renameTab(t.id, title)}
                   onPin={pinResult}

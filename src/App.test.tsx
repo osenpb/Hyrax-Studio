@@ -545,6 +545,7 @@ beforeEach(() => {
   pickedSqlite = null;
   localStorage.removeItem("hyrax-recent");
   localStorage.removeItem("hyrax-quick-access");
+  localStorage.removeItem("hyrax-session");
   calls.length = 0;
   failDatabases = false;
   readOnlyState = true;
@@ -1533,6 +1534,42 @@ describe("etapa 9: navegar el esquema", () => {
     await waitFor(() => expect(calls.some((c) => c.cmd === "connect_profile" && c.args.database === "erp_db")).toBe(true));
     await waitFor(() => expect(calls.some((c) => c.cmd === "table_data" && c.args.table === "orders")).toBe(true));
     await waitFor(() => expect(document.querySelector(".sidebar [data-revealed]")?.textContent).toContain("orders"));
+  });
+
+  it("al reabrir vuelven las pestañas y el SQL sin guardar, sin conectar hasta que se pide", async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+    await connectAndOpenOrders(user);
+    await user.click(document.querySelector(".tabbar .new-sql") as HTMLElement);
+    await waitFor(() => expect(document.querySelector(".cm-editor")).not.toBeNull());
+    setEditor("SELECT 'sin guardar';", 0);
+    await waitFor(() => expect(localStorage.getItem("hyrax-session")).toContain("sin guardar"));
+
+    first.unmount();
+    calls.length = 0;
+    render(<App />);
+    expect(await screen.findByText("SELECT 'sin guardar';")).toBeTruthy();
+    expect(calls.some((c) => c.cmd === "connect_profile" || c.cmd === "table_data")).toBe(false);
+
+    await user.click(screen.getAllByRole("button", { name: "Conectar y abrir" })[0]);
+    await waitFor(() => expect(calls.some((c) => c.cmd === "connect_profile" && c.args.database === "erp_db")).toBe(true));
+    // Las dos pestañas eran de la misma base: ambas quedan vivas, y el editor con su texto.
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: "Conectar y abrir" })).toHaveLength(0));
+    await waitFor(() => expect(document.querySelector(".cm-content")?.textContent).toContain("sin guardar"));
+  });
+
+  it("con el historial desactivado el texto de los editores no se guarda", async () => {
+    localStorage.setItem("hyrax-history-enabled", "off");
+    const user = userEvent.setup();
+    render(<App />);
+    await connectAndOpenOrders(user);
+    await user.click(document.querySelector(".tabbar .new-sql") as HTMLElement);
+    await waitFor(() => expect(document.querySelector(".cm-editor")).not.toBeNull());
+    setEditor("SELECT 'privado';", 0);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(localStorage.getItem("hyrax-session")).toContain("orders");
+    expect(localStorage.getItem("hyrax-session")).not.toContain("privado");
+    localStorage.removeItem("hyrax-history-enabled");
   });
 
   it("el pie de la barra lateral enseña los atajos y al pulsarlos abre la paleta", async () => {

@@ -2146,3 +2146,24 @@ button.engine-card:hover {
   font-family: var(--mono);
   font-size: 10.5px;
 }
+
+/* Pestaña de la sesión anterior, antes de conectar */
+.restored-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px;
+  overflow: auto;
+}
+.restored-tab pre {
+  align-self: stretch;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  user-select: text;
+}
