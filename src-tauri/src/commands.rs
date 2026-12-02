@@ -496,7 +496,7 @@ pub async fn mongo_shell(
     mongo::shell::run(&s, &database, command).await
 }
 
-/// Crea una colección vacía. En producción hay que escribir el nombre de la base como confirmación.
+/// Crea una colección vacía. Exige la escritura habilitada y, en producción, escribir el nombre de la base.
 #[tauri::command]
 pub async fn mongo_create_collection(
     state: State<'_, Sessions>,
@@ -506,9 +506,7 @@ pub async fn mongo_create_collection(
     confirm: String,
 ) -> Result<String, String> {
     let s = mongo_session(&state, &id).await?;
-    if s.production && confirm != database {
-        return Err("En producción hay que escribir el nombre de la base de datos para confirmar.".to_string());
-    }
+    mongo_gate(&s, &database, &confirm)?;
     mongo::browse::create_collection(&s.client, &database, &name).await
 }
 

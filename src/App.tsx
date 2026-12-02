@@ -1107,6 +1107,8 @@ export default function App() {
         ]}
         mongoConnected={Object.fromEntries(Object.keys(mongoConnected).map((k) => [k, true]))}
         onMongoConnect={connectMongo}
+        mongoWritable={Object.fromEntries(Object.entries(mongoConnected).map(([k, info]) => [k, !info.readOnly]))}
+        onMongoSetReadOnly={changeMongoReadOnly}
         kvConnected={Object.fromEntries(Object.keys(kvConnected).map((k) => [k, true]))}
         kvWritable={Object.fromEntries(Object.entries(kvConnected).map(([k, info]) => [k, !info.readOnly]))}
         onKvConnect={connectKv}

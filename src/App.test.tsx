@@ -345,6 +345,8 @@ vi.mock("@tauri-apps/api/core", () => ({
           truncated: false,
           elapsedMs: 3,
         };
+      case "mongo_set_read_only":
+        return args.enabled;
       case "mongo_create_collection":
         if (createError) throw createError;
         return `db.createCollection(${JSON.stringify(args.name)})`;
@@ -4296,10 +4298,25 @@ describe("crear una colección de MongoDB", () => {
     return screen.findByRole("dialog", { name: "Crear colección" });
   };
   const createButton = (d: HTMLElement) => within(d).getByRole("button", { name: "Crear" }) as HTMLButtonElement;
+  const unlock = async (user: ReturnType<typeof userEvent.setup>, d: HTMLElement) => {
+    await user.click(within(d).getByRole("button", { name: "Habilitar escritura" }));
+    await waitFor(() => expect(within(d).queryByRole("button", { name: "Habilitar escritura" })).toBeNull());
+  };
+
+  it("crear una colección exige habilitar antes la escritura", async () => {
+    const user = userEvent.setup();
+    const d = await openDialog(user);
+    await user.type(within(d).getByLabelText("Nombre de la nueva colección"), "clientes");
+    expect(createButton(d).disabled).toBe(true);
+    await unlock(user, d);
+    expect(calls.filter((c) => c.cmd === "mongo_set_read_only").pop()?.args).toMatchObject({ id: "m1", enabled: false, database: "ventas" });
+    expect(createButton(d).disabled).toBe(false);
+  });
 
   it("el clic derecho en una base ofrece crear y muestra la operación antes de ejecutarla", async () => {
     const user = userEvent.setup();
     const d = await openDialog(user);
+    await unlock(user, d);
     expect(createButton(d).disabled).toBe(true);
 
     await user.type(within(d).getByLabelText("Nombre de la nueva colección"), "clientes");
@@ -4322,6 +4339,7 @@ describe("crear una colección de MongoDB", () => {
     createError = "MongoDB: not authorized";
     const user = userEvent.setup();
     const d = await openDialog(user);
+    await unlock(user, d);
     const input = within(d).getByLabelText("Nombre de la nueva colección");
 
     await user.type(input, "orders");
@@ -4348,6 +4366,8 @@ describe("crear una colección de MongoDB", () => {
     expect(createButton(d).disabled).toBe(true);
 
     await user.type(within(d).getByLabelText("Nombre de la base ventas"), "ventas");
+    expect(createButton(d).disabled).toBe(true);
+    await unlock(user, d);
     expect(createButton(d).disabled).toBe(false);
     await user.click(createButton(d));
     await waitFor(() =>

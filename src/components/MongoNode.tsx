@@ -22,6 +22,9 @@ interface Props {
   onOpenShell: (profileId: string, database?: string) => void;
   /** La pantalla de inicio pide abrir esta conexión (n cambia en cada petición). */
   openRequestN?: number;
+  /** La escritura está habilitada en esta conexión, y cómo habilitarla. */
+  writable?: boolean;
+  onSetReadOnly?: (profileId: string, database: string, readOnly: boolean, confirm?: string) => Promise<void>;
   /** Texto del filtro del árbol, en minúsculas: de las bases abiertas solo se ven las colecciones que lo contienen. */
   filter?: string;
 }
@@ -330,6 +333,8 @@ export default function MongoNode(props: Props) {
       {creating && (
         <CreateCollectionDialog
           request={creating}
+          readOnly={!props.writable}
+          onEnableWrite={async (confirm) => props.onSetReadOnly?.(id, creating.database, false, confirm)}
           onClose={() => setCreating(null)}
           onCreate={async (name, confirm) => {
             await api.mongoCreateCollection(id, creating.database, name, confirm);

@@ -13,11 +13,14 @@ export interface CreateCollectionRequest {
 
 interface Props {
   request: CreateCollectionRequest;
+  /** La conexión está en solo lectura: desde aquí se puede habilitar la escritura. */
+  readOnly: boolean;
+  onEnableWrite: (confirm?: string) => Promise<void>;
   onCreate: (name: string, confirm: string) => Promise<void>;
   onClose: () => void;
 }
 
-export default function CreateCollectionDialog({ request, onCreate, onClose }: Props) {
+export default function CreateCollectionDialog({ request, readOnly, onEnableWrite, onCreate, onClose }: Props) {
   const [name, setName] = useState("");
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,13 +31,13 @@ export default function CreateCollectionDialog({ request, onCreate, onClose }: P
   const reserved = name.startsWith("system.");
   const invalid = name.includes("$") || name.includes("\0") || name.length > 255;
   const confirmed = !request.production || typed === request.database;
-  const canCreate = name !== "" && !padded && !reserved && !invalid && !exists && confirmed && !busy;
+  const canCreate = name !== "" && !padded && !reserved && !invalid && !exists && confirmed && !readOnly && !busy;
 
-  const run = async () => {
+  const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
-      await onCreate(name, request.production ? typed : "");
+      await work();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -51,7 +54,7 @@ export default function CreateCollectionDialog({ request, onCreate, onClose }: P
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          if (canCreate) void run();
+          if (canCreate) void run(() => onCreate(name, request.production ? typed : ""));
         }}
       >
         <h2>
@@ -90,6 +93,18 @@ export default function CreateCollectionDialog({ request, onCreate, onClose }: P
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
               />
+            </div>
+          </div>
+        )}
+
+        {readOnly && (
+          <div className="alert alert-warn drop-lock">
+            <Icon name="lock" size={15} />
+            <div>
+              <div>{t("La escritura está deshabilitada. Habilítala para poder crear.")}</div>
+              <button type="button" disabled={busy || !confirmed} onClick={() => void run(() => onEnableWrite(request.production ? typed : undefined))}>
+                {t("Habilitar escritura")}
+              </button>
             </div>
           </div>
         )}

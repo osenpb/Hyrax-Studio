@@ -172,6 +172,8 @@ interface Props {
   kvConnected?: Record<string, boolean>;
   /** Conexiones de Redis con la escritura habilitada (el resto está en solo lectura). */
   kvWritable?: Record<string, boolean>;
+  mongoWritable?: Record<string, boolean>;
+  onMongoSetReadOnly?: (profileId: string, database: string, readOnly: boolean, confirm?: string) => Promise<void>;
   onKvConnect: (profileId: string) => Promise<boolean>;
   onOpenKey: (profileId: string, db: number, key: string, hex?: string | null) => void;
   onOpenKvConsole: (profileId: string, db?: number) => void;
@@ -953,6 +955,8 @@ export default function Sidebar(props: Props) {
                 profile={profile}
                 filter={needle}
                 connected={!!props.mongoConnected?.[profile.id]}
+                writable={!!props.mongoWritable?.[profile.id]}
+                onSetReadOnly={props.onMongoSetReadOnly}
                 onConnect={props.onMongoConnect}
                 onDisconnect={props.onDisconnect}
                 onReconnect={props.onReconnect}
