@@ -2,6 +2,7 @@
 //! entonces la sintaxis y que tablas, columnas, funciones y tipos existan, así que no hay que imitar sus reglas.
 
 use tokio_postgres::error::{ErrorPosition, SqlState};
+use tokio_postgres::SimpleQueryMessage;
 
 use crate::db::{self, Session};
 
@@ -23,14 +24,13 @@ pub fn checkable(sql: &str) -> bool {
 }
 
 /// ¿Está la sesión fuera de un bloque `BEGIN … COMMIT`? Dentro, un repaso fallido dejaría abortada la transacción
-/// que el usuario abrió a mano.
+/// que el usuario abrió a mano. Va por el protocolo simple: fuera de un bloque, la hora de la transacción y la de la
+/// sentencia son la misma. Con el protocolo extendido difieren siempre, porque ejecutar renueva la de la sentencia.
 async fn outside_transaction(session: &Session) -> bool {
-    session
-        .client
-        .query_one("SELECT now() = statement_timestamp()", &[])
-        .await
-        .map(|row| row.get::<_, bool>(0))
-        .unwrap_or(false)
+    let Ok(messages) = session.client.simple_query("SELECT now() = statement_timestamp()").await else {
+        return false;
+    };
+    messages.iter().any(|m| matches!(m, SimpleQueryMessage::Row(row) if row.get(0) == Some("t")))
 }
 
 /// `None` si la sentencia está bien o si no se puede comprobar sin molestar.
@@ -88,7 +88,7 @@ mod tests {
         }
     }
 
-    /// Necesita un PostgreSQL de pruebas (`HYRAX_WRITE_TEST_*`). No escribe nada.
+    /// Necesita un PostgreSQL desechable (`HYRAX_WRITE_TEST_*`): crea y borra una tabla.
     #[tokio::test]
     #[ignore]
     async fn the_server_reports_what_does_not_exist_without_running_anything() {
@@ -100,9 +100,22 @@ mod tests {
         let missing = check(&session, "SELECT nada FROM pg_class").await.unwrap().unwrap();
         assert!(missing.message.contains("nada"));
         assert_eq!(missing.position, Some(8));
+        // Los parámetros posicionales no son un error, y una sentencia correcta con varios tampoco.
+        assert_eq!(check(&session, "SELECT * FROM pg_class WHERE relname = $1").await.unwrap(), None);
+        let table = check(&session, "SELECT * FROM no_existe").await.unwrap().unwrap();
+        assert_eq!(table.position, Some(15));
         // Dentro de una transacción abierta a mano no se repasa, y la transacción sigue sana.
         session.client.batch_execute("BEGIN").await.unwrap();
         assert_eq!(check(&session, "SELECT nada FROM pg_class").await.unwrap(), None);
         session.client.batch_execute("SELECT 1; ROLLBACK").await.unwrap();
+        // Al cerrarla vuelve a repasar; y una escritura incorrecta o correcta se repasa sin ejecutarse.
+        assert!(check(&session, "SELECT nada FROM pg_class").await.unwrap().is_some());
+        db::apply_mode(&session, false).await.unwrap();
+        session.client.batch_execute("DROP TABLE IF EXISTS hyrax_check_test; CREATE TABLE hyrax_check_test (id int)").await.unwrap();
+        assert_eq!(check(&session, "INSERT INTO hyrax_check_test VALUES (1)").await.unwrap(), None);
+        assert!(check(&session, "UPDATE hyrax_check_test SET nada = 1").await.unwrap().is_some());
+        let rows = session.client.query_one("SELECT count(*) FROM hyrax_check_test", &[]).await.unwrap();
+        assert_eq!(rows.get::<_, i64>(0), 0);
+        session.client.batch_execute("DROP TABLE hyrax_check_test").await.unwrap();
     }
 }
