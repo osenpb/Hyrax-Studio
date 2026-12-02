@@ -1448,6 +1448,7 @@ export default function App() {
                   onSetReadOnly={(enabled, confirm) => changeReadOnly(t.connId, enabled, confirm)}
                   onTitle={(title) => renameTab(t.id, title)}
                   onPin={pinResult}
+                  onOpenTable={(schema, table) => openTable(t.connId, schema, table)}
                 />
               )}
             </div>

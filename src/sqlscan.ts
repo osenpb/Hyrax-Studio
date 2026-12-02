@@ -1,5 +1,13 @@
 import { t } from "./i18n";
 
+/** `codeOnly` con las mismas posiciones UTF-16 que el texto original (un emoji en una cadena ocupa dos). */
+export function alignedCode(sql: string): string {
+  const masked = Array.from(codeOnly(sql));
+  return Array.from(sql)
+    .map((ch, i) => (masked[i] === ch ? ch : (masked[i] ?? " ").repeat(ch.length)))
+    .join("");
+}
+
 export function codeOnly(sql: string): string {
   const chars = Array.from(sql);
   const n = chars.length;

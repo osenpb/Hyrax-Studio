@@ -1,5 +1,5 @@
 import type { ForeignKey } from "./api";
-import { codeOnly } from "./sqlscan";
+import { alignedCode } from "./sqlscan";
 
 export interface TableRef {
   schema: string | null;
@@ -23,12 +23,21 @@ const unquote = (s: string) => (s.startsWith('"') && s.endsWith('"') ? s.slice(1
 
 /** Tablas que aparecen tras FROM / JOIN en una sentencia, con su alias si lo tienen. */
 export function tablesIn(statement: string): TableRef[] {
-  const code = codeOnly(statement);
+  // Las coincidencias se buscan en el código sin cadenas y los nombres se leen del texto: entre comillas van vacíos.
+  const code = alignedCode(statement);
   const re = /\b(?:from|join)\s+((?:"[^"]+"|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z_][\w$]*))?)(?:\s+(?:as\s+)?("[^"]+"|[A-Za-z_][\w$]*))?/gi;
   const refs: TableRef[] = [];
   for (const m of code.matchAll(re)) {
-    const parts = m[1].split(".").map((p) => unquote(p.trim()));
-    const alias = m[2] && !NOT_ALIAS.has(unquote(m[2]).toLowerCase()) ? unquote(m[2]) : null;
+    const written = (found: string, at: number) => statement.slice(m.index + at, m.index + at + found.length);
+    const nameAt = m[0].indexOf(m[1]);
+    const parts: string[] = [];
+    let offset = 0;
+    for (const piece of m[1].split(".")) {
+      parts.push(unquote(written(piece, nameAt + offset).trim()));
+      offset += piece.length + 1;
+    }
+    const aliasText = m[2] ? unquote(written(m[2], m[0].lastIndexOf(m[2]))) : null;
+    const alias = aliasText && !NOT_ALIAS.has(aliasText.toLowerCase()) ? aliasText : null;
     refs.push(
       parts.length === 2
         ? { schema: parts[0], table: parts[1], alias }

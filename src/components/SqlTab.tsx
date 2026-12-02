@@ -6,10 +6,12 @@ import {
   errorText,
   profileOfSession,
   type ExportFormat,
+  type CompletionTable,
   type QueryOutput,
   type ResultSet,
 } from "../api";
 import { findDangers, type Danger } from "../sqlscan";
+import { nameChain, tableAt } from "../sqlNames";
 import { substituteParams, uniqueParams } from "../params";
 import { parsePlan } from "../plan";
 import { askExportPath } from "../exporting";
@@ -45,6 +47,8 @@ interface Props {
   onSetReadOnly: (readOnly: boolean, confirm?: string) => Promise<void>;
   onTitle: (title: string) => void;
   onPin: (label: string, result: ResultSet) => void;
+  /** Abrir la tabla o vista cuyo nombre se señala en el editor. */
+  onOpenTable?: (schema: string, table: string) => void;
 }
 
 const ROW_LIMIT = 5000;
@@ -74,6 +78,7 @@ export default function SqlTab({
   onSetReadOnly,
   onTitle,
   onPin,
+  onOpenTable,
 }: Props) {
   const profileId = profileOfSession(connId);
   const editor = useRef<SqlEditorHandle>(null);
@@ -96,6 +101,7 @@ export default function SqlTab({
   const [charting, setCharting] = useState<ResultSet | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory(profileId));
   const lastParams = useRef<Record<string, string | null>>({});
+  const tables = useRef<CompletionTable[]>([]);
   const runner = useRef<(all: boolean) => void>(() => undefined);
   const formatter = useRef<() => void>(() => undefined);
   const saver = useRef<() => void>(() => undefined);
@@ -112,10 +118,11 @@ export default function SqlTab({
     let cancelled = false;
     api
       .completionSchema(connId)
-      .then((tables) => {
+      .then((found) => {
         if (cancelled) return;
+        tables.current = found;
         const schema: Record<string, string[]> = {};
-        for (const t of tables) {
+        for (const t of found) {
           schema[`${t.schema}.${t.table}`] = t.columns;
           if (t.schema === "public") schema[t.table] = t.columns;
         }
@@ -230,6 +237,18 @@ export default function SqlTab({
     } finally {
       setExporting(false);
     }
+  };
+
+  const goTo = (text: string, position: number) => {
+    if (!onOpenTable) return;
+    const found = tableAt(text, position, tables.current);
+    if (found) {
+      setNotice(null);
+      onOpenTable(found.schema, found.table);
+      return;
+    }
+    const chain = nameChain(text, position);
+    if (chain) setNotice(t("No hay ninguna tabla o vista llamada {name}.", { name: chain.names.map((n) => n.value).join(".") }));
   };
 
   const formatCode = () => {
@@ -540,6 +559,7 @@ export default function SqlTab({
         onRun={(all) => runner.current(all)}
         onFormat={() => formatter.current()}
         onSave={() => saver.current()}
+        onGoto={goTo}
       />
       <div className="split-h" onMouseDown={startSplit} title={t("Arrastra para cambiar la altura del editor")} />
 

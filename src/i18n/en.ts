@@ -1474,4 +1474,5 @@ Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" emp
   "Mín": "Min",
   "Máx": "Max",
   "Elige celdas de una sola columna": "Pick cells from a single column",
+  "No hay ninguna tabla o vista llamada {name}.": "There is no table or view called {name}.",
 };

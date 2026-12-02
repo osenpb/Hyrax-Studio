@@ -55,6 +55,8 @@ interface Props {
   onRun: (all: boolean) => void;
   onFormat: () => void;
   onSave?: () => void;
+  /** Ctrl+clic o F4 sobre un nombre: recibe el texto entero y la posición. */
+  onGoto?: (text: string, position: number) => void;
   /** Se llama con el texto entero cada vez que cambia. */
   onChange?: (text: string) => void;
   readOnly?: boolean;
@@ -262,7 +264,7 @@ const sources = (...list: CompletionSource[]): Extension[] =>
   list.map((autocomplete) => EditorState.languageData.of(() => [{ autocomplete }]));
 
 const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
-  { initialValue, onRun, onFormat, onSave, onChange, readOnly = false, fill = false },
+  { initialValue, onRun, onFormat, onSave, onGoto, onChange, readOnly = false, fill = false },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -277,6 +279,8 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
   runRef.current = onRun;
   formatRef.current = onFormat;
   saveRef.current = onSave;
+  const gotoRef = useRef(onGoto);
+  gotoRef.current = onGoto;
   const changeRef = useRef(onChange);
   changeRef.current = onChange;
 
@@ -319,6 +323,14 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
                 },
               },
               {
+                key: "F4",
+                preventDefault: true,
+                run: (v) => {
+                  gotoRef.current?.(v.state.doc.toString(), v.state.selection.main.head);
+                  return true;
+                },
+              },
+              {
                 key: "Mod-s",
                 preventDefault: true,
                 run: () => {
@@ -328,6 +340,16 @@ const SqlEditor = forwardRef<SqlEditorHandle, Props>(function SqlEditor(
               },
             ]),
           ),
+          EditorView.domEventHandlers({
+            mousedown: (event, v) => {
+              if (!gotoRef.current || event.button !== 0 || !(event.ctrlKey || event.metaKey)) return false;
+              const position = v.posAtCoords({ x: event.clientX, y: event.clientY });
+              if (position === null) return false;
+              event.preventDefault();
+              gotoRef.current(v.state.doc.toString(), position);
+              return true;
+            },
+          }),
           phrases.current.of(EditorState.phrases.of(phrasesFor())),
           EditorState.readOnly.of(readOnly),
           EditorView.updateListener.of((update) => {

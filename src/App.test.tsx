@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getLang, setLang } from "./i18n";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EditorView } from "@codemirror/view";
 
@@ -1231,6 +1231,23 @@ describe("seguridad en producción y en el editor SQL", () => {
     await screen.findByText("erp_db");
     await user.click(screen.getAllByTitle("Nuevo editor SQL")[0]);
   }
+
+  it("F4 sobre el nombre de una tabla en el editor abre sus datos", async () => {
+    localStorage.removeItem("hyrax-history:p1");
+    const user = userEvent.setup();
+    render(<App />);
+    await openSqlTab(user);
+    await waitFor(() => expect(calls.some((c) => c.cmd === "completion_schema")).toBe(true));
+    const content = document.querySelector<HTMLElement>(".cm-content")!;
+    const editor = EditorView.findFromDOM(content)!;
+    act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: "SELECT * FROM orders" }, selection: { anchor: 16 } }));
+    fireEvent.keyDown(content, { key: "F4", code: "F4" });
+    await waitFor(() => expect(calls.find((c) => c.cmd === "table_data")?.args.table).toBe("orders"));
+
+    act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: "SELECT * FROM nada" }, selection: { anchor: 16 } }));
+    fireEvent.keyDown(content, { key: "F4", code: "F4" });
+    expect(await screen.findByText("No hay ninguna tabla o vista llamada nada.")).toBeTruthy();
+  });
 
   it("en producción habilitar escritura exige escribir el nombre de la base", async () => {
     productionProfile = true;
