@@ -23,6 +23,7 @@ import ConnectionDialog from "./components/ConnectionDialog";
 import AiAccessDialog from "./components/AiAccessDialog";
 import AiAccessPanel from "./components/AiAccessPanel";
 import TableTab from "./components/TableTab";
+import TableDesigner from "./components/TableDesigner";
 import SqlTab from "./components/SqlTab";
 import DdlView from "./components/DdlView";
 import Palette, { type PaletteItem } from "./components/Palette";
@@ -187,6 +188,7 @@ export default function App() {
   const [pins, setPins] = useState<Pin[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [tableCompare, setTableCompare] = useState<TableRef | null>(null);
+  const [designing, setDesigning] = useState<{ id: string; schema: string; table?: string } | null>(null);
   const [schemaDiffDialog, setSchemaDiffDialog] = useState<{ id: string; schema: string } | "empty" | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // Los editores restaurados conservan su número: los nuevos siguen a partir del mayor.
@@ -1142,6 +1144,7 @@ export default function App() {
         onOpenReview={openReview}
         onCompareSchema={(connId, schema) => setSchemaDiffDialog({ id: connId, schema })}
         onCompareTable={(id, schema, table) => setTableCompare({ id, schema, table })}
+        onDesignTable={(id, schema, table) => setDesigning({ id, schema, table })}
         onSetReadOnly={changeReadOnly}
         quick={quick}
         onOpenQuick={(item) => void openQuick(item)}
@@ -1523,6 +1526,18 @@ export default function App() {
             openSchemaCompare(req);
           }}
           onClose={() => setSchemaDiffDialog(null)}
+        />
+      )}
+      {designing && (
+        <TableDesigner
+          connId={designing.id}
+          schema={designing.schema}
+          table={designing.table}
+          onOpenSql={(sql) => {
+            openSql(designing.id, sql);
+            setDesigning(null);
+          }}
+          onClose={() => setDesigning(null)}
         />
       )}
       {tableCompare && (

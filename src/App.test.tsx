@@ -2146,6 +2146,7 @@ describe("menú contextual y eliminar", () => {
     expect(labels).toEqual([
       "Abrir datos",
       "Ver DDL",
+      "Modificar tabla…",
       "Diagrama ER de esta tabla",
       "Comparar con otra tabla…",
       "Nueva consulta SELECT",
@@ -4217,6 +4218,7 @@ describe("interfaz en inglés: PostgreSQL", () => {
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.trim())).toEqual([
       "Open data",
       "View DDL",
+      "Modify table…",
       "ER diagram of this table",
       "Compare with another table…",
       "New SELECT query",

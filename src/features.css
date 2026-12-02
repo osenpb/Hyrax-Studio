@@ -2482,3 +2482,14 @@ button.engine-card:hover {
 
 .cm-problem { text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
 .sql-problem { display: flex; align-items: center; gap: 8px; padding: 4px 12px; font-size: 12px; font-family: var(--mono); color: var(--danger); border-bottom: 1px solid var(--border); flex: none; }
+
+.modal.table-designer { width: min(880px, 94vw); max-height: 90vh; overflow: auto; }
+.design-name { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.design-grid { width: 100%; border-collapse: collapse; font-size: 12px; }
+.design-grid th { text-align: left; padding: 3px 4px; color: var(--muted); font-weight: 600; }
+.design-grid td { padding: 2px 4px; }
+.design-grid td input:not([type="checkbox"]) { width: 100%; font-family: var(--mono); }
+.design-grid tr.added td:first-child { box-shadow: inset 2px 0 0 var(--ok); }
+.design-grid tr.dropped input { text-decoration: line-through; opacity: 0.5; }
+.design-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }
+.design-sql { margin-top: 12px; max-height: 220px; overflow: auto; padding: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; font-family: var(--mono); font-size: 12px; user-select: text; }

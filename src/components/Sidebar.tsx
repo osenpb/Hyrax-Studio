@@ -150,6 +150,8 @@ interface Props {
   /** Abre el diálogo para comparar este esquema con otro. */
   onCompareSchema: (connId: string, schema: string) => void;
   onCompareTable: (connId: string, schema: string, table: string) => void;
+  /** Diseñar una tabla nueva (sin `table`) o los cambios de una que existe. */
+  onDesignTable: (connId: string, schema: string, table?: string) => void;
   onOpenTable: (connId: string, schema: string, table: string, kind: RelationKind) => void;
   onOpenDdl: (connId: string, schema: string, name: string, kind: ObjectKind) => void;
   onSetReadOnly: (key: string, enabled: boolean, confirm?: string) => Promise<void>;
@@ -684,6 +686,7 @@ export default function Sidebar(props: Props) {
             openMenu(e, [
               ...(can(id, "schema_tools")
                 ? [
+                    { key: "newtable", label: t("Nueva tabla…"), icon: <Icon name="plus" size={13} />, onClick: () => props.onDesignTable(id, schema.name) },
                     { key: "er", label: t("Diagrama ER del schema"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema.name) },
                     { key: "compare", label: t("Comparar con otro schema…"), icon: <Icon name="compare" size={13} />, onClick: () => props.onCompareSchema(id, schema.name) },
                     { key: "review", label: t("Revisar diseño del schema"), icon: <Icon name="alert" size={13} />, onClick: () => props.onOpenReview(id, schema.name) },
@@ -809,7 +812,10 @@ export default function Sidebar(props: Props) {
               { key: "open", label: t("Abrir datos"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenTable(id, schema, rel.name, rel.kind) },
               { key: "ddl", label: t("Ver DDL"), icon: <Icon name="code" size={13} />, onClick: () => props.onOpenDdl(id, schema, rel.name, rel.kind) },
               ...(rel.kind === "table" && can(id, "schema_tools")
-                ? [{ key: "er", label: t("Diagrama ER de esta tabla"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema, rel.name) }]
+                ? [
+                    { key: "design", label: t("Modificar tabla…"), icon: <Icon name="settings" size={13} />, onClick: () => props.onDesignTable(id, schema, rel.name) },
+                    { key: "er", label: t("Diagrama ER de esta tabla"), icon: <Icon name="foreign" size={13} />, onClick: () => props.onOpenDiagram(id, schema, rel.name) },
+                  ]
                 : []),
               ...((rel.kind === "table" || rel.kind === "view" || rel.kind === "matview") && can(id, "schema_tools")
                 ? [{ key: "cmp", label: t("Comparar con otra tabla…"), icon: <Icon name="compare" size={13} />, onClick: () => props.onCompareTable(id, schema, rel.name) }]
