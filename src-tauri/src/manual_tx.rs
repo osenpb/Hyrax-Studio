@@ -193,4 +193,74 @@ mod tests {
 
         outside.client.batch_execute("DROP TABLE hyrax_tx_test").await.unwrap();
     }
+
+    /// Necesita un PostgreSQL desechable (`HYRAX_WRITE_TEST_*`): escribe en él.
+    #[tokio::test]
+    #[ignore]
+    async fn a_forgotten_cancelled_or_dropped_transaction_saves_nothing() {
+        let profile = crate::testing::profile(false);
+        let outside = db::connect(&profile).await.unwrap();
+        db::apply_mode(&outside, false).await.unwrap();
+        outside
+            .client
+            .batch_execute(
+                "DROP TABLE IF EXISTS hyrax_tx_child, hyrax_tx_idle; \
+                 CREATE TABLE hyrax_tx_idle (id int PRIMARY KEY); \
+                 CREATE TABLE hyrax_tx_child (id int REFERENCES hyrax_tx_idle DEFERRABLE INITIALLY DEFERRED)",
+            )
+            .await
+            .unwrap();
+        let count = |table: &'static str| {
+            let outside = &outside;
+            async move {
+                let sql = format!("SELECT count(*) FROM {table}");
+                outside.client.query_one(&sql, &[]).await.unwrap().get::<_, i64>(0)
+            }
+        };
+
+        // Olvidada: el servidor la cierra y confirmar lo dice claramente.
+        let tx = begin(&profile).await.unwrap();
+        run(&tx, "INSERT INTO hyrax_tx_idle VALUES (1)", 10, 5000).await.unwrap();
+        tx.client.batch_execute("SET idle_in_transaction_session_timeout = 300").await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        assert_eq!(finish(&tx, true).await.unwrap_err(), CLOSED);
+        assert_eq!(count("hyrax_tx_idle").await, 0);
+
+        // Cancelada a media consulta: queda abortada y solo se puede revertir.
+        let tx = Arc::new(begin(&profile).await.unwrap());
+        run(&tx, "INSERT INTO hyrax_tx_idle VALUES (2)", 10, 5000).await.unwrap();
+        let running = {
+            let tx = tx.clone();
+            tokio::spawn(async move { run(&tx, "SELECT pg_sleep(20)", 10, 30_000).await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        db::cancel(&tx).await.unwrap();
+        let cancelled = running.await.unwrap().unwrap();
+        assert!(cancelled.aborted && cancelled.error.is_some(), "{cancelled:?}");
+        finish(&tx, false).await.unwrap();
+        assert_eq!(count("hyrax_tx_idle").await, 0);
+
+        // Un error que solo aparece al confirmar (clave foránea diferida) se informa y no guarda nada.
+        let tx = begin(&profile).await.unwrap();
+        run(&tx, "INSERT INTO hyrax_tx_child VALUES (99)", 10, 5000).await.unwrap();
+        assert!(finish(&tx, true).await.is_err());
+        assert_eq!(count("hyrax_tx_child").await, 0);
+
+        // Soltar la conexión (cerrar la app o desconectar) revierte.
+        let tx = begin(&profile).await.unwrap();
+        run(&tx, "INSERT INTO hyrax_tx_idle VALUES (3)", 10, 5000).await.unwrap();
+        drop(tx);
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert_eq!(count("hyrax_tx_idle").await, 0);
+
+        // Un resultado enorme se corta; sea cual sea el estado en que quede, se informa con verdad.
+        let tx = begin(&profile).await.unwrap();
+        run(&tx, "INSERT INTO hyrax_tx_idle VALUES (4)", 10, 5000).await.unwrap();
+        let big = run(&tx, "SELECT * FROM generate_series(1, 2000000)", 10, 30_000).await.unwrap();
+        let committed = finish(&tx, true).await;
+        assert_eq!(committed.is_ok(), !big.aborted, "{committed:?}");
+        assert_eq!(count("hyrax_tx_idle").await, i64::from(committed.is_ok()));
+
+        outside.client.batch_execute("DROP TABLE hyrax_tx_child, hyrax_tx_idle").await.unwrap();
+    }
 }
