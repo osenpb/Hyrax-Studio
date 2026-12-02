@@ -110,6 +110,7 @@ const PATHS: Record<string, ReactNode> = {
   ),
   code: <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" />,
   pin: <path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" />,
+  chart: <path d="M4 4v16h16M8 16v-5M12 16V8M16 16v-3" />,
   compare: <path d="M7 7h12l-4-4M17 17H5l4 4" />,
   upload: <path d="M12 20V9M7 13l5-5 5 5M5 4h14" />,
   file: <path d="M6 3h8l4 4v14H6zM14 3v4h4" />,

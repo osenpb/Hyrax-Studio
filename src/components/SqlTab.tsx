@@ -22,6 +22,8 @@ import {
   type HistoryItem,
 } from "../history";
 import ResultGrid from "./ResultGrid";
+import ChartDialog from "./ChartDialog";
+import { defaultColumns } from "../chart";
 import ExportMenu from "./ExportMenu";
 import ModeChip from "./ModeChip";
 import ParamsDialog from "./ParamsDialog";
@@ -91,6 +93,7 @@ export default function SqlTab({
   const [file, setFile] = useState<{ path: string; name: string } | null>(null);
   const [paramAsk, setParamAsk] = useState<ParamAsk | null>(null);
   const [scriptsOpen, setScriptsOpen] = useState(false);
+  const [charting, setCharting] = useState<ResultSet | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory(profileId));
   const lastParams = useRef<Record<string, string | null>>({});
   const runner = useRef<(all: boolean) => void>(() => undefined);
@@ -608,6 +611,11 @@ export default function SqlTab({
           <span className="muted">{t("Ctrl+Enter ejecuta la sentencia del cursor · Ctrl+Mayús+Enter ejecuta todo")}</span>
         )}
         <span className="spacer" />
+        {!running && current && !isPlan && defaultColumns(current) && (
+          <button className="small" title={t("Ver este resultado como barras o línea")} onClick={() => setCharting(current)}>
+            <Icon name="chart" size={12} /> {t("Gráfico")}
+          </button>
+        )}
         {pinnable && current && (
           <button
             className="small"
@@ -619,6 +627,7 @@ export default function SqlTab({
         )}
         {!running && output && <span className="muted">{output.elapsedMs} ms</span>}
       </div>
+      {charting && <ChartDialog result={charting} onClose={() => setCharting(null)} />}
     </div>
   );
 }

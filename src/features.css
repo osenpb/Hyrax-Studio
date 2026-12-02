@@ -2201,3 +2201,83 @@ button.engine-card:hover {
   white-space: pre-wrap;
   user-select: text;
 }
+
+/* Gráficos de un resultado */
+.chart-dialog {
+  --chart-series: #1f6fb8;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(860px, 94vw);
+  max-width: none;
+  max-height: 90vh;
+}
+:root[data-mode="dark"] .chart-dialog {
+  --chart-series: #6b9bfa;
+}
+.chart-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.chart-controls label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.chart-readout {
+  min-height: 18px;
+}
+.chart-plot {
+  overflow: auto;
+  min-height: 0;
+}
+.chart-plot svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.chart-plot text {
+  font-size: 11px;
+}
+.chart-tick {
+  fill: var(--muted);
+}
+.chart-label {
+  fill: var(--text);
+}
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.chart-base,
+.chart-cross {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.chart-mark {
+  fill: var(--chart-series);
+}
+.chart-hit {
+  fill: transparent;
+}
+.chart-row:focus {
+  outline: none;
+}
+.chart-row.active .chart-hit {
+  fill: var(--border);
+  opacity: 0.5;
+}
+.chart-line {
+  fill: none;
+  stroke: var(--chart-series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.chart-dot {
+  fill: var(--chart-series);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
