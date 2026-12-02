@@ -1108,7 +1108,7 @@ export default function App() {
         onConnect={connect}
         onDisconnect={disconnect}
         onReconnect={reconnect}
-        onNew={() => setDialog({ profile: null })}
+        onNew={(engine) => setDialog({ profile: null, engine })}
         openRequest={openRequest}
         reveal={reveal}
         shortcuts={[

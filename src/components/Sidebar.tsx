@@ -132,7 +132,8 @@ interface Props {
   onDisconnect: (profileId: string) => void;
   /** Vuelve a abrir las sesiones con las credenciales guardadas; devuelve false si falló. */
   onReconnect: (profileId: string) => Promise<boolean>;
-  onNew: () => void;
+  /** Abre el formulario de conexión nueva, con el motor ya elegido si se pide desde su carpeta. */
+  onNew: (engine?: Engine) => void;
   onEdit: (profile: ConnectionProfile) => void;
   /** Abre el diálogo de acceso para IA de una conexión. */
   onAiAccess?: (profile: ConnectionProfile) => void;
@@ -266,7 +267,14 @@ export default function Sidebar(props: Props) {
       updateFolders({ ...folderPrefs, collapsed: folderPrefs.collapsed.filter((id) => !ids.includes(id)) });
     }
   };
-  const folderMenu = (position: number, total: number, move: (delta: -1 | 1) => void): MenuItem[] => [
+  const folderMenu = (engines: Engine[], position: number, total: number, move: (delta: -1 | 1) => void): MenuItem[] => [
+    ...engines.map((engine) => ({
+      key: "new-" + engine,
+      label: t("Nueva conexión {engine}", { engine: engineSpec(engine).label }),
+      icon: <Icon name="plus" size={13} />,
+      onClick: () => props.onNew(engine),
+    })),
+    ...(total > 1 ? [{ key: "sep", label: "", separator: true }] : []),
     ...(position > 0 ? [{ key: "up", label: t("Subir carpeta"), icon: <Icon name="up" size={13} />, onClick: () => move(-1) }] : []),
     ...(position < total - 1 ? [{ key: "down", label: t("Bajar carpeta"), icon: <Icon name="down" size={13} />, onClick: () => move(1) }] : []),
   ];
@@ -875,7 +883,7 @@ export default function Sidebar(props: Props) {
         >
           {props.theme === "auto" ? <span className="theme-auto">A</span> : <Icon name={props.theme === "dark" ? "moon" : "sun"} size={14} />}
         </button>
-        <button className="ghost icon-btn" title={t("Nueva conexión")} onClick={props.onNew}>
+        <button className="ghost icon-btn" title={t("Nueva conexión")} onClick={() => props.onNew()}>
           <Icon name="plus" size={15} />
         </button>
         {props.onAiPanel && (
@@ -896,7 +904,7 @@ export default function Sidebar(props: Props) {
           <div className="empty-hint">
             <Icon name="server" size={28} />
             <p>{t("Aún no hay conexiones")}</p>
-            <button className="primary" onClick={props.onNew}>
+            <button className="primary" onClick={() => props.onNew()}>
               {t("Crear una")}
             </button>
           </div>
@@ -924,7 +932,7 @@ export default function Sidebar(props: Props) {
                 expanded={categoryOpen}
                 title={t("Carpeta de conexiones {name}", { name: t(categoryLabel(cat.category)) })}
                 onClick={() => toggleFolder(cat.category)}
-                onContextMenu={(e) => openMenu(e, folderMenu(categoryPosition, categoryGroups.length, (d) => moveCategory(cat.category, d)))}
+                onContextMenu={(e) => openMenu(e, folderMenu(cat.engines.map((g) => g.engine), categoryPosition, categoryGroups.length, (d) => moveCategory(cat.category, d)))}
                 actions={folderActions(categoryPosition, categoryGroups.length, (d) => moveCategory(cat.category, d))}
               />
               <div className="tree-folder-body" hidden={!categoryOpen}>
@@ -944,7 +952,7 @@ export default function Sidebar(props: Props) {
                 expanded={folderOpen}
                 title={t("Carpeta de conexiones {name}", { name: label })}
                 onClick={() => toggleFolder(group.engine)}
-                onContextMenu={(e) => openMenu(e, folderMenu(position, cat.engines.length, (d) => moveEngine(group.engine, d)))}
+                onContextMenu={(e) => openMenu(e, folderMenu([group.engine], position, cat.engines.length, (d) => moveEngine(group.engine, d)))}
                 actions={folderActions(position, cat.engines.length, (d) => moveEngine(group.engine, d))}
               />
               <div className="tree-folder-body" hidden={!folderOpen}>

@@ -43,6 +43,9 @@ export default function ContextMenu({ x, y, items, onClose }: Props) {
     };
   }, [onClose]);
 
+  // Sin nada que ofrecer no se pinta un menú vacío.
+  if (items.length === 0) return null;
+
   return (
     <div
       className="context-backdrop"

@@ -4294,6 +4294,19 @@ describe("carpetas de conexiones por categoría y motor", () => {
     expect(inSidebar().queryByText("Mongo")).toBeNull();
   });
 
+  it("el clic derecho en una carpeta ofrece una conexión nueva de su motor, aunque no haya nada que reordenar", async () => {
+    localStorage.removeItem("hyrax-sidebar-folders");
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    fireEvent.contextMenu(inSidebar().getByText("PostgreSQL"));
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Nueva conexión PostgreSQL"]);
+    expect(screen.queryByRole("separator")).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "Nueva conexión PostgreSQL" }));
+    const picker = await screen.findByRole("radiogroup", { name: "Motor" });
+    expect(within(picker).getByRole("radio", { name: "PostgreSQL" }).getAttribute("aria-checked")).toBe("true");
+  });
+
   it("sin conexiones de una categoría no aparece su carpeta", async () => {
     localStorage.removeItem("hyrax-sidebar-folders");
     render(<App />);
