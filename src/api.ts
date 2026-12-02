@@ -892,6 +892,7 @@ export const api = {
   mcpInfo: () => invoke<{ path: string; exists: boolean }>("mcp_info"),
   mcpRevoke: (id: string) => invoke<boolean>("mcp_revoke", { id }),
   mcpStatus: () => invoke<AiGrant[]>("mcp_status"),
+  mcpWriteAccess: (id: string) => invoke<AiWriteAccess>("mcp_write_access", { id }),
   mcpAudit: (limit: number) => invoke<AiAuditEntry[]>("mcp_audit", { limit }),
   mongoDropDatabase: (id: string, database: string, confirm: string) => invoke<string>("mongo_drop_database", { id, database, confirm }),
   mongoCreateIndex: (id: string, database: string, collection: string, spec: MongoIndexSpec, confirm: string) =>
@@ -1023,6 +1024,13 @@ export function errorText(e: unknown): string {
   const text = typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
   // Los errores del backend vienen en español: en inglés se traducen aquí.
   return translateBackend(text);
+}
+
+/** Lo que el usuario de la base podría escribir (la IA no puede: esto avisa de que la cuenta sí). */
+export interface AiWriteAccess {
+  superuser: boolean;
+  writableTables: number;
+  creatableSchemas: number;
 }
 
 export const sessionKey = (profileId: string, database: string) => `${profileId}::${database}`;

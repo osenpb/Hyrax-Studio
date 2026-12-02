@@ -6,6 +6,7 @@ pub mod channel;
 pub mod commands;
 pub mod grants;
 pub mod mask;
+pub mod privileges;
 pub mod tools;
 
 #[cfg(test)]

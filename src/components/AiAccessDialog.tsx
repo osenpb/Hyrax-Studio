@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText, type AiAuditEntry, type AiGrant, type AiLevel, type ConnectionProfile } from "../api";
+import { api, errorText, type AiAuditEntry, type AiGrant, type AiLevel, type AiWriteAccess, type ConnectionProfile } from "../api";
 import { formatDuration } from "../kv";
 import { t } from "../i18n";
 import Icon from "./Icon";
@@ -45,6 +45,26 @@ export default function AiAccessDialog({ profile, onClose }: Props) {
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  // Con el acceso ya dado se mira, una vez, si la cuenta de la base podría escribir: la IA no puede, pero con un
+  // usuario de solo lectura tampoco podría un fallo de Hyrax.
+  const [writes, setWrites] = useState<AiWriteAccess | "unknown" | null>(null);
+  const granted = !!grant && profile.engine === "postgres";
+  useEffect(() => {
+    if (!granted) {
+      setWrites(null);
+      return;
+    }
+    let cancelled = false;
+    api.mcpWriteAccess(profile.id).then(
+      (found) => !cancelled && setWrites(found),
+      () => !cancelled && setWrites("unknown"),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [granted, profile.id]);
+  const excess = writes && writes !== "unknown" && (writes.superuser || writes.writableTables > 0 || writes.creatableSchemas > 0) ? writes : null;
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -139,6 +159,21 @@ export default function AiAccessDialog({ profile, onClose }: Props) {
             </span>
           </div>
         )}
+
+        {grant && excess && (
+          <div className={"alert " + (profile.production ? "alert-error" : "alert-warn")} role="alert">
+            <Icon name="alert" size={15} />
+            <span>
+              {excess.superuser
+                ? t("El usuario de esta conexión es superusuario. La IA solo puede leer, pero conviene darle una cuenta de solo lectura.")
+                : t("El usuario de esta conexión puede escribir (tablas con escritura: {tables}; schemas donde puede crear: {schemas}). La IA solo puede leer, pero conviene una cuenta de solo lectura.", {
+                    tables: excess.writableTables,
+                    schemas: excess.creatableSchemas,
+                  })}
+            </span>
+          </div>
+        )}
+        {grant && writes === "unknown" && <div className="muted">{t("No se pudieron comprobar los permisos del usuario de la base.")}</div>}
 
         {error && (
           <div className="alert alert-error" role="alert">

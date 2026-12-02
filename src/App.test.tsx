@@ -25,6 +25,7 @@ let aiGrants: { id: string; alias: string; level: string; production: boolean; e
 let productionMongo = false;
 let extraTable = false;
 let billingSchema = false;
+let writableTables = 0;
 let mongoConnectError = "";
 let mongoFindError = "";
 let mongoSystemDbs = false;
@@ -192,6 +193,8 @@ vi.mock("@tauri-apps/api/core", () => ({
         aiGrants = [grant];
         return grant;
       }
+      case "mcp_write_access":
+        return { superuser: false, writableTables: writableTables, creatableSchemas: 0 };
       case "mcp_revoke":
         aiGrants = [];
         return true;
@@ -535,6 +538,7 @@ beforeEach(() => {
   productionMongo = false;
   extraTable = false;
   billingSchema = false;
+  writableTables = 0;
   mongoConnectError = "";
   mongoFindError = "";
   mongoSystemDbs = false;
@@ -2154,6 +2158,18 @@ describe("menú contextual y eliminar", () => {
     await user.click(within(dlg).getByRole("button", { name: "Revocar acceso" }));
     await waitFor(() => expect(calls.some((c) => c.cmd === "mcp_revoke")).toBe(true));
     expect(await within(dlg).findByRole("button", { name: "Dar acceso" })).toBeTruthy();
+  });
+
+  it("al dar acceso avisa si el usuario de la base puede escribir", async () => {
+    writableTables = 12;
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    await user.click(inSidebar().getAllByTitle("Acceso para IA")[1]);
+    const dlg = await screen.findByRole("dialog", { name: "Acceso para IA" });
+    await user.click(within(dlg).getByRole("button", { name: "Dar acceso" }));
+    expect(await within(dlg).findByText(/tablas con escritura: 12/)).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "mcp_write_access")?.args).toEqual({ id: "p1" });
   });
 
   it("en producción dar acceso a la IA exige escribir el nombre de la conexión", async () => {

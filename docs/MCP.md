@@ -80,4 +80,5 @@ It finds Hyrax's data folder by itself (`%APPDATA%\dev.osen.hyrax`); pass `--con
 - Read-only enforced by the database: PostgreSQL `BEGIN READ ONLY` in a session of its own, SQLite `query_only`, Redis read allow-list. The statement scanner is a second layer.
 - 200 rows, 10 s and one statement per query. Columns whose names suggest a secret are masked.
 - No tool writes, deletes or changes structure, in any version.
-- Planned, not implemented yet: editing the list of masked names per connection, and warning on production access if the connection user could write.
+- After giving access to a PostgreSQL connection, Hyrax reads the catalog (it writes nothing) and warns if the connection user is a superuser, can write to tables or can create in schemas.
+- Planned, not implemented yet: editing the list of masked names per connection.

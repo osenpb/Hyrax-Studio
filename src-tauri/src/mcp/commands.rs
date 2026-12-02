@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager, State};
 use super::audit::Entry;
 use super::channel::Gateway;
 use super::grants::{GrantInfo, Level};
+use super::privileges::{self, WriteAccess};
 use crate::models::Engine;
 use crate::profiles;
 
@@ -52,6 +53,17 @@ pub fn mcp_info() -> McpInfo {
     let name = if cfg!(windows) { "hyrax-mcp.exe" } else { "hyrax-mcp" };
     let path = std::env::current_exe().map(|exe| exe.with_file_name(name)).unwrap_or_else(|_| name.into());
     McpInfo { exists: path.is_file(), path: path.to_string_lossy().into_owned() }
+}
+
+/// Qué podría escribir el usuario de una conexión PostgreSQL con acceso activo. Solo lee el catálogo, con la
+/// conexión de solo lectura de la IA.
+#[tauri::command]
+pub async fn mcp_write_access(gateway: State<'_, Arc<Gateway>>, id: String) -> Result<WriteAccess, String> {
+    if !gateway.ctx.grants.list().iter().any(|g| g.id == id && g.engine == Engine::Postgres) {
+        return Err("Esa conexión no tiene acceso para la IA activo.".to_string());
+    }
+    let session = gateway.ctx.backends.pg(&id).await?;
+    privileges::write_access(&session).await
 }
 
 #[tauri::command]
