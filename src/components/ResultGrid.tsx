@@ -60,6 +60,17 @@ export function fitWidth(result: ResultSet, col: number, cap: number): number {
 
 const NUMERIC =/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
 
+// Así escribe pgvector un vector: números separados por comas, sin espacios (un arreglo `jsonb` sí los lleva).
+const VECTOR = /^\[-?\d+(\.\d+)?(e[+-]?\d+)?(,-?\d+(\.\d+)?(e[+-]?\d+)?){7,}\]$/;
+const VECTOR_HEAD = 4;
+
+/** Un embedding largo se resume en la celda; el valor entero sigue en el inspector, al copiar y al editar. */
+export function summarizeVector(value: string): string | null {
+  if (value.length <= 60 || !VECTOR.test(value)) return null;
+  const parts = value.slice(1, -1).split(",");
+  return `[${parts.length} dim] ${parts.slice(0, VECTOR_HEAD).join(", ")}, …`;
+}
+
 function cellClass(value: string | null, selected: boolean, dirty: boolean): string {
   const classes: string[] = [];
   if (value === null) classes.push("null");
@@ -555,7 +566,7 @@ export default function ResultGrid({
                           if (edit?.enabled && !deleted && !pkSet.has(name)) setEditing({ row: r, col: c });
                         }}
                       >
-                        {shown === null ? "NULL" : shown}
+                        {shown === null ? "NULL" : (summarizeVector(shown) ?? shown)}
                         {shown !== null && onFollow && fkColumns?.has(name) && (
                           <button
                             className="fk-follow"
