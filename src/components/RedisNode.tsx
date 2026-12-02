@@ -23,6 +23,8 @@ interface Props {
   /** `hex` trae los bytes del nombre cuando no es UTF-8. */
   onOpenKey: (profileId: string, db: number, key: string, hex?: string | null) => void;
   onOpenConsole: (profileId: string, db?: number) => void;
+  /** Abre en la pantalla principal las claves de una base, filtradas por un patrón. */
+  onOpenKeys: (profileId: string, db: number, pattern: string) => void;
   /** Abre el panel del servidor (resumen, clientes, consultas lentas, análisis de claves). */
   onOpenServer?: (profileId: string) => void;
   /** Abre la pestaña de Pub/Sub. */
@@ -171,6 +173,7 @@ export default function RedisNode(props: Props) {
       x: e.clientX,
       y: e.clientY,
       items: [
+        { key: "view", label: t("Ver claves"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenKeys(id, db, folderPattern(path)) },
         { key: "pattern", label: t("Copiar patrón ({pattern})", { pattern: folderPattern(path) }), icon: <Icon name="copy" size={13} />, onClick: () => void copyText(folderPattern(path)) },
         { key: "export", label: t("Exportar la carpeta…"), icon: <Icon name="download" size={13} />, onClick: () => setExporting({ db, pattern: folderPattern(path), kind: null }) },
         ...(profile.production
@@ -187,6 +190,7 @@ export default function RedisNode(props: Props) {
       x: e.clientX,
       y: e.clientY,
       items: [
+        { key: "view", label: t("Ver claves"), icon: <Icon name="open" size={13} />, onClick: () => props.onOpenKeys(id, db, listings[db]?.pattern ?? "") },
         { key: "new", label: t("Nueva clave…"), icon: <Icon name="plus" size={13} />, onClick: () => setCreatingIn(db) },
         { key: "console", label: t("Abrir consola"), icon: <Icon name="terminal" size={13} />, onClick: () => props.onOpenConsole(id, db) },
         { key: "reload", label: t("Recargar claves"), icon: <Icon name="refresh" size={13} />, onClick: () => void loadKeys(db, true) },
@@ -256,6 +260,7 @@ export default function RedisNode(props: Props) {
           <>
             {connected && (
               <>
+                <ActionButton title={t("Ver claves")} icon="open" onClick={() => props.onOpenKeys(id, defaultDb, "")} />
                 <ActionButton title={t("Abrir consola")} icon="terminal" onClick={() => props.onOpenConsole(id)} />
                 {props.onOpenServer && <ActionButton title={t("Panel del servidor")} icon="settings" onClick={() => props.onOpenServer?.(id)} />}
                 {props.onOpenPubSub && <ActionButton title={t("Pub/Sub")} icon="sequence" onClick={() => props.onOpenPubSub?.(id)} />}
@@ -302,6 +307,7 @@ export default function RedisNode(props: Props) {
                 onContextMenu={(e) => databaseMenu(e, db.index)}
                 actions={
                   <>
+                    <ActionButton title={t("Ver claves")} icon="open" onClick={() => props.onOpenKeys(id, db.index, listing?.pattern ?? "")} />
                     <ActionButton title={t("Nueva clave…")} icon="plus" onClick={() => setCreatingIn(db.index)} />
                     <ActionButton title={t("Abrir consola")} icon="terminal" onClick={() => props.onOpenConsole(id, db.index)} />
                     <ActionButton title={t("Recargar claves")} icon="refresh" onClick={() => void loadKeys(db.index, true)} />
@@ -354,6 +360,7 @@ export default function RedisNode(props: Props) {
                       title={t("{n} claves cargadas en esta carpeta", { n: entry.count })}
                       onClick={() => toggleFolder(db.index, entry.path)}
                       onContextMenu={(e) => folderMenu(e, db.index, entry.path)}
+                      actions={<ActionButton title={t("Ver claves")} icon="open" onClick={() => props.onOpenKeys(id, db.index, folderPattern(entry.path))} />}
                     />
                   ) : (
                     <Row

@@ -37,6 +37,7 @@ import MongoCollectionTab from "./components/MongoCollectionTab";
 import MongoShellTab from "./components/MongoShellTab";
 import RedisConsoleTab from "./components/RedisConsoleTab";
 import RedisKeyTab from "./components/RedisKeyTab";
+import RedisKeysTab from "./components/RedisKeysTab";
 import RedisServerTab from "./components/RedisServerTab";
 import RedisPubSubTab from "./components/RedisPubSubTab";
 import DiagramTab from "./components/DiagramTab";
@@ -55,7 +56,7 @@ import { rank } from "./fuzzy";
 
 interface Tab {
   id: string;
-  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram" | "review" | "schemadiff" | "kvkey" | "kvconsole" | "kvserver" | "kvpubsub";
+  kind: "table" | "sql" | "ddl" | "collection" | "shell" | "ops" | "diagram" | "review" | "schemadiff" | "kvkey" | "kvconsole" | "kvserver" | "kvpubsub" | "kvkeys";
   connId: string;
   title: string;
   schema?: string;
@@ -75,6 +76,8 @@ interface Tab {
   /** Pestañas de Redis: base numerada y clave. */
   kvDb?: number;
   kvKey?: string;
+  /** Patrón de la lista de claves. */
+  kvPattern?: string;
   /** Los bytes del nombre de la clave en hexadecimal, cuando no es UTF-8. */
   kvHex?: string | null;
 }
@@ -324,6 +327,14 @@ export default function App() {
             { id, kind: "kvkey", connId: profileId, kvDb: db, kvKey: key, kvHex: hex ?? null, title: key.length > 40 ? key.slice(0, 39) + "…" : key },
           ],
     );
+    setActiveTab(id);
+  };
+
+  /** Las claves de una base de Redis, o de una carpeta, en la pantalla principal. */
+  const openKvKeys = (profileId: string, db: number, pattern: string) => {
+    const id = `kk:${profileId}:${db}:${pattern}`;
+    const title = pattern ? `db${db} · ${pattern.length > 30 ? pattern.slice(0, 29) + "…" : pattern}` : `${tr("Claves")} · db${db}`;
+    setTabs((prev) => (prev.some((t) => t.id === id) ? prev : [...prev, { id, kind: "kvkeys", connId: profileId, kvDb: db, kvPattern: pattern, title }]));
     setActiveTab(id);
   };
 
@@ -673,7 +684,7 @@ export default function App() {
 
   // Conexión de Redis para la consola: la de la pestaña activa, la seleccionada o la primera abierta.
   const kvIds = Object.keys(kvConnected);
-  const activeKv = tabs.find((t) => t.id === activeTab && (t.kind === "kvkey" || t.kind === "kvconsole" || t.kind === "kvserver" || t.kind === "kvpubsub"));
+  const activeKv = tabs.find((t) => t.id === activeTab && (t.kind === "kvkey" || t.kind === "kvconsole" || t.kind === "kvserver" || t.kind === "kvpubsub" || t.kind === "kvkeys"));
   const kvTarget =
     activeKv && activeKv.connId in kvConnected
       ? activeKv.connId
@@ -1114,6 +1125,7 @@ export default function App() {
         onKvConnect={connectKv}
         onOpenKey={openKey}
         onOpenKvConsole={openKvConsole}
+        onOpenKvKeys={openKvKeys}
         onOpenKvServer={openKvServer}
         onOpenKvPubSub={openKvPubSub}
         kvRefresh={kvRefresh}
@@ -1199,7 +1211,7 @@ export default function App() {
                   name={
                     t.kind === "sql" || t.kind === "shell" || t.kind === "kvconsole"
                       ? "terminal"
-                      : t.kind === "kvkey"
+                      : t.kind === "kvkey" || t.kind === "kvkeys"
                         ? "key"
                         : t.kind === "kvserver"
                           ? "server"
@@ -1348,6 +1360,15 @@ export default function App() {
                   }}
                   onOpenKey={(key) => openKey(t.connId, t.kvDb!, key)}
                   onChanged={() => setKvRefresh((n) => n + 1)}
+                />
+              ) : t.kind === "kvkeys" ? (
+                <RedisKeysTab
+                  profileId={t.connId}
+                  db={t.kvDb ?? 0}
+                  initialPattern={t.kvPattern ?? ""}
+                  production={isProduction(t.connId)}
+                  refreshN={kvRefresh}
+                  onOpenKey={(key, hex) => openKey(t.connId, t.kvDb ?? 0, key, hex)}
                 />
               ) : t.kind === "kvpubsub" ? (
                 <RedisPubSubTab

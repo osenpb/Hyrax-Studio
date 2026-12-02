@@ -2377,3 +2377,56 @@ button.engine-card:hover {
   stroke: var(--surface);
   stroke-width: 2;
 }
+
+/* Claves de Redis en la pantalla principal */
+.kv-keys-pattern {
+  flex: 1;
+  min-width: 160px;
+  max-width: 420px;
+  font-family: var(--mono);
+}
+.kv-keys {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 12px;
+}
+.kv-keys tbody tr {
+  cursor: pointer;
+}
+.kv-keys tbody tr:hover td {
+  background: var(--surface-hover);
+}
+.kv-keys-open {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-family: var(--mono);
+  text-align: left;
+  white-space: normal;
+  word-break: break-all;
+}
+.kv-kind {
+  --kind: var(--accent);
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--kind) 15%, transparent);
+  color: var(--kind);
+  font-size: 11px;
+  font-weight: 600;
+}
+.kv-kind-string {
+  --kind: var(--ok);
+}
+.kv-kind-hash {
+  --kind: var(--warn);
+}
+.kv-kind-list {
+  --kind: var(--tok-type);
+}
+.kv-kind-set {
+  --kind: #a98bff;
+}
+.kv-kind-zset {
+  --kind: #e879b9;
+}

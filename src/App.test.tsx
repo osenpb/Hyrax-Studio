@@ -2483,6 +2483,21 @@ describe("Redis", () => {
     expect(screen.queryByTitle(/Nuevo editor SQL en/)).toBeNull();
   });
 
+  it("«Ver claves» las muestra en la pantalla principal sin desplegar el árbol, y desde ahí se abre una", async () => {
+    const user = userEvent.setup();
+    await openRedis(user);
+    await user.click(within(inSidebar().getByText("db0").closest(".tree-row") as HTMLElement).getByTitle("Ver claves"));
+    expect(calls.filter((c) => c.cmd === "kv_scan").pop()?.args).toMatchObject({ db: 0, pattern: "" });
+    const row = await screen.findByRole("button", { name: "greeting" });
+    expect(screen.getByText("1 min")).toBeTruthy();
+    await user.type(screen.getByLabelText("Buscar claves por patrón"), "user:*{Enter}");
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "kv_scan").pop()?.args).toMatchObject({ pattern: "user:*", cursor: "0" }));
+    expect(row).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "user:1" }));
+    expect(await screen.findByText("Ana")).toBeTruthy();
+    expect(calls.map((c) => c.cmd)).not.toContain("kv_apply");
+  });
+
   it("filtrar por patrón y tipo vuelve a pedir las claves con ese filtro", async () => {
     const user = userEvent.setup();
     await openRedis(user);
