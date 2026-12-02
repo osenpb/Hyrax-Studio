@@ -124,7 +124,7 @@ vi.mock("@tauri-apps/api/core", () => ({
           {
             id: "postgres",
             category: "relational",
-            capabilities: ["sql", "schemas", "row_editing", "schema_tools", "operations", "explain", "indexes", "import", "export", "read_only_session", "cancel", "ssh_tunnel", "database_admin"],
+            capabilities: ["sql", "schemas", "row_editing", "schema_tools", "operations", "explain", "indexes", "import", "export", "read_only_session", "cancel", "ssh_tunnel", "database_admin", "manual_transaction"],
           },
           { id: "mongodb", category: "document", capabilities: ["explain", "indexes", "import", "export", "shell"] },
           {
@@ -454,6 +454,14 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "apply_changes":
         if (applyError) throw applyError;
         return { updated: 1, deleted: 0, inserted: 0 };
+      case "tx_begin":
+        return { tx: "tx1", idleSeconds: 600 };
+      case "tx_run":
+        return String(args.sql).includes("mala")
+          ? { output: null, error: "ERROR: no existe la relación mala", aborted: true }
+          : { output: { results: [{ columns: [], rows: [], totalRows: 0, truncated: false, totalIsLowerBound: false, affected: 1 }], elapsedMs: 1 }, error: null, aborted: false };
+      case "tx_finish":
+        return null;
       case "run_sql_dry":
         return {
           results: [{ columns: [], rows: [], totalRows: 0, truncated: false, totalIsLowerBound: false, affected: 1 }],
@@ -1247,6 +1255,41 @@ describe("seguridad en producción y en el editor SQL", () => {
     act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: "SELECT * FROM nada" }, selection: { anchor: 16 } }));
     fireEvent.keyDown(content, { key: "F4", code: "F4" });
     expect(await screen.findByText("No hay ninguna tabla o vista llamada nada.")).toBeTruthy();
+  });
+
+  async function openTransaction(user: ReturnType<typeof userEvent.setup>, sql: string) {
+    localStorage.removeItem("hyrax-history:p1");
+    readOnlyState = false;
+    render(<App />);
+    await openSqlTab(user);
+    await user.click(await screen.findByRole("button", { name: "Transacción manual" }));
+    await screen.findByText("Transacción abierta");
+    const editor = EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-content")!)!;
+    act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: sql }, selection: { anchor: 0 } }));
+    await user.click(screen.getByRole("button", { name: "Ejecutar" }));
+  }
+
+  it("en una transacción manual se ejecuta en su conexión y nada se guarda hasta confirmar", async () => {
+    const user = userEvent.setup();
+    await openTransaction(user, "UPDATE orders SET total = 1 WHERE id = 1");
+    expect(await screen.findByText(/1 ejecuciones sin confirmar/)).toBeTruthy();
+    expect(calls.some((c) => c.cmd === "run_sql")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Probar (ROLLBACK)" })).toBeNull();
+    expect(calls.some((c) => c.cmd === "tx_finish")).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Confirmar cambios" }));
+    expect(await screen.findByText("Transacción confirmada: los cambios quedaron guardados.")).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "tx_finish")?.args).toEqual({ tx: "tx1", commit: true });
+    expect(screen.queryByText("Transacción abierta")).toBeNull();
+  });
+
+  it("tras un error en la transacción solo se puede revertir", async () => {
+    const user = userEvent.setup();
+    await openTransaction(user, "SELECT * FROM mala");
+    expect(await screen.findByText("Hubo un error: solo se puede revertir.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Confirmar cambios" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Revertir" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "tx_finish")?.args.commit).toBe(false));
   });
 
   it("en producción habilitar escritura exige escribir el nombre de la base", async () => {

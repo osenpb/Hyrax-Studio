@@ -10,6 +10,7 @@ mod export;
 mod files;
 mod import;
 mod kv;
+mod manual_tx;
 mod mcp;
 mod models;
 mod mongo;
@@ -36,6 +37,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(sessions::Sessions::default())
+        .manage(manual_tx::Transactions::default())
         .manage(files::ApprovedPaths::default())
         .setup(|app| {
             use tauri::Manager;
@@ -69,6 +71,10 @@ pub fn run() {
             commands::preview_changes,
             commands::apply_changes,
             commands::run_sql_dry,
+            commands::tx_begin,
+            commands::tx_run,
+            commands::tx_finish,
+            commands::tx_cancel,
             commands::search_objects,
             commands::search_database_relations,
             commands::er_graph,

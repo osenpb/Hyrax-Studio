@@ -1449,6 +1449,7 @@ export default function App() {
                   onTitle={(title) => renameTab(t.id, title)}
                   onPin={pinResult}
                   onOpenTable={(schema, table) => openTable(t.connId, schema, table)}
+                  canTransact={engineCan(engineOfSession(t.connId), "manual_transaction")}
                 />
               )}
             </div>

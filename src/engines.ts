@@ -23,7 +23,8 @@ export type Capability =
   | "read_only_session"
   | "cancel"
   | "ssh_tunnel"
-  | "database_admin";
+  | "database_admin"
+  | "manual_transaction";
 
 export interface EngineInfo {
   id: Engine;

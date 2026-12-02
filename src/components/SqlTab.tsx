@@ -49,6 +49,8 @@ interface Props {
   onPin: (label: string, result: ResultSet) => void;
   /** Abrir la tabla o vista cuyo nombre se señala en el editor. */
   onOpenTable?: (schema: string, table: string) => void;
+  /** El motor admite confirmar o revertir a mano. */
+  canTransact?: boolean;
 }
 
 const ROW_LIMIT = 5000;
@@ -79,6 +81,7 @@ export default function SqlTab({
   onTitle,
   onPin,
   onOpenTable,
+  canTransact = false,
 }: Props) {
   const profileId = profileOfSession(connId);
   const editor = useRef<SqlEditorHandle>(null);
@@ -101,10 +104,22 @@ export default function SqlTab({
   const [charting, setCharting] = useState<ResultSet | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory(profileId));
   const lastParams = useRef<Record<string, string | null>>({});
+  const [tx, setTx] = useState<{ id: string; idleSeconds: number; statements: number; aborted: boolean } | null>(null);
+  const [txBusy, setTxBusy] = useState(false);
+  const openTx = useRef<string | null>(null);
+  openTx.current = tx?.id ?? null;
   const tables = useRef<CompletionTable[]>([]);
   const runner = useRef<(all: boolean) => void>(() => undefined);
   const formatter = useRef<() => void>(() => undefined);
   const saver = useRef<() => void>(() => undefined);
+
+  // Cerrar la pestaña no debe dejar una transacción abierta con sus bloqueos.
+  useEffect(
+    () => () => {
+      if (openTx.current) void api.txFinish(openTx.current, false).catch(() => undefined);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!running) return;
@@ -173,13 +188,22 @@ export default function SqlTab({
     let ok = false;
     let ms: number | null = null;
     try {
-      const out = dryRun
-        ? await api.runSqlDry(connId, text, ROW_LIMIT, timeoutMs)
-        : await api.runSql(connId, text, ROW_LIMIT, timeoutMs);
+      let out: QueryOutput | null;
+      if (tx) {
+        const done = await api.txRun(tx.id, text, ROW_LIMIT, timeoutMs);
+        const ran = done.output !== null;
+        setTx((open) => open && { ...open, statements: open.statements + (ran ? 1 : 0), aborted: done.aborted });
+        if (done.error !== null) setError(done.error);
+        out = done.output;
+      } else {
+        out = dryRun
+          ? await api.runSqlDry(connId, text, ROW_LIMIT, timeoutMs)
+          : await api.runSql(connId, text, ROW_LIMIT, timeoutMs);
+      }
       setOutput(out);
       setActive(0);
-      ok = true;
-      ms = out.elapsedMs;
+      ok = out !== null;
+      ms = out?.elapsedMs ?? null;
     } catch (e) {
       setOutput(null);
       setError(errorText(e));
@@ -195,6 +219,7 @@ export default function SqlTab({
     const text = await withParams(raw);
     if (text === null) return;
     if (!readOnly) {
+      // Dentro de una transacción el aviso sigue valiendo: confirmar la haría efectiva.
       const dangers = findDangers(text);
       if (dangers.length > 0) {
         setDanger({ text, dangers });
@@ -299,7 +324,41 @@ export default function SqlTab({
   saver.current = () => void saveFile(false);
 
   const cancel = () => {
-    api.cancelQuery(connId).catch(() => undefined);
+    // La transacción corre en su propia conexión.
+    (tx && !exporting ? api.txCancel(tx.id) : api.cancelQuery(connId)).catch(() => undefined);
+  };
+
+  const beginTx = async () => {
+    setTxBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const started = await api.txBegin(connId);
+      setTx({ id: started.tx, idleSeconds: started.idleSeconds, statements: 0, aborted: false });
+      setOutput(null);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setTxBusy(false);
+    }
+  };
+
+  const finishTx = async (commit: boolean) => {
+    if (!tx) return;
+    setTxBusy(true);
+    setError(null);
+    try {
+      await api.txFinish(tx.id, commit);
+      setTx(null);
+      setOutput(null);
+      setNotice(commit ? t("Transacción confirmada: los cambios quedaron guardados.") : t("Transacción revertida: no se guardó ningún cambio."));
+    } catch (e) {
+      setError(errorText(e));
+      // Si la sesión está en solo lectura la transacción sigue abierta; en los demás casos ya no existe.
+      if (!readOnly) setTx(null);
+    } finally {
+      setTxBusy(false);
+    }
   };
 
   const pick = (item: HistoryItem) => {
@@ -402,7 +461,7 @@ export default function SqlTab({
         >
           Historial{history.length > 0 ? ` (${history.length})` : ""}
         </button>
-        <ExportMenu onExport={exportResult} disabled={running || exporting} />
+        <ExportMenu onExport={exportResult} disabled={running || exporting || tx !== null} />
         <label className="inline-select" title={t("Tiempo máximo por consulta")}>
           {t("Límite")}
           <select value={timeoutMs} onChange={(e) => setTimeoutMs(Number(e.target.value))} disabled={running}>
@@ -413,7 +472,16 @@ export default function SqlTab({
             ))}
           </select>
         </label>
-        {!readOnly && (
+        {canTransact && !readOnly && !tx && (
+          <button
+            onClick={() => void beginTx()}
+            disabled={running || txBusy}
+            title={t("Abre una transacción en una conexión aparte: ejecutas, revisas y decides si confirmar o revertir")}
+          >
+            {t("Transacción manual")}
+          </button>
+        )}
+        {!readOnly && !tx && (
           <button
             onClick={() => void dryRun()}
             disabled={running}
@@ -434,6 +502,30 @@ export default function SqlTab({
           <Icon name="database" size={13} /> {connName}
         </span>
       </div>
+
+      {tx && (
+        <div className={"tx-bar" + (tx.aborted ? " aborted" : "")}>
+          <Icon name={tx.aborted ? "alert" : "lock"} size={14} />
+          <strong>{t("Transacción abierta")}</strong>
+          <span>
+            {tx.aborted
+              ? t("Hubo un error: solo se puede revertir.")
+              : readOnly
+                ? t("La sesión volvió a solo lectura: habilita la escritura para seguir, o revierte.")
+                : t("{n} ejecuciones sin confirmar. Fuera de esta pestaña no se ven. Sin actividad durante {m} min se revierte sola.", {
+                    n: tx.statements,
+                    m: Math.round(tx.idleSeconds / 60),
+                  })}
+          </span>
+          <span className="spacer" />
+          <button className="primary small" disabled={running || txBusy || tx.aborted || readOnly} onClick={() => void finishTx(true)}>
+            {t("Confirmar cambios")}
+          </button>
+          <button className="small" disabled={running || txBusy} onClick={() => void finishTx(false)}>
+            {t("Revertir")}
+          </button>
+        </div>
+      )}
 
       {scriptsOpen && (
         <ScriptsDialog
@@ -481,15 +573,17 @@ export default function SqlTab({
             <div className="modal-actions">
               <button onClick={() => setDanger(null)}>{t("Cancelar")}</button>
               <span className="spacer" />
-              <button
-                onClick={() => {
-                  const text = danger.text;
-                  setDanger(null);
-                  void execute(text, false, true);
-                }}
-              >
-                {t("Probar con ROLLBACK")}
-              </button>
+              {!tx && (
+                <button
+                  onClick={() => {
+                    const text = danger.text;
+                    setDanger(null);
+                    void execute(text, false, true);
+                  }}
+                >
+                  {t("Probar con ROLLBACK")}
+                </button>
+              )}
               <button
                 className="danger"
                 onClick={() => {

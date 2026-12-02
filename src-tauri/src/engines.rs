@@ -49,6 +49,8 @@ pub enum Capability {
     SshTunnel,
     /// Crear y eliminar bases de datos del servidor.
     DatabaseAdmin,
+    /// Transacción manual en el editor SQL (confirmar o revertir).
+    ManualTransaction,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -83,6 +85,7 @@ pub fn capabilities(engine: Engine) -> Vec<Capability> {
             Cancel,
             SshTunnel,
             DatabaseAdmin,
+            ManualTransaction,
         ],
         // MongoDB no tiene solo lectura por sesión ni túnel SSH todavía (etapa 14 del plan).
         Engine::Mongodb => vec![Explain, Indexes, Import, Export, Shell],

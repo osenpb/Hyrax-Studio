@@ -493,6 +493,24 @@ const RULES: [string, string][] = [
     "El ensayo con ROLLBACK no admite sentencias de control de transacción ({}). Quítalas o ejecuta la consulta normalmente.",
     "The ROLLBACK dry run does not accept transaction control statements ({1}). Remove them or run the query normally.",
   ],
+  // --- transacción manual ---
+  [
+    "La transacción se cerró (por inactividad o por perder la conexión): no se guardó nada.",
+    "The transaction was closed (inactivity or a lost connection): nothing was saved.",
+  ],
+  [
+    "La transacción tenía un error y no se pudo confirmar: se revirtió y no se guardó nada.",
+    "The transaction had an error and could not be committed: it was rolled back and nothing was saved.",
+  ],
+  [
+    "En una transacción manual no se escriben sentencias de control ({}): usa los botones Confirmar cambios o Revertir.",
+    "Control statements are not typed inside a manual transaction ({1}): use the Commit or Roll back buttons.",
+  ],
+  [
+    "La sesión está en solo lectura: habilita la escritura para usar la transacción, o revierte.",
+    "The session is read-only: enable writing to use the transaction, or roll back.",
+  ],
+  ["La transacción ya no está abierta: no se confirmó nada.", "The transaction is no longer open: nothing was committed."],
   // --- eliminar ---
   ["Para eliminarlo hay que escribir su nombre exacto ({}).", "To drop it you must type its exact name ({1})."],
   // --- acceso para IA (MCP) ---

@@ -124,6 +124,13 @@ export interface SchemaInfo {
   isSystem: boolean;
 }
 
+export interface TransactionRun {
+  output: QueryOutput | null;
+  error: string | null;
+  /** La transacción quedó inservible: solo se puede revertir. */
+  aborted: boolean;
+}
+
 export interface CompletionTable {
   schema: string;
   table: string;
@@ -944,6 +951,11 @@ export const api = {
     rows: (string | null)[][],
     dryRun: boolean,
   ) => invoke<ImportResult>("import_rows", { id, schema, table, columns, rows, dryRun }),
+  txBegin: (id: string) => invoke<{ tx: string; idleSeconds: number }>("tx_begin", { id }),
+  txRun: (tx: string, sql: string, limit: number, timeoutMs: number) =>
+    invoke<TransactionRun>("tx_run", { tx, sql, limit, timeoutMs }),
+  txFinish: (tx: string, commit: boolean) => invoke<void>("tx_finish", { tx, commit }),
+  txCancel: (tx: string) => invoke<void>("tx_cancel", { tx }),
   importConnectionsPreview: () => invoke<ImportPreview | null>("import_connections_preview"),
   pickSqliteFile: () => invoke<string | null>("pick_sqlite_file"),
   openTextFile: (kind: "sql" | "data") => invoke<FileContent | null>("open_text_file", { kind }),

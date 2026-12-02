@@ -9,6 +9,7 @@ use crate::db::Session;
 use crate::mcp::privileges::{self, WriteAccess};
 use crate::models::*;
 use crate::kv;
+use crate::manual_tx::{self, ManualTransaction, TransactionRun, Transactions};
 use crate::mongo;
 use crate::edit::{ApplyResult, ChangeSet};
 use crate::files::{self, ApprovedPaths, Kind};
@@ -248,12 +249,14 @@ fn reset_word_ok(typed: &str) -> bool {
 pub async fn reset_app_data(
     app: AppHandle,
     state: State<'_, Sessions>,
+    transactions: State<'_, Transactions>,
     confirm: String,
 ) -> Result<usize, String> {
     if !reset_word_ok(&confirm) {
         return Err("Para borrar todo hay que escribir BORRAR (o ERASE).".to_string());
     }
     let dir = config_dir(&app)?;
+    transactions.clear();
     state.clear();
     reset_in(&dir)
 }
@@ -653,7 +656,8 @@ pub async fn reconnect_profile(
 }
 
 #[tauri::command]
-pub async fn disconnect(state: State<'_, Sessions>, id: String) -> Result<(), String> {
+pub async fn disconnect(state: State<'_, Sessions>, transactions: State<'_, Transactions>, id: String) -> Result<(), String> {
+    transactions.drop_of(&id);
     drop(state.pg_remove(&id));
     // Un archivo SQLite se cierra entero: la clave es `id::archivo` y no hay más sesiones de esa conexión.
     state.remove_typed::<SqliteSession>(sessions::split_key(&id).map_or(id.as_str(), |(profile, _)| profile));
@@ -661,7 +665,12 @@ pub async fn disconnect(state: State<'_, Sessions>, id: String) -> Result<(), St
 }
 
 #[tauri::command]
-pub async fn disconnect_profile(state: State<'_, Sessions>, id: String) -> Result<(), String> {
+pub async fn disconnect_profile(
+    state: State<'_, Sessions>,
+    transactions: State<'_, Transactions>,
+    id: String,
+) -> Result<(), String> {
+    transactions.drop_of(&id);
     drop_profile_sessions(&state, &id).await;
     Ok(())
 }
@@ -1367,6 +1376,83 @@ pub async fn run_sql_dry(
     timeout_ms: u64,
 ) -> Result<QueryOutput, String> {
     relational(&state, &id).await?.run_sql_dry(&sql, limit.clamp(1, 10000) as usize, timeout_ms).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transacción manual (PostgreSQL)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionInfo {
+    pub tx: String,
+    pub idle_seconds: u64,
+}
+
+/// La sesión de origen tiene que seguir abierta y en escritura: si se volvió a solo lectura, solo queda revertir.
+async fn writable_origin(state: &State<'_, Sessions>, key: &str) -> Result<Arc<Session>, String> {
+    let origin = session(state, key).await?;
+    if origin.read_only.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("La sesión está en solo lectura: habilita la escritura para usar la transacción, o revierte.".to_string());
+    }
+    Ok(origin)
+}
+
+#[tauri::command]
+pub async fn tx_begin(
+    app: AppHandle,
+    state: State<'_, Sessions>,
+    transactions: State<'_, Transactions>,
+    id: String,
+) -> Result<TransactionInfo, String> {
+    let origin = writable_origin(&state, &id).await?;
+    let (profile_id, _) = sessions::split_key(&id).ok_or_else(|| "La conexión no está abierta.".to_string())?;
+    let mut profile = profiles::find(&config_dir(&app)?, profile_id)?;
+    load_secrets(&mut profile)?;
+    profile.database = origin.database.clone();
+    profile.read_only = false;
+    let session = manual_tx::begin(&profile).await?;
+    let idle_seconds = manual_tx::idle_secs(session.production);
+    let tx = transactions.add(ManualTransaction { session, origin: id });
+    Ok(TransactionInfo { tx, idle_seconds })
+}
+
+#[tauri::command]
+pub async fn tx_run(
+    state: State<'_, Sessions>,
+    transactions: State<'_, Transactions>,
+    tx: String,
+    sql: String,
+    limit: u32,
+    timeout_ms: u64,
+) -> Result<TransactionRun, String> {
+    let transaction = transactions.get(&tx)?;
+    writable_origin(&state, &transaction.origin).await?;
+    manual_tx::run(&transaction.session, &sql, limit.clamp(1, 10000) as usize, timeout_ms).await
+}
+
+#[tauri::command]
+pub async fn tx_finish(
+    state: State<'_, Sessions>,
+    transactions: State<'_, Transactions>,
+    tx: String,
+    commit: bool,
+) -> Result<(), String> {
+    if commit {
+        // Se comprueba antes de retirarla: si no se puede confirmar, sigue abierta para revertir o rehabilitar.
+        let transaction = transactions.get(&tx)?;
+        writable_origin(&state, &transaction.origin).await?;
+    }
+    match transactions.take(&tx) {
+        Some(transaction) => manual_tx::finish(&transaction.session, commit).await,
+        None if commit => Err("La transacción ya no está abierta: no se confirmó nada.".to_string()),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+pub async fn tx_cancel(transactions: State<'_, Transactions>, tx: String) -> Result<(), String> {
+    db::cancel(&transactions.get(&tx)?.session).await
 }
 
 // ---------------------------------------------------------------------------------------------
