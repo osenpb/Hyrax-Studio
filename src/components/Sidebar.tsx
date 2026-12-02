@@ -8,6 +8,7 @@ import {
   type ColumnInfo,
   type ConnectionProfile,
   type ObjectKind,
+  type ObjectRef,
   type RelationInfo,
   type RelationKind,
   type SchemaInfo,
@@ -178,6 +179,9 @@ interface Props {
   onOpenShell: (profileId: string, database?: string) => void;
 }
 
+/** Las tablas y vistas de una base, leídas para el filtro. */
+type SearchEntry = { objects: ObjectRef[] } | { error: string };
+
 interface ConnCache {
   schemas?: SchemaInfo[];
   relations: Record<string, RelationInfo[]>;
@@ -203,6 +207,9 @@ export default function Sidebar(props: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
+  const [searchIndex, setSearchIndex] = useState<Record<string, SearchEntry>>({});
+  const indexing = useRef(new Set<string>());
+  const searchGeneration = useRef(0);
   const [databases, setDatabases] = useState<Record<string, string[]>>({});
   const [dbErrors, setDbErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -340,6 +347,7 @@ export default function Sidebar(props: Props) {
         delete columns[JSON.stringify([target.schema, target.name])];
         return { ...prev, [target.connId]: { ...current, columns } };
       });
+      forgetIndex(target.connId);
       await loadRelations(target.connId, target.schema);
       props.onObjectDropped(target.connId, target.schema, target.name);
       return;
@@ -425,6 +433,7 @@ export default function Sidebar(props: Props) {
   };
 
   const loadSchemas = async (id: string) => {
+    forgetIndex(id);
     try {
       const schemas = await api.listSchemas(id);
       patch(id, (c) => ({ ...c, error: undefined, schemas, relations: {}, columns: {} }));
@@ -580,11 +589,69 @@ export default function Sidebar(props: Props) {
 
   const needle = filter.trim().toLowerCase();
 
-  const renderSchema = (id: string, schema: SchemaInfo) => {
+  // Al filtrar se busca en toda la base, no solo en los schemas desplegados: se leen sus tablas y vistas una vez.
+  // Solo en las bases que ya están abiertas en el árbol: escribir en el filtro nunca abre una conexión.
+  const searchedSessions = needle
+    ? Object.keys(connected).filter((s) => expanded.has(key("db", profileOfSession(s), databaseOfSession(s))))
+    : [];
+  const unindexed = searchedSessions.filter((s) => !searchIndex[s]);
+  useEffect(() => {
+    if (!needle) {
+      // Al borrar el filtro se olvida lo leído, para que la próxima búsqueda vea las tablas nuevas.
+      searchGeneration.current += 1;
+      indexing.current.clear();
+      setSearchIndex((prev) => (Object.keys(prev).length ? {} : prev));
+      return;
+    }
+    const generation = searchGeneration.current;
+    for (const session of unindexed) {
+      if (indexing.current.has(session)) continue;
+      indexing.current.add(session);
+      const store = (entry: SearchEntry) => {
+        if (generation !== searchGeneration.current) return;
+        indexing.current.delete(session);
+        setSearchIndex((prev) => ({ ...prev, [session]: entry }));
+      };
+      api.searchObjects(session).then(
+        (objects) => store({ objects: objects.filter((o) => GROUPS.some((g) => g.kind === o.kind)) }),
+        (e) => store({ error: errorText(e) }),
+      );
+    }
+    // La lista de pendientes se compara como texto: el array es nuevo en cada dibujado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needle === "", unindexed.join("|")]);
+
+  const forgetIndex = (session: string) =>
+    setSearchIndex((prev) => {
+      if (!prev[session]) return prev;
+      const next = { ...prev };
+      delete next[session];
+      return next;
+    });
+
+  /** Los schemas de una base que tienen alguna tabla o vista cuyo nombre contiene el filtro. */
+  const renderMatches = (session: string) => {
+    const entry = searchIndex[session];
+    if (!entry) return <Row depth={2} label={t("Buscando…")} muted />;
+    if ("error" in entry) return <div className="tree-error">{entry.error}</div>;
+    const bySchema = new Map<string, RelationInfo[]>();
+    for (const o of entry.objects) {
+      if (!o.name.toLowerCase().includes(needle)) continue;
+      const list = bySchema.get(o.schema) ?? [];
+      list.push({ name: o.name, kind: o.kind as RelationKind });
+      bySchema.set(o.schema, list);
+    }
+    if (bySchema.size === 0) return <Row depth={2} label={t("Sin coincidencias")} muted />;
+    return [...bySchema]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, relations]) => renderSchema(session, { name, isSystem: false }, relations));
+  };
+
+  const renderSchema = (id: string, schema: SchemaInfo, matches?: RelationInfo[]) => {
     const sk = key("schema", id, schema.name);
-    const open = expanded.has(sk);
-    const loaded = cache[id]?.relations[schema.name];
-    const relations = (loaded ?? []).filter((r) => !needle || r.name.toLowerCase().includes(needle));
+    const open = !!matches || expanded.has(sk);
+    const loaded = matches ?? cache[id]?.relations[schema.name];
+    const relations = loaded ?? [];
     return (
       <div key={sk}>
         <Row
@@ -595,7 +662,7 @@ export default function Sidebar(props: Props) {
           expandable
           expanded={open}
           muted={schema.isSystem}
-          onClick={() => clickSchema(id, schema.name)}
+          onClick={() => !matches && clickSchema(id, schema.name)}
           onContextMenu={(e) =>
             openMenu(e, [
               ...(can(id, "schema_tools")
@@ -638,7 +705,7 @@ export default function Sidebar(props: Props) {
             );
           })}
         {open && relations.length === 0 && loaded !== undefined && (
-          <Row depth={3} label={needle ? t("Sin coincidencias") : t("Vacío")} muted />
+          <Row depth={3} label={t("Vacío")} muted />
         )}
       </div>
     );
@@ -805,6 +872,7 @@ export default function Sidebar(props: Props) {
               <MongoNode
                 key={profile.id}
                 profile={profile}
+                filter={needle}
                 connected={!!props.mongoConnected?.[profile.id]}
                 onConnect={props.onMongoConnect}
                 onDisconnect={props.onDisconnect}
@@ -987,8 +1055,8 @@ export default function Sidebar(props: Props) {
                         }
                       />
                       {dbOpen && c?.error && <div className="tree-error">{c.error}</div>}
-                      {dbOpen && !c?.schemas && !c?.error && <Row depth={2} label={t("Cargando…")} muted />}
-                      {dbOpen && c?.schemas?.map((s) => renderSchema(session, s))}
+                      {dbOpen && !needle && !c?.schemas && !c?.error && <Row depth={2} label={t("Cargando…")} muted />}
+                      {dbOpen && (needle ? renderMatches(session) : c?.schemas?.map((s) => renderSchema(session, s)))}
                     </div>
                   );
                 })}

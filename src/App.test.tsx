@@ -1486,6 +1486,32 @@ describe("etapa 9: navegar el esquema", () => {
     await waitFor(() => expect(document.querySelector(".tabbar .new-sql")?.textContent?.trim()).toBe("SQL"));
   });
 
+  it("el filtro del árbol busca en toda la base abierta, sin desplegar schemas ni conectar a otras", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await inSidebar().findByText("dev_erp"));
+    await user.click(await inSidebar().findByText("erp_db"));
+    await inSidebar().findByText("orders");
+    const box = screen.getByPlaceholderText("Filtrar tablas…");
+    const connections = calls.filter((c) => c.cmd === "connect_profile").length;
+
+    // «totals» no está entre lo cargado en el árbol: solo la encuentra la lectura de toda la base.
+    await user.type(box, "tot");
+    expect((await inSidebar().findAllByText("totals")).length).toBeGreaterThan(0);
+    expect(inSidebar().queryByText("orders")).toBeNull();
+    expect(inSidebar().queryByText("information_schema")).toBeNull();
+    expect(inSidebar().queryByText(/order_total/)).toBeNull();
+
+    await user.clear(box);
+    await user.type(box, "zzz");
+    expect((await inSidebar().findAllByText("Sin coincidencias")).length).toBeGreaterThan(0);
+    expect(calls.filter((c) => c.cmd === "connect_profile").length).toBe(connections);
+
+    await user.clear(box);
+    expect(await inSidebar().findByText("orders")).toBeTruthy();
+    expect(inSidebar().getAllByText("information_schema").length).toBeGreaterThan(0);
+  });
+
   it("el pie de la barra lateral enseña los atajos y al pulsarlos abre la paleta", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -3246,6 +3272,20 @@ describe("MongoDB: explorar", () => {
     expect(await inSidebar().findByText("orders")).toBeTruthy();
     expect(inSidebar().getByText("open_orders")).toBeTruthy();
     expect(calls.find((c) => c.cmd === "mongo_list_collections")?.args).toEqual({ id: "m1", database: "ventas" });
+  });
+
+  it("el filtro del árbol también filtra las colecciones de las bases de MongoDB abiertas", async () => {
+    withMongoProfile = true;
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /Conectar con mongo_demo/ }));
+    await user.click(await inSidebar().findByText("ventas"));
+    await inSidebar().findByText("orders");
+    await user.type(screen.getByPlaceholderText("Filtrar tablas…"), "open");
+    expect(inSidebar().getByText("open_orders")).toBeTruthy();
+    expect(inSidebar().queryByText("orders")).toBeNull();
+    await user.type(screen.getByPlaceholderText("Filtrar tablas…"), "zzz");
+    expect(inSidebar().getByText("Sin coincidencias")).toBeTruthy();
   });
 
   it("abrir una colección muestra sus documentos con los tipos resumidos y pide la primera página", async () => {

@@ -18,6 +18,7 @@ export const en: Record<string, string> = {
   "Abrir datos": "Open data",
   "Nueva conexión": "New connection",
   "Filtrar tablas…": "Filter tables…",
+  "Buscando…": "Searching…",
   "Atajos de teclado": "Keyboard shortcuts",
   "Nuevo editor SQL": "New SQL editor",
   "Recargar bases de datos": "Reload databases",

@@ -22,6 +22,8 @@ interface Props {
   onOpenShell: (profileId: string, database?: string) => void;
   /** La pantalla de inicio pide abrir esta conexión (n cambia en cada petición). */
   openRequestN?: number;
+  /** Texto del filtro del árbol, en minúsculas: de las bases abiertas solo se ven las colecciones que lo contienen. */
+  filter?: string;
 }
 
 const SYSTEM_DATABASES = new Set(["admin", "config", "local"]);
@@ -249,6 +251,8 @@ export default function MongoNode(props: Props) {
         visibleDatabases?.map((db) => {
           const dbOpen = openDbs.has(db.name);
           const list = collections[db.name];
+          const needle = props.filter ?? "";
+          const shown = Array.isArray(list) ? list.filter((c) => c.name.toLowerCase().includes(needle)) : [];
           return (
             <div key={db.name}>
               <Row
@@ -271,9 +275,11 @@ export default function MongoNode(props: Props) {
               {dbOpen && !list && <Row depth={2} label={t("Cargando…")} muted />}
               {dbOpen && list && "error" in list && <div className="tree-error">{list.error}</div>}
               {dbOpen && Array.isArray(list) && list.length === 0 && <Row depth={2} label={t("Sin colecciones")} muted />}
+              {dbOpen && Array.isArray(list) && list.length > 0 && shown.length === 0 && (
+                <Row depth={2} label={t("Sin coincidencias")} muted />
+              )}
               {dbOpen &&
-                Array.isArray(list) &&
-                list.map((c) => (
+                shown.map((c) => (
                   <Row
                     key={c.name}
                     depth={2}
