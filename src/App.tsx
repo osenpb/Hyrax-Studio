@@ -1548,7 +1548,7 @@ export default function App() {
         />
       )}
       {aiPanel && <AiAccessPanel profiles={profiles} onConfigure={setAiProfile} onClose={() => setAiPanel(false)} />}
-      {aiProfile && <AiAccessDialog profile={aiProfile} onClose={() => setAiProfile(null)} />}
+      {aiProfile && <AiAccessDialog profile={aiProfile} session={Object.keys(connected).find((k) => profileOfSession(k) === aiProfile.id)} onClose={() => setAiProfile(null)} />}
       {toDelete && (
         <div className="modal-backdrop" onMouseDown={() => setToDelete(null)}>
           <div className="modal small" onMouseDown={(e) => e.stopPropagation()}>

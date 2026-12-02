@@ -2172,6 +2172,21 @@ describe("menú contextual y eliminar", () => {
     expect(calls.find((c) => c.cmd === "mcp_write_access")?.args).toEqual({ id: "p1" });
   });
 
+  it("para limitar la IA a un schema escribe el SQL del usuario sin ejecutar nada", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await inSidebar().findByText("dev_erp"));
+    await screen.findByText("erp_db");
+    await user.click(inSidebar().getAllByTitle("Acceso para IA")[1]);
+    const dlg = await screen.findByRole("dialog", { name: "Acceso para IA" });
+    await user.click(within(dlg).getByRole("button", { name: "Limitar la IA a algunos schemas" }));
+    const before = calls.length;
+    await user.click(await within(dlg).findByRole("checkbox", { name: "public" }));
+    const sql = within(dlg).getByLabelText("SQL del usuario limitado").textContent!;
+    expect(sql).toContain('GRANT SELECT ON ALL TABLES IN SCHEMA "public" TO "hyrax_ai";');
+    expect(calls.slice(before).map((c) => c.cmd)).not.toContain("run_sql");
+  });
+
   it("en producción dar acceso a la IA exige escribir el nombre de la conexión", async () => {
     productionProfile = true;
     const user = userEvent.setup();

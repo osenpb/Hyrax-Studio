@@ -81,4 +81,5 @@ It finds Hyrax's data folder by itself (`%APPDATA%\dev.osen.hyrax`); pass `--con
 - 200 rows, 10 s and one statement per query. Columns whose names suggest a secret are masked.
 - No tool writes, deletes or changes structure, in any version.
 - After giving access to a PostgreSQL connection, Hyrax reads the catalog (it writes nothing) and warns if the connection user is a superuser, can write to tables or can create in schemas.
+- To limit the AI to some schemas, the dialog writes the SQL of a read-only database user restricted to them (Hyrax does not run it): save another connection with that user and share that one. The database enforces the limit; Hyrax does not filter by schema, because views and functions could get around such a filter.
 - Planned, not implemented yet: editing the list of masked names per connection.

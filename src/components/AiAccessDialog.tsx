@@ -4,9 +4,12 @@ import { formatDuration } from "../kv";
 import { t } from "../i18n";
 import Icon from "./Icon";
 import KvTable from "./KvTable";
+import RoleScript from "./RoleScript";
 
 interface Props {
   profile: ConnectionProfile;
+  /** Una sesión abierta de esta conexión, si la hay: de ella salen los schemas para el usuario limitado. */
+  session?: string;
   onClose: () => void;
 }
 
@@ -19,7 +22,7 @@ const DURATIONS: { minutes: number; label: string }[] = [
 const OUTCOME: Record<AiAuditEntry["outcome"], string> = { ok: "Correcta", denied: "Rechazada", error: "Error" };
 
 /** Da, ve y revoca el acceso de una IA a una conexión. Todo lo decide Hyrax; la IA nunca recibe credenciales. */
-export default function AiAccessDialog({ profile, onClose }: Props) {
+export default function AiAccessDialog({ profile, session, onClose }: Props) {
   const [grant, setGrant] = useState<AiGrant | null>(null);
   const [audit, setAudit] = useState<AiAuditEntry[]>([]);
   const [level, setLevel] = useState<AiLevel>("data");
@@ -181,6 +184,8 @@ export default function AiAccessDialog({ profile, onClose }: Props) {
             <span>{error}</span>
           </div>
         )}
+
+        {profile.engine === "postgres" && <RoleScript session={session} />}
 
         {audit.length > 0 ? (
           <div>
