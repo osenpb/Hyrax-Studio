@@ -78,6 +78,6 @@ It finds Hyrax's data folder by itself (`%APPDATA%\dev.osen.hyrax`); pass `--con
 ## Rules for the tools (M2 and later)
 
 - Read-only enforced by the database: PostgreSQL `BEGIN READ ONLY` in a session of its own, SQLite `query_only`, Redis read allow-list. The statement scanner is a second layer.
-- 200 rows, 10 s and one statement per query. Columns whose names suggest a secret are masked by default (the list is editable per connection).
-- On enabling production access Hyrax tries a harmless write inside a rolled-back transaction and warns if the connection user could write.
+- 200 rows, 10 s and one statement per query. Columns whose names suggest a secret are masked.
 - No tool writes, deletes or changes structure, in any version.
+- Planned, not implemented yet: editing the list of masked names per connection, and warning on production access if the connection user could write.
