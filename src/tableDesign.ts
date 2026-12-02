@@ -126,10 +126,15 @@ export function alterSql(original: string, design: Design): string {
     const name = quoteName(c.name.trim());
     if (c.name.trim() !== before.name) alter(`RENAME COLUMN ${quoteName(before.name)} TO ${name}`);
     const type = c.type.trim();
-    if (type !== before.dataType) alter(`ALTER COLUMN ${name} TYPE ${type} USING ${name}::${type}`);
-    if (c.notNull !== !before.nullable) alter(`ALTER COLUMN ${name} ${c.notNull ? "SET" : "DROP"} NOT NULL`);
     const def = c.def.trim();
-    if (def !== (before.default ?? "")) alter(`ALTER COLUMN ${name} ${def ? `SET DEFAULT ${def}` : "DROP DEFAULT"}`);
+    const retyped = type !== before.dataType;
+    const redefaulted = def !== (before.default ?? "");
+    // El valor por omisión antiguo puede no convertirse al tipo nuevo: si de todas formas cambia, se quita antes.
+    const dropFirst = retyped && redefaulted && before.default !== null;
+    if (dropFirst) alter(`ALTER COLUMN ${name} DROP DEFAULT`);
+    if (retyped) alter(`ALTER COLUMN ${name} TYPE ${type} USING ${name}::${type}`);
+    if (c.notNull !== !before.nullable) alter(`ALTER COLUMN ${name} ${c.notNull ? "SET" : "DROP"} NOT NULL`);
+    if (redefaulted && (def || !dropFirst)) alter(`ALTER COLUMN ${name} ${def ? `SET DEFAULT ${def}` : "DROP DEFAULT"}`);
   }
   const added = design.columns.filter((c) => !c.original && !c.dropped);
   for (const c of added) alter(`ADD COLUMN ${columnClause(c)}`);
