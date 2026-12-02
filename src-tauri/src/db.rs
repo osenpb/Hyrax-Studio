@@ -560,7 +560,7 @@ pub async fn run_sql_dry(
 
 /// Funciones que no escriben datos pero que una IA no tiene por qué llamar: cambian ajustes, cierran sesiones, leen
 /// archivos del servidor o abren otras conexiones.
-const AI_DENIED_FUNCTIONS: [&str; 22] = [
+const AI_DENIED_FUNCTIONS: [&str; 27] = [
     "set_config",
     "pg_terminate_backend",
     "pg_cancel_backend",
@@ -568,21 +568,49 @@ const AI_DENIED_FUNCTIONS: [&str; 22] = [
     "pg_rotate_logfile",
     "pg_read_file",
     "pg_read_binary_file",
-    "pg_ls_dir",
-    "pg_ls_logdir",
-    "pg_ls_waldir",
     "pg_stat_file",
     "lo_import",
     "lo_export",
     "lo_unlink",
-    "dblink",
-    "dblink_exec",
-    "dblink_connect",
-    "pg_stat_reset",
+    "lo_create",
+    "lo_creat",
+    "lo_put",
+    "lo_from_bytea",
+    "lo_truncate",
+    "lo_truncate64",
+    "lowrite",
     "pg_switch_wal",
-    "pg_create_restore_point",
     "pg_promote",
     "pg_wal_replay_pause",
+    "pg_wal_replay_resume",
+    // Ejecutan el SQL que reciben como texto: con ellas se saltaría todo lo demás.
+    "ts_stat",
+    "ts_rewrite",
+    "connectby",
+    "pg_import_system_collations",
+    "pg_sync_replication_slots",
+];
+
+/// Familias enteras que se rechazan por el comienzo del nombre.
+const AI_DENIED_PREFIXES: [&str; 18] = [
+    "dblink",
+    "crosstab",
+    "query_to_xml",
+    "cursor_to_xml",
+    "table_to_xml",
+    "schema_to_xml",
+    "database_to_xml",
+    "pg_advisory",
+    "pg_try_advisory",
+    "pg_logical",
+    "pg_replication_",
+    "pg_create_",
+    "pg_drop_",
+    "pg_copy_",
+    "pg_backup_",
+    "pg_stat_reset",
+    "pg_ls_",
+    "pg_log_",
 ];
 
 /// Lo que se le permite ejecutar a una IA: una sola sentencia de lectura. Segunda capa: la primera es la transacción
@@ -596,7 +624,15 @@ pub fn check_ai_sql(sql: &str) -> Result<(), String> {
     if !matches!(crate::sqlscan::first_keyword(sql).as_str(), "select" | "with" | "values" | "table" | "show" | "explain") {
         return Err("Solo se admiten consultas de lectura (SELECT, WITH, VALUES, TABLE, SHOW o EXPLAIN).".to_string());
     }
-    if let Some(name) = crate::sqlscan::mentions_any(sql, &AI_DENIED_FUNCTIONS) {
+    let names = crate::sqlscan::code_with_names(sql).to_lowercase();
+    // `U&"pg\005Fread\005Ffile"` es otra forma de escribir un nombre, que aquí no se puede leer.
+    if names.contains("u&\"") {
+        return Err("Los identificadores con escapes Unicode (prefijo U&) no están permitidos en las consultas de la IA.".to_string());
+    }
+    let denied = names
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .find(|w| AI_DENIED_FUNCTIONS.contains(w) || AI_DENIED_PREFIXES.iter().any(|p| w.starts_with(p)));
+    if let Some(name) = denied {
         return Err(format!("La función {name} no está permitida en las consultas de la IA."));
     }
     Ok(())
@@ -605,6 +641,9 @@ pub fn check_ai_sql(sql: &str) -> Result<(), String> {
 /// Ejecuta una consulta de la IA dentro de una transacción de solo lectura que siempre se revierte.
 pub async fn run_ai_query(session: &Session, sql: &str, limit: usize, timeout_ms: u64) -> Result<Vec<ResultSet>, String> {
     check_ai_sql(sql)?;
+    // La conexión de la IA es una sola: sin este turno, dos peticiones a la vez mezclarían sus transacciones y una
+    // consulta podría ejecutarse fuera de la suya.
+    let _gate = session.gate.write().await;
     session.client.batch_execute("BEGIN READ ONLY").await.map_err(err)?;
     let outcome = run_simple(session, sql, limit, timeout_ms).await;
     if session.client.batch_execute("ROLLBACK").await.is_err() {
@@ -731,6 +770,30 @@ SELECT 2"] {
         }
         // Las funciones prohibidas dentro de una cadena o un comentario no cuentan.
         assert!(check_ai_sql("SELECT 'set_config' -- pg_terminate_backend").is_ok());
+    }
+
+    #[test]
+    fn ai_sql_cannot_hide_a_forbidden_function() {
+        for sql in [
+            r#"SELECT "set_config"('default_transaction_read_only', 'off', false)"#,
+            r#"SELECT pg_catalog."pg_read_file"('x')"#,
+            r#"SELECT * FROM public."dblink"('c', 'q') AS t(a int)"#,
+            r#"SELECT U&"pg\005Fread\005Ffile"('x')"#,
+            "SELECT dblink_send_query('c', 'DELETE FROM t')",
+            "SELECT query_to_xml('select dblink_exec(1)', true, true, '')",
+            "SELECT * FROM ts_stat('select password from users')",
+            "SELECT * FROM crosstab('select 1') AS t(a int)",
+            "SELECT pg_advisory_lock(1)",
+            "SELECT * FROM pg_logical_slot_get_changes('s', NULL, NULL)",
+            "SELECT lo_put(1, 0, 'x')",
+            // `$1$` no abre una cadena: lo que sigue se sigue mirando.
+            "SELECT $1$ , pg_terminate_backend(1) , $1$",
+        ] {
+            assert!(check_ai_sql(sql).is_err(), "{sql}");
+        }
+        for sql in [r#"SELECT "created_at", "my column" FROM "Orders""#, "SELECT 'U&\"x' AS label", "SELECT lower(name) FROM t"] {
+            assert!(check_ai_sql(sql).is_ok(), "{sql}");
+        }
     }
 
     #[test]

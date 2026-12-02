@@ -1,4 +1,14 @@
 pub fn code_only(sql: &str) -> String {
+    blank(sql, false)
+}
+
+/// Como `code_only`, pero conserva el contenido de los identificadores entre comillas dobles: `"pg_read_file"(…)` llama
+/// a la misma función y `"password"` es la misma columna. Es lo que hay que mirar para decidir **qué se nombra**.
+pub fn code_with_names(sql: &str) -> String {
+    blank(sql, true)
+}
+
+fn blank(sql: &str, keep_names: bool) -> String {
     let chars: Vec<char> = sql.chars().collect();
     let mut out = String::with_capacity(sql.len());
     let mut i = 0;
@@ -59,7 +69,7 @@ pub fn code_only(sql: &str) -> String {
                     }
                     break;
                 }
-                out.push(if chars[i] == '\n' { '\n' } else { ' ' });
+                out.push(if chars[i] == '\n' || (keep_names && c == '"') { chars[i] } else { ' ' });
                 i += 1;
             }
             if i < n {
@@ -74,7 +84,9 @@ pub fn code_only(sql: &str) -> String {
             while j < n && (chars[j].is_alphanumeric() || chars[j] == '_') {
                 j += 1;
             }
-            if j < n && chars[j] == '$' && !(i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_')) {
+            // Una etiqueta no puede empezar por un dígito: `$1$` no abre una cadena.
+            let digit_tag = chars.get(i + 1).is_some_and(|c| c.is_ascii_digit());
+            if !digit_tag && j < n && chars[j] == '$' && !(i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_')) {
                 let tag: String = chars[i..=j].iter().collect();
                 let tag_chars: Vec<char> = tag.chars().collect();
                 let mut k = j + 1;
@@ -129,7 +141,7 @@ pub fn first_keyword(sql: &str) -> String {
 
 /// La primera de `names` que aparece como palabra suelta en el código (no en cadenas ni comentarios), o `None`.
 pub fn mentions_any(sql: &str, names: &[&str]) -> Option<String> {
-    let code = code_only(sql).to_lowercase();
+    let code = code_with_names(sql).to_lowercase();
     code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .filter(|w| !w.is_empty())
         .find_map(|w| names.iter().find(|n| **n == w).map(|n| n.to_string()))

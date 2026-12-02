@@ -519,6 +519,8 @@ const RULES: [string, string][] = [
     "Only read queries are allowed (SELECT, WITH, VALUES, TABLE, SHOW or EXPLAIN).",
   ],
   ["La función {} no está permitida en las consultas de la IA.", "The function {1} is not allowed in AI queries."],
+  ["Los identificadores con escapes Unicode (prefijo U&) no están permitidos en las consultas de la IA.", "Identifiers with Unicode escapes (U& prefix) are not allowed in AI queries."],
+  ["$objectToArray no está permitido en las consultas de la IA: esconde los nombres de los campos que se enmascaran.", "$objectToArray is not allowed in AI queries: it hides the names of the fields that are masked."],
   ["No se pudo abrir la conexión de la IA con esa base de datos.", "Could not open the AI connection to that database."],
   ["Falta el argumento «{}».", "The argument \"{1}\" is missing."],
   ["Esa herramienta no es para el motor de esa conexión.", "That tool is not for the engine of that connection."],

@@ -73,7 +73,8 @@ fn mask_json_text(text: &str) -> Option<String> {
 /// La primera palabra sensible que menciona el texto de una consulta (fuera de cadenas y comentarios), si hay.
 /// Se rechaza la consulta entera: ocultar la salida no basta, porque `WHERE password LIKE 'a%'` deja deducir el valor.
 pub fn mentions_sensitive(sql: &str) -> Option<String> {
-    crate::sqlscan::code_only(sql)
+    // `"password"` entre comillas es la misma columna: los nombres citados también se miran.
+    crate::sqlscan::code_with_names(sql)
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .find(|w| !w.is_empty() && is_sensitive(w))
         .map(str::to_string)
@@ -82,9 +83,40 @@ pub fn mentions_sensitive(sql: &str) -> Option<String> {
 /// Lo mismo para un filtro, orden, proyección o pipeline de MongoDB escritos como JSON: se miran todas las palabras
 /// del texto, también las de los valores, porque `"$password"` es una referencia a un campo.
 pub fn mentions_sensitive_text(text: &str) -> Option<String> {
-    text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .find(|w| !w.is_empty() && is_sensitive(w))
-        .map(str::to_string)
+    json_words(text).into_iter().find(|w| is_sensitive(w))
+}
+
+/// Si el texto usa `$objectToArray`: convierte los nombres de campo en valores y el enmascarado, que va por nombre, no
+/// los reconocería.
+pub fn reshapes_field_names(text: &str) -> bool {
+    json_words(text).iter().any(|w| w.eq_ignore_ascii_case("objectToArray"))
+}
+
+/// Las palabras de un texto JSON, tal cual y ya decodificado: `"password"` también es `password`.
+fn json_words(text: &str) -> Vec<String> {
+    fn strings(value: &Value, out: &mut String) {
+        let mut add = |s: &str| {
+            out.push(' ');
+            out.push_str(s);
+        };
+        match value {
+            Value::String(s) => add(s),
+            Value::Array(items) => items.iter().for_each(|i| strings(i, out)),
+            Value::Object(map) => {
+                for (key, inner) in map {
+                    out.push(' ');
+                    out.push_str(key);
+                    strings(inner, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut all = text.to_string();
+    if let Ok(value) = serde_json::from_str::<Value>(text) {
+        strings(&value, &mut all);
+    }
+    all.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
 /// Oculta los campos sensibles de un documento en JSON extendido y lo devuelve como valor.
@@ -172,6 +204,17 @@ mod tests {
         assert_eq!(mentions_sensitive_text(r#"{"auth.token": {"$regex": "^a"}}"#).as_deref(), Some("token"));
         assert_eq!(mentions_sensitive_text(r#"[{"$project": {"x": "$password"}}]"#).as_deref(), Some("password"));
         assert!(mentions_sensitive_text(r#"{"status": "active"}"#).is_none());
+    }
+
+    #[test]
+    fn a_secret_cannot_be_named_in_another_spelling() {
+        assert_eq!(mentions_sensitive(r#"SELECT "password" AS x FROM users"#).as_deref(), Some("password"));
+        assert_eq!(mentions_sensitive(r#"SELECT id FROM users WHERE u."Password_Hash" LIKE 'a%'"#).as_deref(), Some("Password_Hash"));
+        assert_eq!(mentions_sensitive_text(r#"[{"$project": {"x": "$password"}}]"#).as_deref(), Some("password"));
+        assert_eq!(mentions_sensitive_text(r#"{"token": 1}"#).as_deref(), Some("token"));
+        assert!(reshapes_field_names(r#"[{"$project": {"x": {"$objectToArray": "$$ROOT"}}}]"#));
+        assert!(reshapes_field_names(r#"[{"$project": {"x": {"$objectToArray": "$$ROOT"}}}]"#));
+        assert!(!reshapes_field_names(r#"[{"$match": {"status": "active"}}]"#));
     }
 
     #[test]

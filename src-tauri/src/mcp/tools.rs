@@ -216,6 +216,11 @@ async fn mongo_call(ctx: &Context, id: &str, tool: &str, args: &Value) -> Result
             return Err(format!("La consulta menciona «{word}», que parece un dato sensible: la IA no puede consultarlo."));
         }
     }
+    for name in ["projection", "pipeline", "filter"] {
+        if mask::reshapes_field_names(&doc_text(args, name)) {
+            return Err("$objectToArray no está permitido en las consultas de la IA: esconde los nombres de los campos que se enmascaran.".to_string());
+        }
+    }
     let handle = ctx.backends.mongo(id).await?;
     let client = &handle.client;
     match tool {
