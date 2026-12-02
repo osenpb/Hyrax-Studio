@@ -51,7 +51,7 @@ Status: ✅ done · 🟡 partial · ⬜ pending
 
 ### Stage 15 — Security audit of the whole application (🟡 partial, requested 2026-11-28)
 
-A first pass was done on 2026-12-02 (code review of the AI access and recent features, dependencies, SSH tunnel tests): see the findings in [SECURITY-REVIEW.md](SECURITY-REVIEW.md). Pending: fuzzing, hostile servers of each engine, the AI check fixes against real servers and the end-to-end run.
+A first pass was done on 2026-12-02 (code review of the AI access and recent features, dependencies, SSH tunnel tests): see the findings in [SECURITY-REVIEW.md](SECURITY-REVIEW.md). The AI check fixes were verified against disposable PostgreSQL and MongoDB servers. Pending: fuzzing, hostile servers of each engine, Redis and TLS integration tests and the end-to-end run.
 
 A full audit, not the per-release review of stage 14. It should run **after the multi-engine work** (`MULTI-ENGINE.md`) so it covers the final architecture, and before any public release. The last review (`SECURITY-REVIEW.md`, 2026-11-10, updated 2026-11-11 and 2026-11-28) covered PostgreSQL, the SSH tunnel and the new MongoDB writing; it did not cover what comes next.
 

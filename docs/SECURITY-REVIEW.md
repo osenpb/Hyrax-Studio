@@ -132,7 +132,7 @@ New residual risk: the content of an imported CSV/JSON is inserted as is; if it 
 
 ## Update (2026-12-02): application audit
 
-Scope: a code review centred on the AI access (MCP), the surface added since the last review, data crossing into the webview, the write gates of the backend commands and the dependencies. Method: code reading, unit tests, `cargo audit`, `npm audit` and the SSH tunnel tests against a temporary loopback `sshd`. **It is not the full audit of stage 15**: there was no fuzzing, no hostile servers, and the fixes to the AI checks were not run against a real PostgreSQL or MongoDB server.
+Scope: a code review centred on the AI access (MCP), the surface added since the last review, data crossing into the webview, the write gates of the backend commands and the dependencies. Method: code reading, unit tests, `cargo audit`, `npm audit` and the SSH tunnel tests against a temporary loopback `sshd`. **It is not the full audit of stage 15**: there was no fuzzing and no hostile servers. Afterwards the fixes were run against disposable PostgreSQL 17 and MongoDB 7 containers (see "Verification against real servers" below).
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
@@ -146,6 +146,11 @@ Scope: a code review centred on the AI access (MCP), the surface added since the
 | A-08 | Low | "Test" and the permission check use the saved password with the host typed in the form, so after changing the host the password goes to the new one | **Open.** Possible change: ask for the password again when the server changes |
 | A-09 | Low | CSV export writes cells as they are; a spreadsheet may read one that starts with `=`, `+`, `-` or `@` as a formula | **Open.** Changing it would alter the exported data |
 | A-10 | Low | The file with the token of the local MCP channel relies on the permissions of the user folder | **Open.** Enough on Windows; on other systems it should be created readable only by its owner |
+
+| A-11 | Low | The backend accepted an import into an updatable view, although only tables are documented (the interface disables the button on views) | **Fixed.** Refused in the backend |
+| A-12 | Info | MongoDB 7 "creates" a collection that already exists without an error, so the backend reported it as created | **Fixed.** Checked before creating |
+
+**Verification against real servers.** On PostgreSQL 17 it was confirmed that A-01 was real: with `dblink`, a call inside `BEGIN READ ONLY` inserted a row through its second connection. After the fix every bypass of A-01 to A-03 is refused and nothing is written; 25 simultaneous requests each ran inside its own read-only transaction; the MongoDB bypasses of A-03 do return the secret on the server and are refused by Hyrax. The read-only user script written by Hyrax produced a user with no write permissions that reads only the chosen schema. The integration tests passed, SSH tunnel with a loopback `sshd` included; the Redis and the PostgreSQL TLS tests were not run.
 
 Also checked: no `innerHTML`, `dangerouslySetInnerHTML` or `eval` in the interface; the window keeps only the "save file" permission and the strict CSP; the MongoDB writing commands go through `mongo_gate`; `npm audit` reports 0 vulnerabilities.
 
