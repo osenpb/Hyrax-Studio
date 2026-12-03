@@ -699,11 +699,8 @@ export default function App() {
   // En una pestaña de MongoDB (o con solo MongoDB conectado) el botón de la barra abre un shell, no un editor SQL.
   const onMongoSide = !!activeMongo || (!sqlTarget && !!mongoTarget);
 
-  // En la pantalla de inicio sin nada abierto no hay barra: solo tendría un botón desactivado.
-  const showTabbar = tabs.length > 0 || pins.length > 0 || !!sqlTarget || !!mongoTarget || !!kvTarget;
-  // Sin pestañas no hay contexto a la vista: el botón dice sobre qué conexión va a actuar.
-  const targetLabel = (name: string | undefined) => (tabs.length === 0 && name ? ` · ${name}` : "");
-  const profileName = (id: string | null) => profiles.find((p) => p.id === id)?.name;
+  // La portada va limpia: la barra de pestañas aparece con la primera pestaña (o con resultados fijados).
+  const showTabbar = tabs.length > 0 || pins.length > 0;
 
   const persistSession = useCallback(() => {
     clearTimeout(sessionTimer.current);
@@ -1253,14 +1250,14 @@ export default function App() {
                 <Icon name="compare" size={13} /> {tr("Comparar")} ({pins.length})
               </button>
             )}
-            {onKvSide ? (
+            {tabs.length === 0 ? null : onKvSide ? (
               <button
                 className="new-sql"
                 disabled={!kvTarget}
                 onClick={() => kvTarget && openKvConsole(kvTarget, activeKv?.kvDb)}
                 title={tr("Nueva consola de Redis")}
               >
-                <Icon name="plus" size={13} /> {tr("Consola")}{targetLabel(profileName(kvTarget))}
+                <Icon name="plus" size={13} /> {tr("Consola")}
               </button>
             ) : onMongoSide ? (
               // la pestaña de una colección ya tiene su propio botón «Shell», que lleva la consulta actual
@@ -1271,7 +1268,7 @@ export default function App() {
                 onClick={() => mongoTarget && openShell(mongoTarget, activeMongo?.database)}
                 title={tr("Nuevo shell de MongoDB")}
               >
-                <Icon name="plus" size={13} /> Shell{targetLabel(profileName(mongoTarget))}
+                <Icon name="plus" size={13} /> Shell
               </button>
               )
             ) : (
@@ -1281,7 +1278,7 @@ export default function App() {
                 onClick={() => sqlTarget && openSql(sqlTarget)}
                 title={sqlTarget ? tr("Nuevo editor SQL en {name}", { name: nameOf(sqlTarget) }) : tr("Conéctate primero")}
               >
-                <Icon name="plus" size={13} /> SQL{targetLabel(sqlTarget ? nameOf(sqlTarget) : undefined)}
+                <Icon name="plus" size={13} /> SQL
               </button>
             )}
           </div>

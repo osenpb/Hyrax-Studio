@@ -1592,7 +1592,7 @@ describe("etapa 9: navegar el esquema", () => {
     expect(calls.some((c) => c.cmd === "list_relations" && c.args.id === "p1::erp_db" && c.args.schema === "billing")).toBe(true);
   });
 
-  it("la pantalla de inicio no tiene barra de pestañas hasta que hay algo conectado, y el botón dice sobre qué actúa", async () => {
+  it("la portada va sin barra de pestañas aunque haya conexiones abiertas", async () => {
     const user = userEvent.setup();
     render(<App />);
     await inSidebar().findByText("dev_erp");
@@ -1600,10 +1600,10 @@ describe("etapa 9: navegar el esquema", () => {
 
     await user.click(inSidebar().getByText("dev_erp"));
     await screen.findByText("erp_db");
-    await waitFor(() => expect(document.querySelector(".tabbar .new-sql")?.textContent).toContain("SQL · dev_erp / "));
+    expect(document.querySelector(".tabbar")).toBeNull();
 
-    // Con una pestaña abierta el contexto ya está a la vista: el botón vuelve a ser corto.
-    await user.click(document.querySelector(".tabbar .new-sql") as HTMLElement);
+    // Con una pestaña abierta aparece la barra, con su botón de editor nuevo.
+    await user.click(screen.getAllByTitle("Nuevo editor SQL")[0]);
     await waitFor(() => expect(document.querySelector(".tabbar .new-sql")?.textContent?.trim()).toBe("SQL"));
   });
 
@@ -2579,7 +2579,7 @@ describe("Redis", () => {
     const scan = calls.filter((c) => c.cmd === "kv_scan").pop()?.args;
     expect(scan).toMatchObject({ id: "r1", db: 0, cursor: "0", pattern: "", kind: null });
     // Redis no ofrece nada de SQL: ni «Nuevo editor SQL» ni el botón de la barra.
-    expect(screen.getByRole("button", { name: /Consola/ })).toBeTruthy();
+    expect(inSidebar().getAllByTitle("Abrir consola").length).toBeGreaterThan(0);
     expect(screen.queryByTitle(/Nuevo editor SQL en/)).toBeNull();
   });
 
