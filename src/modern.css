@@ -99,15 +99,10 @@
   background: var(--surface);
 }
 :where(:root[data-mode="dark"]) .sidebar-head {
-  padding: 14px 12px 10px 16px;
+  padding: 12px 12px 10px 8px;
 }
-:where(:root[data-mode="dark"]) .brand {
-  font-weight: 650;
-  font-size: 15px;
-  letter-spacing: 0;
-}
-:where(:root[data-mode="dark"]) .brand-logo {
-  border-radius: 8px;
+:where(:root[data-mode="dark"]) .sidebar-rail {
+  padding-top: 12px;
 }
 :where(:root[data-mode="dark"]) .search {
   margin: 0 12px 10px;

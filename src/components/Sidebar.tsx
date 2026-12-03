@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import logo from "../assets/hyrax-64.png";
 import {
   api,
   errorText,
@@ -879,16 +878,13 @@ export default function Sidebar(props: Props) {
   return (
     <aside className="sidebar">
       <div className="sidebar-head">
-        <div className="brand">
-          <img className="brand-logo" src={logo} alt="" />
-          <strong>Hyrax</strong>
-        </div>
-        <span className="spacer" />
+        {/* A la izquierda, en el mismo sitio donde queda el botón para volver a mostrarla. */}
         {props.onHide && (
           <button className="ghost icon-btn" title={t("Ocultar la barra lateral (Ctrl+B)")} aria-label={t("Ocultar la barra lateral (Ctrl+B)")} onClick={props.onHide}>
             <Icon name="sidebar" size={15} />
           </button>
         )}
+        <span className="spacer" />
         <button
           className="ghost icon-btn"
           title={t("Tema: {name}", { name: props.theme === "auto" ? t("automático") : props.theme === "dark" ? t("oscuro") : t("claro") })}

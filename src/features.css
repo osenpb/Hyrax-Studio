@@ -2502,4 +2502,4 @@ button.engine-card:hover {
 
 .app.no-sidebar > .sidebar,
 .app.no-sidebar > .resizer { display: none; }
-.sidebar-rail { display: flex; flex-direction: column; align-items: center; padding-top: 8px; background: var(--surface); border-right: 1px solid var(--border); min-height: 0; }
+.sidebar-rail { display: flex; flex-direction: column; align-items: flex-start; padding: 10px 0 0 8px; background: var(--surface); border-right: 1px solid var(--border); min-height: 0; }

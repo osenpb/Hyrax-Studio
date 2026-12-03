@@ -1111,7 +1111,7 @@ export default function App() {
   return (
     <div
       className={"app" + (sidebarHidden ? " no-sidebar" : "")}
-      style={{ gridTemplateColumns: sidebarHidden ? "34px 1fr" : `${sidebarWidth}px 4px 1fr` }}
+      style={{ gridTemplateColumns: sidebarHidden ? "42px 1fr" : `${sidebarWidth}px 4px 1fr` }}
     >
       {sidebarHidden && (
         <div className="sidebar-rail">

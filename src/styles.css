@@ -275,20 +275,7 @@ select {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 10px 10px 8px 14px;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  letter-spacing: 0.2px;
-}
-.brand-logo {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  image-rendering: pixelated;
+  padding: 10px 10px 8px 8px;
 }
 .theme-auto {
   width: 14px;
