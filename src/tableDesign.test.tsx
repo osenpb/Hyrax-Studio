@@ -63,14 +63,12 @@ describe("diseñador de tablas", () => {
   it("si cambian a la vez el tipo y el valor por omisión, el antiguo se quita antes", () => {
     const code = columnFrom({ name: "code", dataType: "text", nullable: true, default: "'7'::text", isPrimaryKey: false });
     const t = 'ALTER TABLE "public"."orders" ALTER COLUMN "code"';
-    expect(alterSql("orders", base({ columns: [{ ...code, type: "integer", def: "0" }] })).split("
-")).toEqual([
+    expect(alterSql("orders", base({ columns: [{ ...code, type: "integer", def: "0" }] })).split("\n")).toEqual([
       `${t} DROP DEFAULT;`,
       `${t} TYPE integer USING "code"::integer;`,
       `${t} SET DEFAULT 0;`,
     ]);
-    expect(alterSql("orders", base({ columns: [{ ...code, type: "integer", def: "" }] })).split("
-")).toEqual([
+    expect(alterSql("orders", base({ columns: [{ ...code, type: "integer", def: "" }] })).split("\n")).toEqual([
       `${t} DROP DEFAULT;`,
       `${t} TYPE integer USING "code"::integer;`,
     ]);
