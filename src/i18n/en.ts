@@ -1517,4 +1517,8 @@ Tab or Ctrl+Space suggests · up and down arrows walk the history · "clear" emp
   "La tabla necesita al menos una columna.": "The table needs at least one column.",
   "Cada índice necesita al menos una columna.": "Every index needs at least one column.",
   "Cada clave foránea necesita sus columnas y la tabla a la que apunta.": "Every foreign key needs its columns and the table it points to.",
+  "Ocultar la barra lateral (Ctrl+B)": "Hide the sidebar (Ctrl+B)",
+  "Mostrar la barra lateral (Ctrl+B)": "Show the sidebar (Ctrl+B)",
+  "Mostrar la barra lateral": "Show the sidebar",
+  "Ocultar la barra lateral": "Hide the sidebar",
 };

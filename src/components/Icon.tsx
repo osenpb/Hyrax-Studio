@@ -52,6 +52,7 @@ const PATHS: Record<string, ReactNode> = {
   stop: <rect x="6" y="6" width="12" height="12" rx="1.5" />,
   refresh: <path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  sidebar: <path d="M4 5h16v14H4zM9.5 5v14" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   lock: (
     <>

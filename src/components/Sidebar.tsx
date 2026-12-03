@@ -134,6 +134,8 @@ interface Props {
   onReconnect: (profileId: string) => Promise<boolean>;
   /** Abre el formulario de conexión nueva, con el motor ya elegido si se pide desde su carpeta. */
   onNew: (engine?: Engine) => void;
+  /** Esconder la barra para dar todo el ancho al contenido. */
+  onHide?: () => void;
   onEdit: (profile: ConnectionProfile) => void;
   /** Abre el diálogo de acceso para IA de una conexión. */
   onAiAccess?: (profile: ConnectionProfile) => void;
@@ -882,6 +884,11 @@ export default function Sidebar(props: Props) {
           <strong>Hyrax</strong>
         </div>
         <span className="spacer" />
+        {props.onHide && (
+          <button className="ghost icon-btn" title={t("Ocultar la barra lateral (Ctrl+B)")} aria-label={t("Ocultar la barra lateral (Ctrl+B)")} onClick={props.onHide}>
+            <Icon name="sidebar" size={15} />
+          </button>
+        )}
         <button
           className="ghost icon-btn"
           title={t("Tema: {name}", { name: props.theme === "auto" ? t("automático") : props.theme === "dark" ? t("oscuro") : t("claro") })}

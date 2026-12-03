@@ -1607,6 +1607,31 @@ describe("etapa 9: navegar el esquema", () => {
     await waitFor(() => expect(document.querySelector(".tabbar .new-sql")?.textContent?.trim()).toBe("SQL"));
   });
 
+  it("la barra lateral se esconde y vuelve, con su botón o con Ctrl+B, y se recuerda", async () => {
+    localStorage.removeItem("hyrax-sidebar-hidden");
+    const user = userEvent.setup();
+    render(<App />);
+    await inSidebar().findByText("dev_erp");
+    const app = () => document.querySelector(".app")!;
+
+    await user.click(screen.getByRole("button", { name: "Ocultar la barra lateral (Ctrl+B)" }));
+    expect(app().classList.contains("no-sidebar")).toBe(true);
+    expect(localStorage.getItem("hyrax-sidebar-hidden")).toBe("1");
+    await user.click(screen.getByRole("button", { name: "Mostrar la barra lateral (Ctrl+B)" }));
+    expect(app().classList.contains("no-sidebar")).toBe(false);
+
+    await user.keyboard("{Control>}b{/Control}");
+    expect(app().classList.contains("no-sidebar")).toBe(true);
+    cleanup();
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Mostrar la barra lateral (Ctrl+B)" })).toBeTruthy();
+    // Abrir una conexión desde la portada devuelve la barra: es donde se ve.
+    await user.click(await screen.findByRole("button", { name: /^Conexiones\s*\d+$/ }));
+    await user.click(within(document.querySelector(".tab-content") as HTMLElement).getByRole("button", { name: /dev_erp/ }));
+    expect(app().classList.contains("no-sidebar")).toBe(false);
+    localStorage.removeItem("hyrax-sidebar-hidden");
+  });
+
   it("el filtro del árbol busca en toda la base abierta, sin desplegar schemas ni conectar a otras", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -3476,7 +3501,7 @@ describe("pantalla de inicio", () => {
     withMongoProfile = true;
     const user = userEvent.setup();
     render(<App />);
-    const toggle = await screen.findByRole("button", { name: /^Conexioness*2$/ });
+    const toggle = await screen.findByRole("button", { name: /^Conexiones\s*2$/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("button", { name: /^Conectar con / })).toBeNull();
     await user.click(toggle);

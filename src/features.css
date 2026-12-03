@@ -2499,3 +2499,7 @@ button.engine-card:hover {
 .table-designer .design-row select { width: auto; flex: none; }
 .table-designer .design-row strong { flex: 0 0 92px; }
 .table-designer .design-row label.inline-check { flex-direction: row; }
+
+.app.no-sidebar > .sidebar,
+.app.no-sidebar > .resizer { display: none; }
+.sidebar-rail { display: flex; flex-direction: column; align-items: center; padding-top: 8px; background: var(--surface); border-right: 1px solid var(--border); min-height: 0; }

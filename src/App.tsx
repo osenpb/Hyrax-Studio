@@ -142,6 +142,8 @@ function loadTheme(): Theme {
   }
 }
 
+const SIDEBAR_HIDDEN_KEY = "hyrax-sidebar-hidden";
+
 export default function App() {
   const [profiles, setProfiles] = useState<ConnectionProfile[]>([]);
   const [connected, setConnected] = useState<Record<string, SessionInfo>>({});
@@ -176,6 +178,8 @@ export default function App() {
   const lang = useLang();
   const [banner, setBanner] = useState<string | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState(300);
+  const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem(SIDEBAR_HIDDEN_KEY) === "1");
+  useEffect(() => localStorage.setItem(SIDEBAR_HIDDEN_KEY, sidebarHidden ? "1" : "0"), [sidebarHidden]);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [palette, setPalette] = useState<"objects" | "commands" | "everywhere" | null>(null);
   const [tableIndex, setTableIndex] = useState<Record<string, TableIndexEntry>>({});
@@ -737,6 +741,9 @@ export default function App() {
       } else if (key === "a" && e.shiftKey) {
         e.preventDefault();
         setPalette("commands");
+      } else if (key === "b" && !e.shiftKey) {
+        e.preventDefault();
+        setSidebarHidden((hidden) => !hidden);
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -951,6 +958,13 @@ export default function App() {
         run: () => setPalette("everywhere"),
       },
       {
+        key: "sidebar",
+        label: sidebarHidden ? tr("Mostrar la barra lateral") : tr("Ocultar la barra lateral"),
+        detail: "Ctrl+B",
+        icon: <Icon name="sidebar" size={14} />,
+        run: () => setSidebarHidden((hidden) => !hidden),
+      },
+      {
         key: "sql",
         label: tr("Nuevo editor SQL"),
         detail: sqlTarget ? nameOf(sqlTarget) : tr("conéctate primero"),
@@ -1095,8 +1109,24 @@ export default function App() {
   );
 
   return (
-    <div className="app" style={{ gridTemplateColumns: `${sidebarWidth}px 4px 1fr` }}>
+    <div
+      className={"app" + (sidebarHidden ? " no-sidebar" : "")}
+      style={{ gridTemplateColumns: sidebarHidden ? "34px 1fr" : `${sidebarWidth}px 4px 1fr` }}
+    >
+      {sidebarHidden && (
+        <div className="sidebar-rail">
+          <button
+            className="ghost icon-btn"
+            title={tr("Mostrar la barra lateral (Ctrl+B)")}
+            aria-label={tr("Mostrar la barra lateral (Ctrl+B)")}
+            onClick={() => setSidebarHidden(false)}
+          >
+            <Icon name="sidebar" size={15} />
+          </button>
+        </div>
+      )}
       <Sidebar
+        onHide={() => setSidebarHidden(true)}
         profiles={profiles}
         connected={connected}
         selectedConn={selectedConn}
@@ -1290,7 +1320,11 @@ export default function App() {
               logo={logoLarge}
               onNew={(engine) => setDialog({ profile: null, engine })}
               onImport={() => void startImport()}
-              onOpen={(profile) => setOpenRequest((prev) => ({ id: profile.id, n: (prev?.n ?? 0) + 1 }))}
+              onOpen={(profile) => {
+                // La conexión se abre en el árbol: con la barra escondida no se vería nada.
+                setSidebarHidden(false);
+                setOpenRequest((prev) => ({ id: profile.id, n: (prev?.n ?? 0) + 1 }));
+              }}
             />
           )}
           {tabs.map((t) => (
